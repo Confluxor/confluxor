@@ -43,6 +43,10 @@ export function Feedback({ error, pending, empty }: { error?: Error | null; pend
   if (pending) return <p className="notice" role="status">Loading…</p>;
   return empty ? <p className="notice" role="status">{empty}</p> : null;
 }
+/** An owner redirect replaces the page, so the ordinary in-memory session ends with it. */
+export function OwnerRedirectWarning() {
+  return <p className="notice">Owner verification leaves this page and ends your current session. Only this request continues. You can sign in again afterwards.</p>;
+}
 export function Facts({ data, fields }: { data: Row; fields?: string[] }) {
   return <dl className="facts">{(fields ?? Object.keys(data)).filter(key => !protectedField.test(key)).map(key =>
     <div key={key}><dt>{label(key)}</dt><dd><Value value={data[key]} /></dd></div>

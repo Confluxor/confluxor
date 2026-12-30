@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, record, sameId, scopedRequest, uuid } from '../api';
 import { ownerRegistrationAvailable, signIn, type OwnerAction, type SetupIntent } from '../auth';
-import { Feedback, Panel } from '../ui';
+import { Feedback, OwnerRedirectWarning, Panel } from '../ui';
 
 type Status = { state: 'unclaimed' | 'existing' } | { state: 'claimed'; workspace: string; receipt: string };
 const invalid = () => new ApiError(0, 'Personal setup could not be verified.');
@@ -102,6 +102,7 @@ export function PersonalSetup({ principal, lifetime, open, local = false, accoun
       </form>}
   </Panel>;
   return <Panel title="Personal installation setup">
+    {!available && !resume && <OwnerRedirectWarning/>}
     <Feedback error={error} pending={busy}/>
     {status?.state === 'existing' && <p>This installation already has workspaces. Select one from your workspace directory.</p>}
     {status?.state === 'claimed' && <><p>Personal workspace ready. Receipt <code>{status.receipt}</code></p>

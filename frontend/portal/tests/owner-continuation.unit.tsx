@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { registrationBinding } from './sign-in-fixture';
 
 const mounted = vi.hoisted(() => ({ root: null as Root | null }));
 vi.mock('react-dom/client', async importActual => {
@@ -39,7 +40,7 @@ async function returnFromIssuer(purpose: 'bootstrap' | 'exception', returnTo: st
     requests.push((init?.method ?? 'GET') + ' ' + url.pathname);
     return Response.json(api(url.pathname, init));
   });
-  sessionStorage.setItem(key, JSON.stringify({ state, verifier: 'v'.repeat(43), purpose, returnTo, createdAt: Date.now(), ownerAction }));
+  sessionStorage.setItem(key, JSON.stringify({ state, verifier: 'v'.repeat(43), registration: registrationBinding(config), purpose, returnTo, createdAt: Date.now(), ownerAction }));
   const mount = document.createElement('div');
   mount.id = 'root';
   document.body.appendChild(mount);

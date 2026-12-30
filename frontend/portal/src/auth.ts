@@ -45,7 +45,7 @@ export type SetupIntent = { operation: string; displayName: string; expectedRevi
 export type OwnerAction =
   { purpose: 'bootstrap'; principal: string; create: boolean; intent?: SetupIntent } |
   { purpose: 'exception'; workspace: string; grant: string; after?: string };
-type PendingSignIn = { state: string; verifier: string; purpose: SignInPurpose; returnTo: string; createdAt: number; ownerAction?: OwnerAction };
+type PendingSignIn = { state: string; verifier: string; registration: string; purpose: SignInPurpose; returnTo: string; createdAt: number; ownerAction?: OwnerAction };
 const pendingSignInKey = 'confluxor.portal.sign-in.v1';
 const completedSignIns = new Map<SignInPurpose, SignInResult>();
 // Only the one-use redirect transaction may use tab storage. Access tokens stay in memory.
@@ -186,6 +186,14 @@ function registrationConfig(config: ReturnType<typeof record>) {
   return { issuer, discovery, authorization, token, redirect, resourceParameter, clientId, resource, scope };
 }
 
+/** Identifies every value that decides where a code and its verifier may be sent, and for which authority. */
+async function registrationFingerprint(selected: ReturnType<typeof registrationConfig>, context: string | null) {
+  const { issuer, discovery, authorization, token, redirect, resourceParameter, clientId, resource, scope } = selected;
+  const binding = JSON.stringify([issuer.href, discovery.href, authorization.href, token.href, redirect.href,
+    resourceParameter, clientId, resource, scope, context]);
+  return encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(binding))));
+}
+
 async function verifiedRegistration(signal: AbortSignal, purpose: SignInPurpose) {
   const config = record(parse((await bounded(purpose === 'session' ? '/console/registration' : ownerPurposes[purpose].path, { signal }, 16_384)).body));
   const context = purpose === 'session' ? null : ownerContext(config, purpose);
@@ -194,11 +202,13 @@ async function verifiedRegistration(signal: AbortSignal, purpose: SignInPurpose)
   if (metadata.issuer !== config.issuer || metadata.authorization_endpoint !== config.authorizationEndpoint ||
       metadata.token_endpoint !== config.tokenEndpoint || !Array.isArray(metadata.code_challenge_methods_supported) ||
       !metadata.code_challenge_methods_supported.includes('S256')) throw new Error('Invalid issuer metadata');
-  return { ...selected, context };
+  return { ...selected, context, fingerprint: await registrationFingerprint(selected, context) };
 }
 
-async function exchangeCode(signal: AbortSignal, purpose: SignInPurpose, code: string, verifier: string): Promise<SignInResult> {
+async function exchangeCode(signal: AbortSignal, { purpose, verifier, registration: initiated }: PendingSignIn, code: string): Promise<SignInResult> {
   const registration = await verifiedRegistration(signal, purpose);
+  // The code and verifier belong to the registration that started this redirect. Never send them to a replacement.
+  if (registration.fingerprint !== initiated) throw new Error('Registration changed during sign-in');
   const result = record(parse((await bounded(registration.token, { signal, method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'authorization_code', client_id: registration.clientId,
@@ -236,7 +246,7 @@ export async function callback(): Promise<{ ok: boolean; returnTo: string; owner
       !Number.isSafeInteger(pending.createdAt) || Date.now() - pending.createdAt > 600_000 || Date.now() < pending.createdAt)
       throw new Error('Invalid callback');
     const ownerAction = pending.purpose === 'session' ? undefined : storedOwnerAction(pending.purpose, pending.ownerAction);
-    const result = await exchangeCode(new AbortController().signal, pending.purpose, code, pending.verifier);
+    const result = await exchangeCode(new AbortController().signal, pending, code);
     // An already expired owner proof would immediately redirect again when its action continues.
     if (ownerAction && result.expires !== null && result.expires <= Date.now()) throw new Error('Expired owner proof');
     completedSignIns.set(pending.purpose, result);
@@ -269,7 +279,7 @@ export async function signIn(signal: AbortSignal, purpose: SignInPurpose = 'sess
       authorization.searchParams.set('acr_values', registration.context);
     }
     signal.throwIfAborted();
-    const pending: PendingSignIn = { state, verifier, purpose,
+    const pending: PendingSignIn = { state, verifier, registration: registration.fingerprint, purpose,
       returnTo: returnTarget(location.pathname + location.search + location.hash) ?? '/console', createdAt: Date.now(),
       ...(ownerAction ? { ownerAction } : {}) };
     transactionStore().setItem(pendingSignInKey, JSON.stringify(pending));

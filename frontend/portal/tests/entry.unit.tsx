@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { Root, RootOptions } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PageBoundary } from '../src/page-boundary';
+import { registrationBinding } from './sign-in-fixture';
 
 const mounted = vi.hoisted(() => ({root:null as Root | null, options:undefined as RootOptions | undefined}));
 vi.mock('react-dom/client', async importActual => {
@@ -36,6 +37,40 @@ it.each(['/console/callback?code=synthetic-code&state='+'x'.repeat(43),
   expect(location.pathname).toBe('/console/user');
   expect(screen.getByRole('button',{name:'Sign in'})).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toContain('Sign-in could not be completed');
+});
+
+it('returns a completed sign-in to the page that started it and removes the authorization parameters', async () => {
+  const issuer = 'https://issuer.test';
+  const principal = '10000000-0000-0000-0000-000000000001';
+  const config = { issuer,discovery:issuer+'/meta',authorizationEndpoint:issuer+'/authorize',tokenEndpoint:issuer+'/token',
+    redirectUri:location.origin+'/console/callback',clientId:'fixture',resource:'urn:console',resourceParameter:'resource',scope:'identity:read workspace:read' };
+  vi.spyOn(window,'scrollTo').mockImplementation(() => undefined);
+  const identityReads: (string | null)[] = [];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async (input,init) => {
+    const url = new URL(String(input),location.origin);
+    if (url.href === config.discovery) return Response.json({ issuer,authorization_endpoint:config.authorizationEndpoint,
+      token_endpoint:config.tokenEndpoint,code_challenge_methods_supported:['S256'] });
+    if (url.href === config.tokenEndpoint) return Response.json({ token_type:'bearer',access_token:'synthetic-session',expires_in:600 });
+    if (url.pathname === '/console/registration') return Response.json(config);
+    if (url.pathname === '/api/v1/identity') {
+      identityReads.push(new Headers(init?.headers).get('Authorization'));
+      return Response.json({ principalId:principal });
+    }
+    return new Response(null,{status:404});
+  });
+  const state = 's'.repeat(43);
+  sessionStorage.setItem('confluxor.portal.sign-in.v1',JSON.stringify({ state,verifier:'v'.repeat(43),registration:registrationBinding(config),
+    purpose:'session',returnTo:'/console/admin?view=started#here',createdAt:Date.now() }));
+  const mount = document.createElement('div');
+  mount.id = 'root';
+  document.body.appendChild(mount);
+  history.replaceState(null,'','/console/callback?code=synthetic-code&state='+state);
+  await act(async () => { await import('../src/main'); });
+  expect(await screen.findByRole('button',{name:'Sign out'})).toBeTruthy();
+  expect(location.pathname+location.search+location.hash).toBe('/console/admin?view=started#here');
+  expect(identityReads).toEqual(['Bearer synthetic-session']);
+  expect(screen.queryByRole('button',{name:'Sign in'})).toBeNull();
+  expect(sessionStorage.length).toBe(0);
 });
 
 it('mounts ordinary application routes behind sign-in and exposes no private controls', async () => {

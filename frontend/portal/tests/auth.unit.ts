@@ -1,6 +1,7 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { callback, signIn, takeCompletedSignIn } from '../src/auth';
+import { registrationBinding } from './sign-in-fixture';
 
 const origin = 'https://console.test';
 const registration = { issuer:'https://issuer.test', discovery:'https://issuer.test/meta',
@@ -21,7 +22,7 @@ function setCallback(state: string, code = 'fixture-code', suffix = '') {
   history.replaceState(null,'','/console/callback?code='+encodeURIComponent(code)+'&state='+encodeURIComponent(state)+suffix);
 }
 function transaction(overrides: Record<string, unknown> = {}) {
-  sessionStorage.setItem(pendingKey,JSON.stringify({ state:'s'.repeat(43),verifier:'v'.repeat(43),purpose:'session',returnTo:'/console/user/workspace/tasks?filter=open#row',createdAt:Date.now(),...overrides }));
+  sessionStorage.setItem(pendingKey,JSON.stringify({ state:'s'.repeat(43),verifier:'v'.repeat(43),registration:registrationBinding(registration),purpose:'session',returnTo:'/console/user/workspace/tasks?filter=open#row',createdAt:Date.now(),...overrides }));
 }
 beforeEach(() => { vi.stubGlobal('crypto',webcrypto); sessionStorage.clear(); history.replaceState(null,'','/console/user/workspace/tasks?filter=open#row'); });
 afterEach(() => {
@@ -111,7 +112,7 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
     await expect(signIn(new AbortController().signal,'bootstrap',false,redirect,ownerAction)).resolves.toBeNull();
     const state = new URL(redirect.mock.calls[0]![0]!).searchParams.get('state')!;
     const stored = sessionStorage.getItem(pendingKey)!;
-    expect(Object.keys(JSON.parse(stored)).sort()).toEqual(['createdAt','ownerAction','purpose','returnTo','state','verifier']);
+    expect(Object.keys(JSON.parse(stored)).sort()).toEqual(['createdAt','ownerAction','purpose','registration','returnTo','state','verifier']);
     expect(JSON.parse(stored).ownerAction).toEqual(ownerAction);
     expect(stored).not.toContain(secret.access_token);
     setCallback(state);
@@ -129,9 +130,10 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
   it('refuses an owner proof that is already expired', async () => {
-    transaction({purpose:'bootstrap',ownerAction:{purpose:'bootstrap',principal:'00000000-0000-0000-0000-000000000001',create:false}});
-    setCallback('s'.repeat(43));
     const ownerRegistration = { ...registration,scope:'installation:bootstrap',authenticationContext:'owner' };
+    transaction({purpose:'bootstrap',registration:registrationBinding(ownerRegistration),
+      ownerAction:{purpose:'bootstrap',principal:'00000000-0000-0000-0000-000000000001',create:false}});
+    setCallback('s'.repeat(43));
     responseSequence(ownerRegistration,metadata,{...secret,expires_in:0});
     await expect(callback()).resolves.toMatchObject({ok:false});
     expect(takeCompletedSignIn('bootstrap')).toBeUndefined();
@@ -144,8 +146,9 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
     expect(takeCompletedSignIn('session')).toBeUndefined();
   });
   it('supports a token with no advertised expiry and no identity scope', async () => {
-    transaction(); setCallback('s'.repeat(43));
-    responseSequence({ ...registration,scope:'workspace:read' },metadata,{ ...secret,expires_in:null });
+    const config = { ...registration,scope:'workspace:read' };
+    transaction({registration:registrationBinding(config)}); setCallback('s'.repeat(43));
+    responseSequence(config,metadata,{ ...secret,expires_in:null });
     await expect(callback()).resolves.toMatchObject({ok:true});
     expect(takeCompletedSignIn('session')).toMatchObject({expires:null,canReadIdentity:false});
   });
@@ -174,6 +177,7 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
     '/console/callback?code=fixture-code&state='+'s'.repeat(43)+'&code=second',
     '/console/callback?code=fixture-code&state='+'s'.repeat(43)+'#fragment',
     '/console/callback?error=access_denied&state='+'s'.repeat(43),
+    '/console/other?code=fixture-code&state='+'s'.repeat(43),
   ])('refuses malformed callback URL %s and removes the transaction', async path => {
     transaction(); history.replaceState(null,'',path);
     const fetch = vi.spyOn(globalThis,'fetch');
@@ -228,6 +232,53 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
   });
 });
 
+describe('registration binding', () => {
+  const owner = { ...registration,scope:'installation:bootstrap',clientId:'fixture-owner',resource:'urn:owner',authenticationContext:'urn:assurance:owner' };
+  const ownerAction = { purpose:'bootstrap',principal:'00000000-0000-0000-0000-000000000001',create:false } as const;
+  const other = 'https://replacement.test';
+  // Each replacement is valid on its own, with matching issuer metadata, so only the binding can refuse it.
+  async function returnWith(purpose: 'session' | 'bootstrap', initial: typeof registration, change: object) {
+    const current = { ...initial,...change };
+    const redirect = vi.fn();
+    const fetch = responseSequence(initial,metadata,current,{ ...metadata,issuer:current.issuer,
+      authorization_endpoint:current.authorizationEndpoint,token_endpoint:current.tokenEndpoint },secret);
+    await signIn(new AbortController().signal,purpose,false,redirect,purpose === 'bootstrap' ? ownerAction : undefined);
+    setCallback(new URL(redirect.mock.calls[0]![0]!).searchParams.get('state')!);
+    const result = await callback();
+    return { result, posts:fetch.mock.calls.filter(([,init]) => init?.method === 'POST').length };
+  }
+  it.each([
+    ['issuer',{ issuer:other,discovery:other+'/meta' }], ['discovery',{ discovery:'https://issuer.test/other' }],
+    ['authorization endpoint',{ authorizationEndpoint:other+'/authorize' }], ['token endpoint',{ tokenEndpoint:other+'/token' }],
+    ['client',{ clientId:'replacement-client' }], ['resource',{ resource:'urn:replacement' }],
+    ['resource parameter',{ resourceParameter:'audience' }], ['scope',{ scope:'workspace:read' }],
+  ])('refuses the callback without a token request when the %s changes during sign-in', async (_label,change) => {
+    const { result, posts } = await returnWith('session',registration,change);
+    expect(result).toMatchObject({ok:false});
+    expect(posts).toBe(0);
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+    expect(takeCompletedSignIn('session')).toBeUndefined();
+  });
+  it.each([
+    ['authentication context',{ authenticationContext:'urn:assurance:weaker' }], ['client',{ clientId:'replacement-client' }],
+    ['token endpoint',{ tokenEndpoint:other+'/token' }],
+  ])('refuses the owner callback without a token request when the %s changes during sign-in', async (_label,change) => {
+    const { result, posts } = await returnWith('bootstrap',owner,change);
+    expect(result).toMatchObject({ok:false});
+    expect(posts).toBe(0);
+    expect(takeCompletedSignIn('bootstrap')).toBeUndefined();
+  });
+  it.each([['session',registration],['bootstrap',owner]] as const)('exchanges the %s code once when the registration is unchanged', async (purpose,config) => {
+    await expect(returnWith(purpose,config,{})).resolves.toMatchObject({result:{ok:true},posts:1});
+  });
+  it('refuses a stored transaction that has no registration binding', async () => {
+    transaction({registration:undefined}); setCallback('s'.repeat(43));
+    const fetch = responseSequence(registration,metadata,secret);
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(fetch.mock.calls.some(([,init]) => init?.method === 'POST')).toBe(false);
+  });
+});
+
 describe('fresh owner proof', () => {
   const ownerRegistration = { ...registration,scope:'installation:bootstrap',clientId:'fixture-owner',resource:'urn:owner',authenticationContext:'urn:assurance:owner' };
   const ownerAction = { purpose:'bootstrap',principal:'00000000-0000-0000-0000-000000000001',create:false } as const;
@@ -239,7 +290,7 @@ describe('fresh owner proof', () => {
     expect(sessionStorage.getItem(pendingKey)).toBeNull();
   });
   it('rejects a bootstrap token returned with different scopes', async () => {
-    transaction({purpose:'bootstrap',ownerAction}); setCallback('s'.repeat(43));
+    transaction({purpose:'bootstrap',registration:registrationBinding(ownerRegistration),ownerAction}); setCallback('s'.repeat(43));
     const fetch = responseSequence(ownerRegistration,metadata,{ ...secret,scope:'installation:bootstrap workspace:admin' });
     await expect(callback()).resolves.toMatchObject({ok:false});
     expect(fetch).toHaveBeenCalledTimes(3);

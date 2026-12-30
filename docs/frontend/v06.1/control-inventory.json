@@ -2228,7 +2228,7 @@
       "id": "aab6a18bf177-1",
       "component": "ExceptionHistory",
       "source": "pages/exception-history.tsx",
-      "line": 83,
+      "line": 84,
       "element": "input",
       "labelHint": "<input value={grant} maxLength={36} autoComplete=\"off\" spellCheck={false} disabled={busy} onChange={event => { setGrant(event.target.value); setPage(u",
       "capabilityIds": [
@@ -2243,7 +2243,7 @@
       "id": "c31d9d52edcf-1",
       "component": "ExceptionHistory",
       "source": "pages/exception-history.tsx",
-      "line": 85,
+      "line": 86,
       "element": "button",
       "labelHint": "<button type=\"submit\" disabled={busy || !uuid(grant.trim())}>",
       "capabilityIds": [
@@ -2258,7 +2258,7 @@
       "id": "4e6d369dbfad-1",
       "component": "ExceptionHistory",
       "source": "pages/exception-history.tsx",
-      "line": 93,
+      "line": 94,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => downloadGovernancePage('exception-history.json', page)}>",
       "capabilityIds": [
@@ -2273,7 +2273,7 @@
       "id": "6008c2314a10-1",
       "component": "ExceptionHistory",
       "source": "pages/exception-history.tsx",
-      "line": 94,
+      "line": 95,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => void load(page.nextAfter ?? undefined)}>",
       "capabilityIds": [
@@ -3085,7 +3085,7 @@
       "id": "550af6f3982e-2",
       "component": "PersonalSetup",
       "source": "pages/personal-setup.tsx",
-      "line": 108,
+      "line": 109,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={() => open(status.workspace)}>",
       "capabilityIds": [
@@ -3100,7 +3100,7 @@
       "id": "7d53ff568499-1",
       "component": "PersonalSetup",
       "source": "pages/personal-setup.tsx",
-      "line": 110,
+      "line": 111,
       "element": "input",
       "labelHint": "<input required maxLength={128} value={name} disabled={busy || !!intent} onChange={event => setName(event.target.value)}/>",
       "capabilityIds": [
@@ -3115,7 +3115,7 @@
       "id": "e48d5954373c-1",
       "component": "PersonalSetup",
       "source": "pages/personal-setup.tsx",
-      "line": 111,
+      "line": 112,
       "element": "button",
       "labelHint": "<button type=\"submit\" disabled={busy || !setupName(name)}>",
       "capabilityIds": [
@@ -3130,7 +3130,7 @@
       "id": "4f3c193fc32a-1",
       "component": "PersonalSetup",
       "source": "pages/personal-setup.tsx",
-      "line": 112,
+      "line": 113,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={busy} onClick={() => void check(false)}>",
       "capabilityIds": [
@@ -5645,7 +5645,7 @@
       "id": "2979ab2315dc-1",
       "component": "Confirm",
       "source": "ui.tsx",
-      "line": 64,
+      "line": 68,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={disabled} ref={trigger} onClick={() => dialog.current?.showModal()}>",
       "capabilityIds": [
@@ -5660,7 +5660,7 @@
       "id": "b7ffa2ae2b08-1",
       "component": "Confirm",
       "source": "ui.tsx",
-      "line": 66,
+      "line": 70,
       "element": "button",
       "labelHint": "<button type=\"button\" autoFocus onClick={() => dialog.current?.close()}>",
       "capabilityIds": [
@@ -5675,7 +5675,7 @@
       "id": "e1a22532bcbf-1",
       "component": "Confirm",
       "source": "ui.tsx",
-      "line": 67,
+      "line": 71,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" onClick={() => { dialog.current?.close(); action(); }}>",
       "capabilityIds": [
@@ -5690,7 +5690,7 @@
       "id": "61b0ce5abfd4-1",
       "component": "Series",
       "source": "ui.tsx",
-      "line": 93,
+      "line": 97,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [

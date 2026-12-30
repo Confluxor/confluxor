@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, record, rows, sameId, scopedRequest, utcTimestamp, uuid, workspacePath } from '../api';
 import { ownerRegistrationAvailable, signIn, type OwnerAction } from '../auth';
 import { useScope } from '../session';
-import { Feedback, Panel, Table } from '../ui';
+import { Feedback, OwnerRedirectWarning, Panel, Table } from '../ui';
 import { downloadGovernancePage } from './governance-download';
 
 const actions = new Set(['Preview', 'Activate', 'Use', 'Request', 'Restore', 'Reconcile']);
@@ -79,6 +79,7 @@ export function ExceptionHistory({ workspace, resume }: {
 
   if (available === null) return null;
   return <Panel title="Owner exception history">
+    {!available && !resume && <OwnerRedirectWarning/>}
     <form className="stack narrow" onSubmit={event => { event.preventDefault(); void load(); }}>
       <label>Exception grant ID<input value={grant} maxLength={36} autoComplete="off" spellCheck={false}
         disabled={busy} onChange={event => { setGrant(event.target.value); setPage(undefined); setError(undefined); }}/></label>

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/app';
 import { callback, takeCompletedSignIn } from '../src/auth';
+import { registrationBinding } from './sign-in-fixture';
 
 const identity = '/api/v1/local-identity';
 const actor = '30000000-0000-0000-0000-000000000001';
@@ -132,7 +133,7 @@ it('keeps a completed provider sign-in until the loopback portal knows it has no
     return new Response(null, { status: 404 });
   });
   const state = 's'.repeat(43);
-  sessionStorage.setItem('confluxor.portal.sign-in.v1', JSON.stringify({ state, verifier: 'v'.repeat(43), purpose: 'session',
+  sessionStorage.setItem('confluxor.portal.sign-in.v1', JSON.stringify({ state, verifier: 'v'.repeat(43), registration: registrationBinding(config), purpose: 'session',
     returnTo: '/console/user', createdAt: Date.now() }));
   history.replaceState(null, '', '/console/callback?code=fixture&state=' + state);
   await expect(callback()).resolves.toMatchObject({ ok: true });
@@ -163,8 +164,8 @@ it('discards an unused owner proof on sign-out', async () => {
     return new Response(null, { status: 404 });
   });
   const state = 's'.repeat(43);
-  for (const transaction of [{ purpose: 'session' },
-    { purpose: 'bootstrap', ownerAction: { purpose: 'bootstrap', principal: actor, create: false } }]) {
+  for (const transaction of [{ purpose: 'session', registration: registrationBinding({ ...config, scope: 'identity:read workspace:read' }) },
+    { purpose: 'bootstrap', registration: registrationBinding({ ...config, scope: 'installation:bootstrap', authenticationContext: 'owner' }), ownerAction: { purpose: 'bootstrap', principal: actor, create: false } }]) {
     sessionStorage.setItem('confluxor.portal.sign-in.v1', JSON.stringify({ state, verifier: 'v'.repeat(43),
       returnTo: '/console/user', createdAt: Date.now(), ...transaction }));
     history.replaceState(null, '', '/console/callback?code=fixture&state=' + state);
