@@ -19,6 +19,8 @@ from integrity import APPROVAL_PREFIX, CHECK, OID, approval_scope, authorised, c
 
 
 TARGET_CHECKS = {"main": CHECK, "dev": "Orchestrix dev test integrity"}
+PUBLISHER_APP = "mmeshref-orchestrix-integrity"
+NO_PROTECTED_CHANGES = "No protected paths changed."
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -228,7 +230,7 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
         delta = protected_merge_changes(objects, base, head, merge)
 
     if not delta:
-        passed, message = True, "No protected paths changed."
+        passed, message = True, NO_PROTECTED_CHANGES
     else:
         scope = dict(approval_scope(repo_id, number, pr_id, base, head, delta), target_ref=target)
         review_template = APPROVAL_PREFIX + json.dumps(
@@ -276,7 +278,7 @@ def has_result(repository, repo_id, number, snapshot, reader):
     query = urlencode(dict(check_name=name, filter="latest", per_page=100))
     result = api(f"/repos/{repository}/commits/{merge}/check-runs?{query}", reader)
     return any(run["head_sha"] == merge and run["name"] == name
-               and (run.get("app") or {}).get("slug") == "mmeshref-orchestrix-integrity"
+               and (run.get("app") or {}).get("slug") == PUBLISHER_APP
                and run.get("external_id") == check_id(repo_id, number, snapshot)
                and run["status"] == "completed" and run["conclusion"] in ("success", "failure")
                for run in result["check_runs"])
@@ -334,7 +336,40 @@ def main():
     # Recheck under the same per-PR lock as normal CI and manual sign-off.
     if scheduled and has_result(repository, repo_id, number, snapshot, reader):
         return 0
-    return publish(repository, repo_id, number, reader, publisher, operators, snapshot)
+    result = 1
+    try:
+        result = publish(repository, repo_id, number, reader, publisher, operators, snapshot)
+    finally:
+        if result:
+            withdraw_head_success(repository, repo_id, number, reader, publisher, snapshot)
+    return result
+
+
+def run_url(repository):
+    return f"https://github.com/{repository}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
+
+
+def record_on_head(repository, repo_id, number, publisher, snapshot, conclusion, message):
+    _, target, _, head, _, _ = snapshot
+    name = TARGET_CHECKS[target]
+    api(f"/repos/{repository}/check-runs", publisher, method="POST", body={
+        "name": name, "head_sha": head, "status": "completed", "conclusion": conclusion,
+        "details_url": run_url(repository), "external_id": check_id(repo_id, number, snapshot),
+        "output": {"title": name, "summary": message},
+    })
+
+
+def withdraw_head_success(repository, repo_id, number, reader, publisher, snapshot):
+    """A refused or unfinished evaluation must not leave an earlier pass on the head."""
+    _, target, _, head, _, _ = snapshot
+    name = TARGET_CHECKS[target]
+    query = urlencode(dict(check_name=name, filter="latest", per_page=100))
+    result = api(f"/repos/{repository}/commits/{head}/check-runs?{query}", reader)
+    if any(run["head_sha"] == head and run["name"] == name
+           and (run.get("app") or {}).get("slug") == PUBLISHER_APP
+           and run["conclusion"] == "success" for run in result["check_runs"]):
+        record_on_head(repository, repo_id, number, publisher, snapshot, "failure",
+                       "A later evaluation did not pass. This replaces the earlier result.")
 
 
 def publish(repository, repo_id, number, reader, publisher, operators, snapshot):
@@ -342,7 +377,7 @@ def publish(repository, repo_id, number, reader, publisher, operators, snapshot)
     _, target, _, _, merge, _ = snapshot
     assert_trusted_main(prefix, reader)
     check_name = TARGET_CHECKS[target]
-    details_url = f"https://github.com/{repository}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
+    details_url = run_url(repository)
     check = api(f"{prefix}/check-runs", publisher, method="POST", body={
         "name": check_name, "head_sha": merge, "status": "in_progress", "details_url": details_url,
         "external_id": check_id(repo_id, number, snapshot),
@@ -358,6 +393,10 @@ def publish(repository, repo_id, number, reader, publisher, operators, snapshot)
         "status": "completed", "conclusion": "success" if passed else "failure",
         "output": {"title": check_name, "summary": message},
     })
+    if passed and message == NO_PROTECTED_CHANGES:
+        # GitHub can regenerate the test merge before a merge completes and then
+        # reads the head. Only this result is independent of reviews and sign-offs.
+        record_on_head(repository, repo_id, number, publisher, snapshot, "success", message)
     print(message)
     return int(not passed)
 
