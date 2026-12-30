@@ -1386,3 +1386,15 @@ withdrawal was not complete, or the guard was started by hand. Run `withdraw`
 again, which starts the 15 minutes anew. Never delete the file `withdrawn` by
 hand. After "Another command is still working", wait until that command has ended.
 [Emergency stop](implementation/personal-sender-emergency-stop.md)
+
+## The ChatGPT setup says that an earlier setup did not finish
+
+**Symptom.** `sender-setup install` refuses because ChatGPT is already set up,
+and `sender-setup status` says that the setup or the removal did not finish.
+
+**Cause.** The Mac or the program stopped suddenly during the work. The record
+`/Library/Confluxor/chatgpt-setup.json` stays until the last step is done.
+
+**Resolution.** Run `sudo sender-setup uninstall`, more than once if needed,
+and then install again. Do not delete the record by hand, because it names the
+accounts to remove. See [the setup](implementation/personal-sender-setup.md).

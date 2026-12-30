@@ -6,7 +6,7 @@ On a personal Mac, the sender will run under its own hidden account. The owner (
 
 ## The installer's settings
 
-The installer writes one JSON file with exactly these fields. It holds nothing secret, so every account may read it.
+The [installer](personal-sender-setup.md) writes one JSON file with exactly these fields. It holds nothing secret, so every account may read it.
 
 | Field | Meaning |
 | --- | --- |
