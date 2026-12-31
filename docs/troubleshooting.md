@@ -89,6 +89,17 @@ that attempt. See [Continuing a run whose grant lapsed between
 stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 To avoid the trigger, do not start a manual synchronization while a stage is being sent.
 
+## A Build request is refused because the issue text is too long
+
+The CLI reports `issue-text-too-long`, and the portal shows the same explanation. Cause:
+the imported issue's description is over 8,192 UTF-8 bytes. Accented letters and emoji use
+more than one byte each.
+The API answers 409 with `InputLimitExceeded`. No run was created and nothing was sent.
+
+Remedy: shorten the issue or split it into smaller issues, synchronize the source, then
+request the Build again with the new task revision. Repeating the same request cannot succeed.
+A request from the GitHub label trigger is refused too, with a 409 that does not name the length.
+
 ## A Build run is Blocked with InputLimitExceeded
 
 Cause: the complete stage request exceeds the enforced input limit in both request
