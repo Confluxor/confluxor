@@ -103,3 +103,10 @@ read method reproduced both locked-list failures. With the fixes restored,
 `without-platform` passed 25 and skipped nine. The full macOS runs passed
 all 34 refresh checks and all 47 checks in
 `tests/independent/crypto/CertificateLists`, with no failures or skips.
+
+On Linux, the first version passed 32 of 34 refresh checks because the test
+server treated a connection reset as a failure, and the corrected version
+has yet to run on Linux. The server now accepts a reset only when no byte
+arrived after the handshake. Two added reset checks bring the total to 36, of
+which `without-platform` passes 25 and skips 11. On macOS all 36 pass, and
+sending one byte from the command failed both checks that forbid it.
