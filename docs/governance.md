@@ -155,7 +155,8 @@ repository and reads their trees. It never checks out or runs candidate code. A 
 token obtains Git refs and GitHub PR/review metadata. A dedicated GitHub App
 token publishes the integrity check on the test merge SHA after verifying its
 parents and matching the protected changes against the proposed head. That is
-the commit checked by the regression jobs. The App has no repository write
+the commit checked by the regression jobs. A pass without protected changes is
+also recorded on the PR head; an approved protected change is not. The App has no repository write
 authority beyond Checks. [GitHub check commit selection](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#conflicts-between-head-commit-and-test-merge-commit)
 
 The [offline workflow](../.github/workflows/offline-regression.yml) runs
