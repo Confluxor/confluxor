@@ -72,7 +72,7 @@ sudo Confluxor.CredentialGuard reactivate GUARD_SETTINGS SENDER_SETTINGS
 python3 -I -B tests/independent/emergency-stop/test_emergency_stop.py
 ```
 
-40 checks, less than a minute. They are written for macOS and Linux and have only run on macOS so far. Real: the files, the guard's sign-in and the lock on its folder. Stand-ins: macOS's service control and OpenAI. One account plays all of them.
+40 checks, less than a minute. They run on macOS and Linux. Real: the files, the guard's sign-in and the lock on its folder. Stand-ins: macOS's service control and OpenAI. One account plays all of them.
 
 ```bash
 python3 -I -B tests/independent/emergency-stop/test_stop_path.py --library BRIDGE --library-sha256 HEX --openssl OPENSSL --openssl-sha256 HEX
@@ -80,6 +80,6 @@ python3 -I -B tests/independent/emergency-stop/test_stop_path.py --library BRIDG
 
 macOS only, about one minute. It withdraws during a real call through the guard, the sender and the native library, restarts, and reactivates. OpenAI and macOS's service control are stand-ins.
 
-Neither is in the registered verification yet.
+The first is registered as `v1-emergency-stop`. The second is a registered manual check, because it needs the exact built library.
 
 **To check by hand on an isolated Mac with the three real accounts:** that the file and the note belong to the right accounts, that both services stay off after a real restart, that an ordinary user is refused, and the reactivation with real Touch ID.

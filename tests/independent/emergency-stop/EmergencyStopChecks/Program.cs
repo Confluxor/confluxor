@@ -645,7 +645,7 @@ await Check("the real program refuses both commands from an ordinary user and ch
         using var program = Process.Start(start)!;
         var error = program.StandardError.ReadToEnd();
         program.WaitForExit();
-        Require(program.ExitCode == 1 && error.Contains("administrator") && Files(f.Home) == before, $"{verb}: {program.ExitCode} {error}");
+        Require(program.ExitCode == 1 && error.Contains(OperatingSystem.IsMacOS() ? "administrator" : "macOS only") && Files(f.Home) == before, $"{verb}: {program.ExitCode} {error}");
     }
     return Task.CompletedTask;
 
