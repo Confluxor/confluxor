@@ -1911,7 +1911,8 @@ sealed class BedrockFixtureDirectory : IDisposable
     public byte[] ReconcilerPublicKeyBytes { get; }
     public string InitialConfigurationSha256 { get; }
 
-    public BedrockFixtureDirectory(DateTimeOffset now, bool writeSenderCredential = true, TimeSpan? sessionTtl = null)
+    public BedrockFixtureDirectory(DateTimeOffset now, bool writeSenderCredential = true, TimeSpan? sessionTtl = null,
+        string? localAccountingMechanism = null)
     {
         Root = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : "/tmp", "confluxor-bedrock-v1008-" + Guid.NewGuid().ToString("N"));
         SenderDirectory = Path.Combine(Root, "sender");
@@ -1962,7 +1963,8 @@ sealed class BedrockFixtureDirectory : IDisposable
             SenderRoleArn,
             credDigest,
             PermitAuthorityKeySha256,
-            now.AddDays(1));
+            now.AddDays(1),
+            localAccountingMechanism: localAccountingMechanism);
     }
 
     public BedrockReadinessRequest CreateValidRequest(DateTimeOffset now)
@@ -2725,7 +2727,9 @@ static class Pass1WiringTests
 {
     var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
     var clock = new FakeTimeProvider(now);
-    using var fixture = new BedrockFixtureDirectory(now);
+    const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+    using var fixture = new BedrockFixtureDirectory(now, localAccountingMechanism: mechanism);
+    var pendingPath = Path.Combine(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile);
     fixture.WritePrivateFile(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile, "{}");
 
     var prompt = "synthetic prompt";
@@ -2741,32 +2745,48 @@ static class Pass1WiringTests
         messages = new[] { new { role = "user", content = new[] { new { text = prompt } } } },
         inferenceConfig = new { maxTokens = 1024 }
     });
+    var localInputUpperBound = Encoding.UTF8.GetByteCount(prompt) + 64;
     var permit = new DedicatedProviderSender.Permit(
         Version: 1, Operation: "exclusive-provider-send-v1", Scope: scope,
         ConfigurationSha256: fixture.InitialConfigurationSha256,
         Endpoint: endpoint, Model: SupportedModelId, Prompt: prompt,
         RequestSha256: DedicatedProviderSender.Digest(upstreamBody),
         InputTokens: 4096, OutputTokens: 1024, PriceVersion: PriceVersion,
-        ReservedUsd: 0.50m, Issued: now.AddSeconds(-1), Deadline: now.AddSeconds(25), DispatchBinding: binding)
+        ReservedUsd: 0.02m, Issued: now.AddSeconds(-1), Deadline: now.AddSeconds(25), DispatchBinding: binding)
     {
-        LocalInputUpperBound = 100
+        LocalInputUpperBound = localInputUpperBound
     };
     var permitBytes = JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json);
     using var signer = ECDsa.Create();
     signer.ImportPkcs8PrivateKey(fixture.PermitAuthorityPrivateKeyBytes, out _);
     var sig = signer.SignData(permitBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-    using var frame = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(
-        new QualifiedGateway.Envelope(1, "ES256", permitBytes, sig), QualifiedGateway.Json));
+    var envelopeBytes = JsonSerializer.SerializeToUtf8Bytes(
+        new QualifiedGateway.Envelope(1, "ES256", permitBytes, sig), QualifiedGateway.Json);
 
     var outboundCalls = 0;
-    var sender = new DedicatedProviderSender(fixture.SenderDirectory, clock, (_, _) => new StatusStubAwsHandler(HttpStatusCode.OK, HttpStatusCode.OK)
-    {
-        // Should never be called.
-    });
-    var result = await sender.ExecuteAsync(frame, CancellationToken.None,
+    var sender = new DedicatedProviderSender(fixture.SenderDirectory, clock, (_, _) => new StubConverseJsonHandler());
+    var fenced = await sender.ExecuteAsync(new MemoryStream(envelopeBytes), CancellationToken.None,
         committedLaunch: (start, ct) => { outboundCalls++; return start(ct); });
-    if (result.Status != ExecutionStatus.PolicyUnavailable || outboundCalls != 0)
-        throw new InvalidOperationException($"Pending fence must block DedicatedProviderSender dispatch. Status={result.Status}, calls={outboundCalls}.");
+    if (fenced.Status != ExecutionStatus.PolicyUnavailable || outboundCalls != 0)
+        throw new InvalidOperationException($"Pending fence must block DedicatedProviderSender dispatch. Status={fenced.Status}, calls={outboundCalls}.");
+
+    File.Delete(pendingPath);
+    var unfenced = await sender.ExecuteAsync(new MemoryStream(envelopeBytes), CancellationToken.None,
+        committedLaunch: (start, ct) => { outboundCalls++; return start(ct); });
+    if (unfenced.Status != ExecutionStatus.Succeeded || outboundCalls != 1)
+        throw new InvalidOperationException($"Unfenced DedicatedProviderSender dispatch must succeed as positive control. Status={unfenced.Status}, calls={outboundCalls}.");
+}
+
+private sealed class StubConverseJsonHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        const string json = """{"usage":{"inputTokens":42,"outputTokens":12,"totalTokens":54},"stopReason":"end_turn","output":{"message":{"role":"assistant","content":[{"text":"ok"}]}}}""";
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        });
+    }
 }
 
     internal static async Task StagingDirectoryObsoleteCounterAndRemainingTtlWithinMaxCallDurationFailClosed()

@@ -682,3 +682,37 @@ catalog leaves this option absent.
 ### Windows executable Build policy
 
 The Windows stock engineering catalog accepts optional `windowsExecutableBuild` for the existing Build path. It requires the declarative check, reviewed Hyper-V deployment, exact guest policy, private NTFS SSH inputs and pinned peer. Opt-in is independent of provider, authentication and funding. The catalog's profile and the rest of the desktop/macOS defaults are unchanged. [Configuration and native prerequisites](deployment/windows-native-qualification.md#isolated-executable-build)
+
+## AWS Bedrock setup host configuration (optional)
+
+`BedrockHostConfiguration` (`src/Confluxor.Worker/Management/BedrockHostConfiguration.cs`)
+loads optional AWS Bedrock readiness, preflight, staging, and renewal host
+settings at Worker startup. Leaving every variable below unset keeps Bedrock
+host setup disabled without affecting non-AWS providers. Select exactly one
+mode: a pinned JSON setup file or explicit environment variables.
+
+| Mode | Environment variable | Value |
+| --- | --- | --- |
+| Pinned file | `CONFLUXOR_MANAGEMENT_BEDROCK_SETUP_FILE` | Normalized absolute path to the JSON setup document (maximum 16,384 bytes). |
+| Pinned file | `CONFLUXOR_MANAGEMENT_BEDROCK_SETUP_SHA256` | Exact 64-character hexadecimal SHA-256 digest of the setup file bytes. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_SENDER_DIR` | Normalized absolute path to the sender custody directory. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_STAGING_DIR` | Normalized absolute path to the credential staging directory. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_PERMIT_LEDGER_DIR` | Normalized absolute path to the separate permit ledger directory. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_ACCOUNT_ID` | Expected 12-digit AWS account ID. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_SENDER_ROLE_ARN` | Expected STS assumed-role ARN for the sender in the configured account. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_RECONCILER_ROLE_ARN` | Expected distinct STS assumed-role ARN for the reconciler in the configured account. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_PERMIT_KEY_FILE` | Normalized absolute path to the P-256 ES256 permit-authority public key (SPKI DER). |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_RECONCILER_KEY_FILE` | Normalized absolute path to the P-256 ES256 reconciler public key (SPKI DER). |
+| Environment (optional) | `CONFLUXOR_MANAGEMENT_BEDROCK_RENEWAL_WINDOW_SECONDS` | Optional proactive renewal window in seconds (`60`–`43200`). |
+
+In a named macOS personal managed profile (`engineering/managed.json`), supply
+the pinned-file settings as `BEDROCK_SETUP_FILE` (a relative path contained
+inside `engineering/`) and `BEDROCK_SETUP_SHA256` (exact lowercase 64-hex
+SHA-256 digest). Startup fails closed if pinned-file and environment-variable
+modes are mixed, if any required variable is missing, if the file is missing,
+symlinked, oversized, malformed, or does not match its SHA-256 pin, if the
+sender, staging, and permit ledger directories overlap, if account or role ARNs
+are invalid or non-distinct, if `proactiveRenewalWindowSeconds` is outside
+`60`–`43200`, or if the configured account or public keys disagree with the
+qualified Bedrock gateway. Offline checks cover configuration validation and
+stubbed flows only; live AWS acceptance remains open under Issue #49.

@@ -450,7 +450,8 @@ path, including a generation inventory's default catalog),
 `ENGINEERING_GENERATIONS_FILE` with `ENGINEERING_GENERATIONS_SHA256`,
 `FUNDING_ALLOCATIONS_FILE` with `FUNDING_ALLOCATIONS_SHA256`,
 `MODEL_CATALOGUE_FILE` with `MODEL_CATALOGUE_SHA256`,
-`MODEL_QUALIFICATIONS_FILE` with `MODEL_QUALIFICATIONS_SHA256`, and
+`MODEL_QUALIFICATIONS_FILE` with `MODEL_QUALIFICATIONS_SHA256`,
+`BEDROCK_SETUP_FILE` with `BEDROCK_SETUP_SHA256`, and
 `REPORTING_FILE`. The existing Worker validates each selection and its pin.
 
 After draining an existing deployment through its normal controls, stop and

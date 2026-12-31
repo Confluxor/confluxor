@@ -374,7 +374,8 @@ public static class BedrockCredentialActivation
         string senderCredentialSha256,
         string authorizationKeySha256,
         DateTimeOffset expiresAtUtc,
-        bool requireCommittedHandoff = true)
+        bool requireCommittedHandoff = true,
+        string? localAccountingMechanism = null)
     {
         var endpoint = $"https://bedrock-runtime.{region}.amazonaws.com/model/{modelId}/converse";
         var route = new NativeInferenceRoute(
@@ -389,7 +390,7 @@ public static class BedrockCredentialActivation
             Funding: "metered")
         {
             LocalInputAccounting = new LocalTokenQualification(
-                "private-qwen-converse-wire-utf8-bound-v1",
+                localAccountingMechanism ?? LocalTokenAccounting.PrivateQwenWireBound,
                 modelId,
                 modelRevision,
                 endpoint,
