@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shutil
 import stat
@@ -261,7 +262,19 @@ def build_macos(source, product, version, arch, work, output):
         preinstall.write_text(macos_runtime_preinstall(), encoding="ascii")
         preinstall.chmod(0o755)
         arguments = ["--scripts", scripts]
-    run("pkgbuild", "--root", root, "--identifier", identifier, "--version", version,
+    fixed = []
+    if list(root.rglob("*.app")):
+        # pkgbuild lets Installer update a bundle wherever the user moved it; the runtime must stay together.
+        plist = work / "components.plist"
+        run("pkgbuild", "--analyze", "--root", root, plist)
+        components = plistlib.loads(plist.read_bytes())
+        for item in components:
+            item["BundleIsRelocatable"] = False
+            # Going back to an older version must replace the app too.
+            item["BundleIsVersionChecked"] = False
+        plist.write_bytes(plistlib.dumps(components))
+        fixed = ["--component-plist", plist]
+    run("pkgbuild", *fixed, "--root", root, "--identifier", identifier, "--version", version,
         "--ownership", "recommended", "--install-location", "/", *arguments, component,
         env={**os.environ, "COPYFILE_DISABLE": "1"})
 
