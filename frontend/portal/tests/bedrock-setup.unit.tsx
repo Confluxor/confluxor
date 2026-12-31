@@ -2,11 +2,17 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   activateBedrockRenewal,
+  bedrockPreflightPath,
   bedrockReadinessPath,
   bedrockRenewPath,
+  bedrockStagePath,
   decodeBedrockReadiness,
   decodeBedrockRenewal,
+  decodeBedrockStage,
   fetchBedrockReadiness,
+  parseStsCredentialJson,
+  preflightBedrockSelection,
+  stageBedrockCredentials,
   type BedrockReadinessResponse,
 } from '../src/bedrock-api';
 import { BEDROCK_SETUP_PANEL_ID, BedrockSetup } from '../src/pages/bedrock-setup';
@@ -55,6 +61,30 @@ const baseReport = (overrides: Record<string, unknown> = {}) => ({
   guidance: [readOnlyGuidance],
   evaluatedAtUtc: now,
   expiresAtUtc: futureExpiry,
+  currentConfigurationSha256: digestA,
+  qualifiedConfigurationSha256: digestA,
+  configuredTarget: {
+    accountId: '123456789012',
+    region: 'us-east-1',
+    modelId: 'qwen.qwen3-coder-next',
+    eligibleRegions: ['us-east-1', 'us-west-2'],
+    eligibleModels: [
+      {
+        modelId: 'qwen.qwen3-coder-next',
+        modelRevision: 'qwen3-coder-next-2026-01',
+        region: 'us-east-1',
+        localAccountingMechanism: 'private-qwen-converse-wire-utf8-bound-v1',
+        localAccountingVerified: true,
+      },
+    ],
+  },
+  stagedRenewal: {
+    present: false,
+    valid: false,
+    expiresAtUtc: null,
+    failureCode: 'none',
+    message: 'No staged renewal credential present.',
+  },
   ...overrides,
 });
 
@@ -107,7 +137,18 @@ describe('Bedrock setup stable route and API contracts', () => {
     });
     expect(navigation.admin.some(([page]) => page === 'bedrock-setup')).toBe(true);
     expect(bedrockReadinessPath(workspace)).toBe(`/api/v1/configuration/workspaces/${workspace}/providers/bedrock/readiness`);
+    expect(bedrockPreflightPath(workspace)).toBe(`/api/v1/configuration/workspaces/${workspace}/providers/bedrock/preflight`);
+    expect(bedrockStagePath(workspace)).toBe(`/api/v1/configuration/workspaces/${workspace}/providers/bedrock/stage`);
     expect(bedrockRenewPath(workspace)).toBe(`/api/v1/configuration/workspaces/${workspace}/providers/bedrock/renew`);
+    expect(decodeBedrockReadiness({ ...baseResponse(), status: 'ok' }, workspace).status).toBe(200);
+    expect(decodeBedrockStage({
+      staged: true,
+      stagedExpirationUtc: futureExpiry,
+      currentConfigurationSha256: digestA,
+      failureCode: 'none',
+      message: 'Staged.',
+    }).staged).toBe(true);
+    expect(() => decodeBedrockStage({ staged: true, stagedExpirationUtc: futureExpiry, currentConfigurationSha256: 'bad', failureCode: 'none', message: null })).toThrow();
   });
 
   it('rejects malformed, foreign-workspace, and secret-bearing readiness responses', async () => {
@@ -259,7 +300,7 @@ describe('Bedrock setup guided fresh and renewal workflows', () => {
     const { signedOut } = mountBedrock(() => answer());
 
     fireEvent.click(screen.getByRole('button', { name: /check bedrock readiness/i }));
-    await screen.findByText(/qwen\.qwen3-coder-next/);
+    await screen.findByText('qwen.qwen3-coder-next', { selector: 'dd' });
 
     answer = () => jsonReply({}, status);
     fireEvent.click(screen.getByRole('button', { name: /recheck bedrock readiness/i }));
@@ -358,5 +399,219 @@ describe('ProviderReadiness integration for #49 closed reason codes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Recheck provider readiness' }));
     await screen.findByText('Live qualification pending', { selector: 'h3 *' });
     expect(screen.getByText(/Local checks passed/i)).toBeTruthy();
+  });
+});
+
+describe('Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5)', () => {
+  it('validates 12-digit account, blocks cn-* regions, displays #38 local accounting, and submits read-only preflight', async () => {
+    const { calls } = mountBedrock((path, init) => {
+      if (init?.method === 'POST' && path === bedrockPreflightPath(workspace)) {
+        return jsonReply(baseResponse({}, {
+          state: 'ready',
+          sessionState: 'active',
+          localAccountingVerified: true,
+        }));
+      }
+      return jsonReply(baseResponse());
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /check bedrock readiness/i }));
+    await screen.findByText(/private-qwen-converse-wire-utf8-bound-v1/i);
+    expect(screen.getByText(/#38 verified/i)).toBeTruthy();
+
+    const accountInput = screen.getByLabelText(/aws account id \(12 digits\)/i);
+    const regionInput = screen.getByLabelText(/aws region/i);
+    const preflightButton = screen.getByRole('button', { name: /run read-only preflight check/i }) as HTMLButtonElement;
+
+    // Invalid account ID disables preflight and fires zero POST calls.
+    fireEvent.change(accountInput, { target: { value: '12345' } });
+    expect(preflightButton.disabled).toBe(true);
+    expect(screen.getByText(/exactly 12 digits/i)).toBeTruthy();
+
+    // China partition region blocked client-side with zero POST calls.
+    fireEvent.change(accountInput, { target: { value: '123456789012' } });
+    fireEvent.change(regionInput, { target: { value: 'cn-north-1' } });
+    expect(preflightButton.disabled).toBe(true);
+    expect(screen.getByText(/cn-\*/i, { selector: '.field-error' })).toBeTruthy();
+    await expect(preflightBedrockSelection(vi.fn() as never, workspace, {
+      accountId: '123456789012', region: 'cn-north-1', modelId: 'qwen.qwen3-coder-next',
+    })).rejects.toThrow(/cn-\*/i);
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
+
+    // Valid target runs read-only POST /preflight.
+    fireEvent.change(regionInput, { target: { value: 'us-east-1' } });
+    expect(preflightButton.disabled).toBe(false);
+    fireEvent.click(preflightButton);
+    await screen.findByText(/Preflight result:/i);
+    const post = calls.find(c => c.method === 'POST' && c.path === bedrockPreflightPath(workspace));
+    expect(post).toBeTruthy();
+    expect(JSON.parse(post!.body!)).toEqual({
+      accountId: '123456789012',
+      region: 'us-east-1',
+      modelId: 'qwen.qwen3-coder-next',
+    });
+  });
+
+  it('surfaces currentConfigurationSha256 with one-click fill, drift warning, and post-activation refetch with nextConfigurationSha256', async () => {
+    let getCount = 0;
+    const { calls } = mountBedrock((path, init) => {
+      if (init?.method === 'POST' && path === bedrockRenewPath(workspace)) {
+        return jsonReply({
+          activated: true,
+          nextConfigurationSha256: digestB,
+          newExpirationUtc: futureExpiry,
+          failureCode: 'none',
+          message: 'Bedrock sender credentials activated atomically.',
+        });
+      }
+      getCount++;
+      return jsonReply(baseResponse({}, {
+        currentConfigurationSha256: digestA,
+        qualifiedConfigurationSha256: digestB,
+      }));
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /check bedrock readiness/i }));
+    await screen.findByText(/configuration digest drift detected/i);
+    expect(screen.getByTitle(digestA)).toBeTruthy();
+
+    const digestInput = screen.getByLabelText(/expected configuration sha-256/i) as HTMLInputElement;
+    fireEvent.change(digestInput, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /use current configuration sha-256/i }));
+    expect(digestInput.value).toBe(digestA);
+
+    const getsBeforeRenew = getCount;
+    fireEvent.click(screen.getByRole('button', { name: /activate renewed credentials/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+
+    await screen.findByText(/next configuration sha-256/i);
+    expect(screen.getAllByTitle(digestB).length).toBeGreaterThanOrEqual(2);
+    await waitFor(() => expect(getCount).toBeGreaterThan(getsBeforeRenew));
+    expect(calls.some(c => c.method === 'POST' && c.path === bedrockRenewPath(workspace))).toBe(true);
+  });
+
+  it('stages short-lived STS credentials from raw JSON paste, clears secrets immediately, and shows staged status', async () => {
+    const pastedSecret = 'SECRET_PASTE_SENTINEL_XYZ123';
+    const pastedToken = 'FwoGZXIvYXdz_PASTE_TOKEN_987';
+    const pastedAccess = 'ASIA_PASTE_KEY_ID_1234';
+    let staged = false;
+    const { calls } = mountBedrock((path, init) => {
+      if (init?.method === 'POST' && path === bedrockStagePath(workspace)) {
+        staged = true;
+        return jsonReply({
+          staged: true,
+          stagedExpirationUtc: futureExpiry,
+          currentConfigurationSha256: digestA,
+          failureCode: 'none',
+          message: 'Short-lived Bedrock STS credential staged atomically.',
+        });
+      }
+      return jsonReply(baseResponse({}, staged ? {
+        stagedRenewal: {
+          present: true,
+          valid: true,
+          expiresAtUtc: futureExpiry,
+          failureCode: 'none',
+          message: 'Staged short-lived STS credential is valid and ready for activation.',
+        },
+      } : {}));
+    });
+
+    const rawJson = JSON.stringify({
+      Credentials: {
+        AccessKeyId: pastedAccess,
+        SecretAccessKey: pastedSecret,
+        SessionToken: pastedToken,
+        Expiration: futureExpiry,
+      },
+    });
+    expect(parseStsCredentialJson(rawJson).accessKeyId).toBe(pastedAccess);
+
+    const textarea = screen.getByLabelText(/paste aws sts json output/i) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: rawJson } });
+    fireEvent.click(screen.getByRole('button', { name: /parse sts json/i }));
+    expect(textarea.value).toBe('');
+
+    const keyInput = screen.getByLabelText(/sts access key id/i) as HTMLInputElement;
+    const secretInput = screen.getByLabelText(/sts secret access key/i) as HTMLInputElement;
+    const tokenInput = screen.getByLabelText(/sts session token/i) as HTMLInputElement;
+    expect(keyInput.value).toBe(pastedAccess);
+    expect(secretInput.value).toBe(pastedSecret);
+    expect(tokenInput.value).toBe(pastedToken);
+
+    fireEvent.click(screen.getByRole('button', { name: /stage short-lived sts credentials/i }));
+
+    // Secret inputs are cleared synchronously on submit.
+    expect(keyInput.value).toBe('');
+    expect(secretInput.value).toBe('');
+    expect(tokenInput.value).toBe('');
+
+    await screen.findByText(/staged atomically/i);
+    const stagePost = calls.find(c => c.method === 'POST' && c.path === bedrockStagePath(workspace));
+    expect(stagePost).toBeTruthy();
+    expect(JSON.parse(stagePost!.body!)).toEqual({
+      accessKeyId: pastedAccess,
+      secretAccessKey: pastedSecret,
+      sessionToken: pastedToken,
+      expirationUtc: futureExpiry,
+    });
+    expect(document.body.textContent).not.toContain(pastedAccess);
+    expect(document.body.textContent).not.toContain(pastedSecret);
+    expect(document.body.textContent).not.toContain(pastedToken);
+
+    fireEvent.click(screen.getByRole('button', { name: /check bedrock readiness/i }));
+    await screen.findByText(/Valid — expires/i);
+  });
+
+  it('blocks static AKIA* keys client-side with zero fetch calls and clears secrets on staging error', async () => {
+    const akiaKey = 'AKIA_STATIC_BLOCKED_9999';
+    const tempKey = 'ASIA_STAGE_ERR_KEY_9999';
+    const tempSecret = 'STAGE_ERR_SECRET_VALUE_9999';
+    const tempToken = 'STAGE_ERR_TOKEN_VALUE_9999';
+    const { calls } = mountBedrock((path, init) => {
+      if (init?.method === 'POST' && path === bedrockStagePath(workspace)) {
+        return jsonReply({
+          staged: false,
+          stagedExpirationUtc: null,
+          currentConfigurationSha256: null,
+          failureCode: 'sessionExpired',
+          message: `Expired staged credential ${tempKey}`,
+        }, 409);
+      }
+      return jsonReply(baseResponse());
+    });
+
+    await expect(stageBedrockCredentials(vi.fn() as never, workspace, {
+      accessKeyId: akiaKey,
+      secretAccessKey: tempSecret,
+      sessionToken: tempToken,
+      expirationUtc: futureExpiry,
+    })).rejects.toThrow(/AKIA\*/i);
+
+    const keyInput = screen.getByLabelText(/sts access key id/i) as HTMLInputElement;
+    const secretInput = screen.getByLabelText(/sts secret access key/i) as HTMLInputElement;
+    const tokenInput = screen.getByLabelText(/sts session token/i) as HTMLInputElement;
+    const expiryInput = screen.getByLabelText(/sts expiration/i) as HTMLInputElement;
+    const stageBtn = screen.getByRole('button', { name: /stage short-lived sts credentials/i }) as HTMLButtonElement;
+
+    fireEvent.change(keyInput, { target: { value: akiaKey } });
+    fireEvent.change(secretInput, { target: { value: tempSecret } });
+    fireEvent.change(tokenInput, { target: { value: tempToken } });
+    fireEvent.change(expiryInput, { target: { value: futureExpiry } });
+    expect(stageBtn.disabled).toBe(true);
+    expect(screen.getByText(/static iam access keys \(akia\*\)/i)).toBeTruthy();
+    expect(calls).toEqual([]);
+
+    // Valid ASIA* key hitting a 409 server error still clears all inputs immediately and leaks zero secrets.
+    fireEvent.change(keyInput, { target: { value: tempKey } });
+    expect(stageBtn.disabled).toBe(false);
+    fireEvent.click(stageBtn);
+    expect(keyInput.value).toBe('');
+    expect(secretInput.value).toBe('');
+    expect(tokenInput.value).toBe('');
+    await screen.findByRole('alert');
+    expect(document.body.textContent).not.toContain(tempKey);
+    expect(document.body.textContent).not.toContain(tempSecret);
+    expect(document.body.textContent).not.toContain(tempToken);
   });
 });

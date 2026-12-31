@@ -176,6 +176,8 @@ public static class ManagementHost
             if ((profilePolicyPath is null) != (profilePolicyPin is null) ||
                 (profilePolicyPath is not null && projectsMode is null))
                 throw new InvalidOperationException("Engineering profile policies require project management and both inventory settings.");
+            startupStage = "bedrock-setup";
+            var bedrockHostConfig = BedrockHostConfiguration.Read(Environment.GetEnvironmentVariable);
             startupStage = "engineering";
             var engineeringFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_ENGINEERING_FILE");
             var sourceProfile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_WORK_SOURCES");
@@ -368,6 +370,13 @@ public static class ManagementHost
                 if (rehearsalTls && !catalog.IsDeterministicRehearsal ||
                     nativeEngineering is not null && catalog.IsOfflineRehearsal != rehearsalTls)
                     throw new InvalidOperationException("Native rehearsal requires the TLS test database and a deterministic-only catalog.");
+                if (bedrockHostConfig is not null)
+                {
+                    var configuredBedrockRoute = engineeringProviders?.ListRegistered()
+                        .Select(r => catalog.CredentialRoute(r.Capabilities.ProviderId))
+                        .FirstOrDefault(r => r?.Evidence.Native?.Protocol == Confluxor.Worker.Inference.NativeInferenceRoute.Converse);
+                    bedrockHostConfig.ValidateAgainstGateway(configuredBedrockRoute);
+                }
                 foreach (var reason in catalog.UnavailableReasons)
                     Console.Error.WriteLine("Engineering admission unavailable: " + reason);
                 if (qualificationEvidence != null)
@@ -940,12 +949,15 @@ public static class ManagementHost
                     var readinessGrants = ProviderReadinessApi.GrantAuthority.ForInstallation(providerGrants, operationConfiguration.Deployment);
                     BedrockSnapshotBinding? BedrockBinding(string provider)
                     {
-                        var route = catalog?.CredentialRoute(provider);
+                        var activeCatalog = generations?.Running ?? catalog;
+                        var route = activeCatalog?.CredentialRoute(provider);
                         if (route?.Evidence.Native is not { Protocol: Confluxor.Worker.Inference.NativeInferenceRoute.Converse } native)
                             return null;
-                        var account = route.Evidence.BedrockPricing?.Account ?? string.Empty;
+                        var account = route.Evidence.BedrockPricing?.Account ?? bedrockHostConfig?.ExpectedAccountId ?? string.Empty;
                         var region = native.Region ?? string.Empty;
-                        var credVersion = references?.List().References.SingleOrDefault(r => r.Provider == provider)?.Version.ToString("D") ?? string.Empty;
+                        var refVersion = references?.List().References.SingleOrDefault(r => r.Provider == provider)?.Version.ToString("D") ?? string.Empty;
+                        var activeConfigSha = bedrockHostConfig?.ReadActiveConfigurationSha256() ?? string.Empty;
+                        var credVersion = string.IsNullOrEmpty(activeConfigSha) ? refVersion : $"{refVersion}|{activeConfigSha}";
                         var routeIdentity = string.Join('|',
                             native.Protocol,
                             native.Endpoint.AbsoluteUri,
@@ -965,7 +977,7 @@ public static class ManagementHost
                             MaxCallDuration: TimeSpan.FromSeconds(native.TimeoutSeconds));
                     }
                     var bedrockProviderId = engineeringProviders?.ListRegistered()
-                        .FirstOrDefault(r => catalog?.CredentialRoute(r.Capabilities.ProviderId)?.Evidence.Native?.Protocol ==
+                        .FirstOrDefault(r => (generations?.Running ?? catalog)?.CredentialRoute(r.Capabilities.ProviderId)?.Evidence.Native?.Protocol ==
                             Confluxor.Worker.Inference.NativeInferenceRoute.Converse)?.Capabilities.ProviderId ?? "bedrock";
                     var bedrockSnapshots = new BedrockPersistedReadinessStore(BedrockBinding);
                     var bedrockEvaluator = new Confluxor.Worker.Inference.BedrockSetupReadinessEvaluator(
@@ -977,15 +989,45 @@ public static class ManagementHost
                         bedrockSnapshots);
                     BedrockReadinessEndpoint.Map(app, identity, scheduling!,
                         readinessGrants,
-                        requestResolver: _ => null,
-                        renewalExecutor: null,
+                        requestResolver: ws => (generations?.Running ?? catalog) is { } activeCatalog &&
+                            ws == activeCatalog.Workspace && bedrockHostConfig is not null
+                                ? bedrockHostConfig.CreateReadinessRequest(activeCatalog.CredentialRoute(bedrockProviderId))
+                                : null,
+                        renewalExecutor: bedrockHostConfig is null
+                            ? null
+                            : (ws, req) => (generations?.Running ?? catalog) is { } activeCatalog && ws == activeCatalog.Workspace
+                                ? Confluxor.Worker.Inference.BedrockCredentialActivation.Activate(
+                                    bedrockHostConfig.CreateRenewalRequest(req.ExpectedConfigurationSha256), TimeProvider.System)
+                                : new(false, null, null, Confluxor.Worker.Inference.BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                                    "Workspace does not match the configured Bedrock deployment."),
                         bedrockEvaluator,
                         bedrockSnapshots,
                         bedrockProviderId,
                         BedrockBinding,
                         ProviderTransport,
                         TimeProvider.System,
-                        managedPersonal ? personalIdentity!.Principal : null);
+                        managedPersonal ? personalIdentity!.Principal : null,
+                        preflightRequestResolver: bedrockHostConfig is null
+                            ? null
+                            : (ws, accountId, region, modelId) => (generations?.Running ?? catalog) is { } activeCatalog &&
+                                ws == activeCatalog.Workspace
+                                    ? bedrockHostConfig.CreateReadinessRequest(
+                                        activeCatalog.CredentialRoute(bedrockProviderId), accountId, region, modelId)
+                                    : null,
+                        stageExecutor: bedrockHostConfig is null
+                            ? null
+                            : (ws, req) => (generations?.Running ?? catalog) is { } activeCatalog && ws == activeCatalog.Workspace
+                                ? Confluxor.Worker.Inference.BedrockCredentialActivation.Stage(
+                                    bedrockHostConfig.CreateStageRequest(
+                                        req.AccessKeyId, req.SecretAccessKey, req.SessionToken, req.ExpirationUtc),
+                                    TimeProvider.System)
+                                : new(false, null, null, Confluxor.Worker.Inference.BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                                    "Workspace does not match the configured Bedrock deployment."),
+                        renewalRequestFactory: bedrockHostConfig is null
+                            ? null
+                            : (ws, expectedSha) => (generations?.Running ?? catalog) is { } activeCatalog && ws == activeCatalog.Workspace
+                                ? bedrockHostConfig.CreateRenewalRequest(expectedSha)
+                                : null);
                     WorkspaceProviderDelegationApi.Map(app, scheduling!, identity, providerGrants,
                         operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
                     WorkspaceGovernanceDelegationApi.Map(app, scheduling!, identity, providerGrants,

@@ -13,6 +13,22 @@ public sealed record BedrockCredentialRenewalRequest(
     string ExpectedAccountId,
     string ExpectedSenderRoleArn);
 
+public sealed record BedrockCredentialStageRequest(
+    string StagingDirectory,
+    string AccessKeyId,
+    string SecretAccessKey,
+    string SessionToken,
+    DateTimeOffset ExpirationUtc,
+    string? SenderDirectory = null,
+    string? PermitLedgerDirectory = null);
+
+public sealed record BedrockCredentialStageResult(
+    bool Staged,
+    DateTimeOffset? StagedExpirationUtc,
+    string? CurrentConfigurationSha256,
+    BedrockReadinessFailureCode FailureCode,
+    string? Message);
+
 public sealed record BedrockCredentialRenewalResult(
     bool Activated,
     string? NextConfigurationSha256,
@@ -20,10 +36,11 @@ public sealed record BedrockCredentialRenewalResult(
     BedrockReadinessFailureCode FailureCode,
     string? Message);
 
-/// <summary>Performs atomic, pending-fenced activation of renewed short-lived Bedrock sender credentials.</summary>
+/// <summary>Performs atomic, pending-fenced activation and staging of short-lived Bedrock sender credentials.</summary>
 public static class BedrockCredentialActivation
 {
     public const string PendingFile = "bedrock-activation-pending.json";
+    public const int MaximumSessionTokenLength = 4096;
     private const int MaximumDocumentBytes = 16384;
     private static readonly TimeSpan MinimumRenewalSafetyMargin = TimeSpan.FromSeconds(30);
 
@@ -37,6 +54,142 @@ public static class BedrockCredentialActivation
         AllowDuplicateProperties = false,
         MaxDepth = 4
     };
+
+    public static BedrockCredentialStageResult Stage(BedrockCredentialStageRequest request, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        if (OperatingSystem.IsWindows())
+            return StageRefused(BedrockReadinessFailureCode.UnsafeCustodyPermissions,
+                "Atomic POSIX Bedrock credential staging requires Linux or macOS private storage.");
+
+        if (!IsNormalizedAbsolutePath(request.StagingDirectory))
+            return StageRefused(BedrockReadinessFailureCode.UnsafeCustodyPermissions,
+                "Staging directory must be an absolute normalized path.");
+
+        if (request.SenderDirectory is not null && !IsNormalizedAbsolutePath(request.SenderDirectory))
+            return StageRefused(BedrockReadinessFailureCode.UnsafeCustodyPermissions,
+                "Sender directory must be an absolute normalized path.");
+
+        if (request.PermitLedgerDirectory is not null && !IsNormalizedAbsolutePath(request.PermitLedgerDirectory))
+            return StageRefused(BedrockReadinessFailureCode.UnsafeCustodyPermissions,
+                "Permit ledger directory must be an absolute normalized path.");
+
+        if ((request.SenderDirectory is not null &&
+             PosixPrivateStorage.DirectoryTreesOverlap(request.StagingDirectory, request.SenderDirectory)) ||
+            (request.PermitLedgerDirectory is not null &&
+             PosixPrivateStorage.DirectoryTreesOverlap(request.StagingDirectory, request.PermitLedgerDirectory)) ||
+            (request.SenderDirectory is not null && request.PermitLedgerDirectory is not null &&
+             PosixPrivateStorage.DirectoryTreesOverlap(request.SenderDirectory, request.PermitLedgerDirectory)))
+            return StageRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                "Sender, staging, and permit ledger directories must not overlap.");
+
+        var validationFailure = ValidateStsCredential(
+            request.AccessKeyId, request.SecretAccessKey, request.SessionToken, request.ExpirationUtc, clock.GetUtcNow());
+        if (validationFailure is { } failure)
+            return StageRefused(failure.Code, failure.Message);
+
+        try
+        {
+            using var staging = PosixPrivateStorage.OpenDirectory(request.StagingDirectory, requirePrivate: true);
+            PosixPrivateStorage.RequireExclusiveAcl(staging);
+
+            var identities = new HashSet<string>(StringComparer.Ordinal) { PosixPrivateStorage.Identity(staging) };
+            string? currentConfigurationSha256 = null;
+            if (request.SenderDirectory is not null)
+            {
+                using var root = PosixPrivateStorage.OpenDirectory(request.SenderDirectory, requirePrivate: true);
+                PosixPrivateStorage.RequireExclusiveAcl(root);
+                if (!identities.Add(PosixPrivateStorage.Identity(root)))
+                    return StageRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                        "Sender, staging, and permit ledger directories must be distinct storage locations.");
+                try
+                {
+                    using var configReceipt = PosixPrivateStorage.OpenReceipt(root, "configuration.json");
+                    if (configReceipt is not null)
+                    {
+                        var configBytes = DedicatedProviderSender.Read(root, "configuration.json", MaximumDocumentBytes);
+                        currentConfigurationSha256 = DedicatedProviderSender.Digest(configBytes);
+                    }
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    currentConfigurationSha256 = null;
+                }
+            }
+
+            if (request.PermitLedgerDirectory is not null)
+            {
+                using var ledger = PosixPrivateStorage.OpenDirectory(request.PermitLedgerDirectory, requirePrivate: true);
+                PosixPrivateStorage.RequireExclusiveAcl(ledger);
+                if (!identities.Add(PosixPrivateStorage.Identity(ledger)))
+                    return StageRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                        "Sender, staging, and permit ledger directories must be distinct storage locations.");
+            }
+
+            if (!PosixPrivateStorage.IsSourcePathAbsent(staging, "bedrock-counter.json"))
+                return StageRefused(BedrockReadinessFailureCode.ObsoleteCountTokensConfiguration,
+                    "Obsolete bedrock-counter.json detected in staging directory; superseded by #38 local token accounting.");
+
+            var payload = new BedrockSignedTransport.Credential(
+                request.AccessKeyId, request.SecretAccessKey, request.SessionToken, request.ExpirationUtc);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, QualifiedGateway.Json);
+            if (bytes.Length is <= 0 or > MaximumDocumentBytes)
+                return StageRefused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                    "Staged Bedrock STS credential exceeds the maximum allowed document size.");
+
+            PosixPrivateStorage.PublishReceipt(staging, "bedrock-sender.json", bytes);
+            PosixPrivateStorage.Sync(staging);
+
+            return new BedrockCredentialStageResult(
+                Staged: true,
+                StagedExpirationUtc: request.ExpirationUtc,
+                CurrentConfigurationSha256: currentConfigurationSha256,
+                FailureCode: BedrockReadinessFailureCode.None,
+                Message: "Short-lived Bedrock STS credential staged atomically.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+            InvalidOperationException or JsonException or CryptographicException or ArgumentException)
+        {
+            return StageRefused(BedrockReadinessFailureCode.UnsafeCustodyPermissions,
+                "Bedrock sender credential staging was refused.");
+        }
+    }
+
+    internal static (BedrockReadinessFailureCode Code, string Message)? ValidateStsCredential(
+        string? accessKeyId, string? secretAccessKey, string? sessionToken, DateTimeOffset? expiration, DateTimeOffset now)
+    {
+        if (string.IsNullOrEmpty(accessKeyId))
+            return (BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                "Short-lived AWS STS access key ID is required.");
+        if (accessKeyId.StartsWith("AKIA", StringComparison.Ordinal))
+            return (BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                "Static IAM access keys (AKIA*) are prohibited; provide short-lived STS credentials (ASIA*).");
+        if (!accessKeyId.StartsWith("ASIA", StringComparison.Ordinal))
+            return (BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                "AWS access key ID must be a short-lived STS temporary key (ASIA*).");
+        if (!GatewayInferenceProvider.ValidToken(accessKeyId) || !AwsSigV4Signer.IsSafeCredentialValue(accessKeyId, 128))
+            return (BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                "AWS STS access key ID is malformed.");
+        if (string.IsNullOrEmpty(secretAccessKey) ||
+            !GatewayInferenceProvider.ValidToken(secretAccessKey) ||
+            !AwsSigV4Signer.IsSafeCredentialValue(secretAccessKey, 256))
+            return (BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                "AWS STS secret access key is missing or malformed.");
+        if (string.IsNullOrEmpty(sessionToken) || sessionToken.Length > MaximumSessionTokenLength ||
+            !GatewayInferenceProvider.ValidToken(sessionToken) ||
+            !AwsSigV4Signer.IsSafeCredentialValue(sessionToken, MaximumSessionTokenLength))
+            return (BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                "AWS STS session token is missing, malformed, or exceeds the 4096-character limit.");
+        if (expiration is not { } exp)
+            return (BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                "AWS STS credential expiration timestamp is required.");
+        if (exp <= now.Add(MinimumRenewalSafetyMargin))
+            return (BedrockReadinessFailureCode.SessionExpired,
+                "Staged Bedrock STS credential is expired or within the activation safety margin.");
+        return null;
+    }
 
     public static BedrockCredentialRenewalResult Activate(BedrockCredentialRenewalRequest request, TimeProvider clock)
     {
@@ -101,6 +254,7 @@ public static class BedrockCredentialActivation
             var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
             if (config is null ||
                 config.Version != 1 ||
+                !config.RequireCommittedHandoff ||
                 config.Counter is not null ||
                 config.Route is not { Protocol: NativeInferenceRoute.Converse } route ||
                 !AwsSigV4Signer.IsValidRegion(route.Region) ||
@@ -119,19 +273,15 @@ public static class BedrockCredentialActivation
 
             var stagedBytes = DedicatedProviderSender.Read(staging, "bedrock-sender.json", MaximumDocumentBytes);
             var stagedCred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(stagedBytes, QualifiedGateway.Json);
-            if (stagedCred is null ||
-                !GatewayInferenceProvider.ValidToken(stagedCred.AccessKeyId) ||
-                !GatewayInferenceProvider.ValidToken(stagedCred.SecretAccessKey) ||
-                !GatewayInferenceProvider.ValidToken(stagedCred.SessionToken) ||
-                !AwsSigV4Signer.IsSafeCredentialValue(stagedCred.AccessKeyId, 128) ||
-                !AwsSigV4Signer.IsSafeCredentialValue(stagedCred.SecretAccessKey, 256) ||
-                stagedCred.Expiration is not { } expiration)
+            if (stagedCred is null)
                 return Refused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
                     "Staged bedrock-sender.json is malformed or missing a short-lived STS session token/expiration.");
 
-            if (expiration <= clock.GetUtcNow().Add(MinimumRenewalSafetyMargin))
-                return Refused(BedrockReadinessFailureCode.SessionExpired,
-                    "Staged Bedrock STS credential is expired or within the activation safety margin.");
+            var stagedFailure = ValidateStsCredential(
+                stagedCred.AccessKeyId, stagedCred.SecretAccessKey, stagedCred.SessionToken, stagedCred.Expiration, clock.GetUtcNow());
+            if (stagedFailure is { } sf)
+                return Refused(sf.Code, sf.Message);
+            var expiration = stagedCred.Expiration!.Value;
 
             var nextConfig = config with
             {
@@ -197,6 +347,9 @@ public static class BedrockCredentialActivation
         }
     }
 
+    private static BedrockCredentialStageResult StageRefused(BedrockReadinessFailureCode code, string message) =>
+        new(Staged: false, StagedExpirationUtc: null, CurrentConfigurationSha256: null, FailureCode: code, Message: message);
+
     private static BedrockCredentialRenewalResult Refused(BedrockReadinessFailureCode code, string message) =>
         new(Activated: false, NextConfigurationSha256: null, NewExpirationUtc: null, FailureCode: code, Message: message);
 
@@ -220,7 +373,8 @@ public static class BedrockCredentialActivation
         string senderRoleArn,
         string senderCredentialSha256,
         string authorizationKeySha256,
-        DateTimeOffset expiresAtUtc)
+        DateTimeOffset expiresAtUtc,
+        bool requireCommittedHandoff = true)
     {
         var endpoint = $"https://bedrock-runtime.{region}.amazonaws.com/model/{modelId}/converse";
         var route = new NativeInferenceRoute(
@@ -261,10 +415,12 @@ public static class BedrockCredentialActivation
         string ledgerIdentity;
         using (var ledgerHandle = PosixPrivateStorage.OpenDirectory(permitLedgerDirectory, requirePrivate: true))
             ledgerIdentity = PosixPrivateStorage.Identity(ledgerHandle);
+        var senderUid = PosixPrivateStorage.User;
+        var workerUid = senderUid == uint.MaxValue ? 1u : senderUid + 1;
         var config = new DedicatedProviderSender.Configuration(
             Version: 1,
-            SenderUid: 1000,
-            WorkerUid: 1000,
+            SenderUid: senderUid,
+            WorkerUid: workerUid,
             Route: route,
             AuthorizationKeySha256: authorizationKeySha256,
             InputTokens: 4096,
@@ -274,7 +430,8 @@ public static class BedrockCredentialActivation
             Tariff: tariff,
             Sender: new DedicatedProviderSender.AwsIdentityBinding(senderRoleArn, senderCredentialSha256),
             PermitLedgerDirectory: permitLedgerDirectory,
-            PermitLedgerIdentity: ledgerIdentity);
+            PermitLedgerIdentity: ledgerIdentity,
+            RequireCommittedHandoff: requireCommittedHandoff);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(config, QualifiedGateway.Json);
         using var root = PosixPrivateStorage.OpenDirectory(senderDirectory, requirePrivate: true);
         PosixPrivateStorage.PublishReceipt(root, "configuration.json", bytes);
@@ -289,7 +446,7 @@ public static class BedrockCredentialActivation
         using var root = PosixPrivateStorage.OpenDirectory(senderDirectory, requirePrivate: true);
         var configBytes = DedicatedProviderSender.Read(root, "configuration.json", MaximumDocumentBytes);
         var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
-        if (config is null || config.Version != 1 || config.Counter is not null || config.Sender is null)
+        if (config is null || config.Version != 1 || !config.RequireCommittedHandoff || config.Counter is not null || config.Sender is null)
             return false;
         config.Route.Validate();
         var credBytes = DedicatedProviderSender.Read(root, "bedrock-sender.json", MaximumDocumentBytes);

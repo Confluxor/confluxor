@@ -944,7 +944,11 @@
     "tests/bedrock-setup.unit.tsx :: Bedrock setup stable route and API contracts > registers the stable bedrock-setup panel ID and admin route for #42/#45 linking": 1,
     "tests/bedrock-setup.unit.tsx :: Bedrock setup stable route and API contracts > rejects malformed, foreign-workspace, and secret-bearing readiness responses": 1,
     "tests/bedrock-setup.unit.tsx :: ProviderReadiness integration for #49 closed reason codes > decodes credential-custody -> custody-configuration-invalid and links to the Bedrock setup panel": 1,
-    "tests/bedrock-setup.unit.tsx :: ProviderReadiness integration for #49 closed reason codes > decodes registration -> cost-bound-missing and links to the Bedrock setup panel": 1
+    "tests/bedrock-setup.unit.tsx :: ProviderReadiness integration for #49 closed reason codes > decodes registration -> cost-bound-missing and links to the Bedrock setup panel": 1,
+    "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > validates 12-digit account, blocks cn-* regions, displays #38 local accounting, and submits read-only preflight": 1,
+    "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > surfaces currentConfigurationSha256 with one-click fill, drift warning, and post-activation refetch with nextConfigurationSha256": 1,
+    "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > stages short-lived STS credentials from raw JSON paste, clears secrets immediately, and shows staged status": 1,
+    "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > blocks static AKIA* keys client-side with zero fetch calls and clears secrets on staging error": 1
   },
   "browser": {
     "chromium :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name": 1,

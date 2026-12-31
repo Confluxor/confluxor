@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Confluxor.Core;
+using Confluxor.Core.Scheduling;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
 using static FixtureConstants;
@@ -55,6 +56,14 @@ using static FixtureConstants;
     (nameof(MissingConfigurationAndExtraCredentialVersionFailClosedBeforeUpstream), MissingConfigurationAndExtraCredentialVersionFailClosedBeforeUpstream),
     (nameof(HttpModelOutage429And503CarryUnavailableThroughSharedReadinessAndRecover), HttpModelOutage429And503CarryUnavailableThroughSharedReadinessAndRecover),
     (nameof(LiveCustodyFailureWithPastAndExactBoundaryExpiryStaysUnavailable), LiveCustodyFailureWithPastAndExactBoundaryExpiryStaysUnavailable),
+    (nameof(Pass1WiringTests.BedrockHostConfigurationLoadsPinnedAndEnvAndFailsClosedOnInvalidOrPartial), Pass1WiringTests.BedrockHostConfigurationLoadsPinnedAndEnvAndFailsClosedOnInvalidOrPartial),
+    (nameof(Pass1WiringTests.ManagementHostWiringEndToEndLoopbackReadinessPreflightStageRenewAndDemotedMember404), Pass1WiringTests.ManagementHostWiringEndToEndLoopbackReadinessPreflightStageRenewAndDemotedMember404),
+    (nameof(Pass1WiringTests.ReadinessAgreesWithSenderOnAccountRoleAndConfigDrift), Pass1WiringTests.ReadinessAgreesWithSenderOnAccountRoleAndConfigDrift),
+    (nameof(Pass1WiringTests.ReadinessAgreesWithSenderOnPermitLedgerOverlapAndInodeSwap), Pass1WiringTests.ReadinessAgreesWithSenderOnPermitLedgerOverlapAndInodeSwap),
+    (nameof(Pass1WiringTests.ReadinessAgreesWithSenderOnAuthorityKeysAndPosixSymlinkCustody), Pass1WiringTests.ReadinessAgreesWithSenderOnAuthorityKeysAndPosixSymlinkCustody),
+    (nameof(Pass1WiringTests.DedicatedProviderSenderRefusesDispatchWhenBedrockPendingFencePresent), Pass1WiringTests.DedicatedProviderSenderRefusesDispatchWhenBedrockPendingFencePresent),
+    (nameof(Pass1WiringTests.StagingDirectoryObsoleteCounterAndRemainingTtlWithinMaxCallDurationFailClosed), Pass1WiringTests.StagingDirectoryObsoleteCounterAndRemainingTtlWithinMaxCallDurationFailClosed),
+    (nameof(Pass1WiringTests.StageEndpointRejectsStaticAkiaKeysOversizedTokensAndLeaksZeroSecrets), Pass1WiringTests.StageEndpointRejectsStaticAkiaKeysOversizedTokensAndLeaksZeroSecrets),
 ];
 
 var failed = 0;
@@ -1628,7 +1637,7 @@ async Task SessionTokenBoundary4096Accepted4097RejectedPreservingActiveFiles()
     fixture.WritePrivateFile(fixture.SenderDirectory, "bedrock-sender.json", cred4097Json);
     BedrockCredentialActivation.WriteSenderConfigurationForTesting(
         fixture.SenderDirectory, fixture.LedgerDirectory, ValidAccountId, ValidRegion,
-        SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn, digest4097, ValidDigest, now.AddDays(1));
+        SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn, digest4097, fixture.PermitAuthorityKeySha256, now.AddDays(1));
     var countBefore = handler.Requests.Count;
     var badReport = await evaluator.EvaluateAsync(fixture.CreateValidRequest(now));
     AssertEqual(BedrockSetupState.NotReady, badReport.State, "4097-char active session token must fail closed.");
@@ -1667,7 +1676,7 @@ async Task MissingConfigurationAndExtraCredentialVersionFailClosedBeforeUpstream
         f2.WritePrivateFile(f2.SenderDirectory, "bedrock-sender.json", extraFieldCred);
         BedrockCredentialActivation.WriteSenderConfigurationForTesting(
             f2.SenderDirectory, f2.LedgerDirectory, ValidAccountId, ValidRegion,
-            SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn, matchingDigest, ValidDigest, now.AddDays(1));
+            SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn, matchingDigest, f2.PermitAuthorityKeySha256, now.AddDays(1));
 
         var handler2 = new RecordingAwsHandler(now);
         var eval2 = new BedrockSetupReadinessEvaluator(clock, _ => handler2);
@@ -1895,6 +1904,12 @@ sealed class BedrockFixtureDirectory : IDisposable
     public string LedgerDirectory { get; }
     public string PermitAuthorityKeyPath { get; }
     public string ReconcilerPublicKeyPath { get; }
+    public string PermitAuthorityKeySha256 { get; }
+    public string ReconcilerPublicKeySha256 { get; }
+    public byte[] PermitAuthorityPublicKeyBytes { get; }
+    public byte[] PermitAuthorityPrivateKeyBytes { get; }
+    public byte[] ReconcilerPublicKeyBytes { get; }
+    public string InitialConfigurationSha256 { get; }
 
     public BedrockFixtureDirectory(DateTimeOffset now, bool writeSenderCredential = true, TimeSpan? sessionTtl = null)
     {
@@ -1912,8 +1927,17 @@ sealed class BedrockFixtureDirectory : IDisposable
 
         using var permitKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var reconcilerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        WritePrivateBytes(PermitAuthorityKeyPath, permitKey.ExportSubjectPublicKeyInfo());
-        WritePrivateBytes(ReconcilerPublicKeyPath, reconcilerKey.ExportSubjectPublicKeyInfo());
+        PermitAuthorityPublicKeyBytes = permitKey.ExportSubjectPublicKeyInfo();
+        PermitAuthorityPrivateKeyBytes = permitKey.ExportPkcs8PrivateKey();
+        ReconcilerPublicKeyBytes = reconcilerKey.ExportSubjectPublicKeyInfo();
+        PermitAuthorityKeySha256 = Convert.ToHexString(SHA256.HashData(PermitAuthorityPublicKeyBytes));
+        ReconcilerPublicKeySha256 = Convert.ToHexString(SHA256.HashData(ReconcilerPublicKeyBytes));
+
+        WritePrivateBytes(PermitAuthorityKeyPath, PermitAuthorityPublicKeyBytes);
+        WritePrivateBytes(ReconcilerPublicKeyPath, ReconcilerPublicKeyBytes);
+        WritePrivateBytes(Path.Combine(SenderDirectory, "authorization.der"), PermitAuthorityPublicKeyBytes);
+        WritePrivateBytes(Path.Combine(SenderDirectory, "permit-authority.pkcs8"), PermitAuthorityPrivateKeyBytes);
+        WritePrivateBytes(Path.Combine(SenderDirectory, "handoff-token.sha256"), SHA256.HashData(Encoding.UTF8.GetBytes("synthetic-handoff-token")));
 
         var expiry = now + (sessionTtl ?? TimeSpan.FromHours(1));
         var credJson = JsonSerializer.Serialize(new
@@ -1927,7 +1951,7 @@ sealed class BedrockFixtureDirectory : IDisposable
         if (writeSenderCredential)
             WritePrivateFile(SenderDirectory, "bedrock-sender.json", credJson);
 
-        BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+        InitialConfigurationSha256 = BedrockCredentialActivation.WriteSenderConfigurationForTesting(
             SenderDirectory,
             LedgerDirectory,
             ValidAccountId,
@@ -1937,7 +1961,7 @@ sealed class BedrockFixtureDirectory : IDisposable
             PriceVersion,
             SenderRoleArn,
             credDigest,
-            ValidDigest,
+            PermitAuthorityKeySha256,
             now.AddDays(1));
     }
 
@@ -1949,7 +1973,7 @@ sealed class BedrockFixtureDirectory : IDisposable
             SupportedModelId,
             SupportedModelRevision,
             endpoint,
-            ValidDigest,
+            PermitAuthorityKeySha256,
             now.AddDays(1),
             FramingTokens: 64);
         var tariff = new BedrockTariffInput(
@@ -1962,7 +1986,7 @@ sealed class BedrockFixtureDirectory : IDisposable
             0.50m,
             1.50m,
             0.01m,
-            ValidDigest,
+            PermitAuthorityKeySha256,
             now.AddDays(1));
         var model = new BedrockModelSelectionInput(
             SupportedModelId,
@@ -1981,7 +2005,10 @@ sealed class BedrockFixtureDirectory : IDisposable
             SenderRoleArn,
             ReconcilerRoleArn,
             PermitAuthorityKeyPath,
-            ReconcilerPublicKeyPath);
+            ReconcilerPublicKeyPath,
+            LegacyCounterRoleArn: null,
+            PermitLedgerDirectory: LedgerDirectory,
+            StagingDirectory: StagingDirectory);
         return new(ValidAccountId, ValidRegion, model, custody, ProactiveRenewalWindow: TimeSpan.FromMinutes(15), BedrockEnabled: true);
     }
 
@@ -2050,4 +2077,828 @@ sealed class StatusStubAwsHandler(HttpStatusCode stsStatus, HttpStatusCode model
             Content = new StringContent(stsBody, Encoding.UTF8, "application/xml")
         });
     }
+}
+
+sealed class TestBedrockPolicyStorage(Func<Guid, Guid, bool> isMember) : IWorkspaceProviderPolicies
+{
+    public Task<WorkspaceProviderPolicyResult> ReadWorkspaceProviderPolicyAsync(
+        Guid workspace, Guid actor, Func<bool> current, CancellationToken token) =>
+        Task.FromResult<WorkspaceProviderPolicyResult>(isMember(actor, workspace) && current() ? new(200, null) : new(404));
+
+    public Task<WorkspaceProviderPolicyResult> SetWorkspaceProviderPolicyAsync(
+        Guid workspace, Guid actor, Guid deployment, string grantRevision, string installationRevision,
+        ImmutableArray<string> installationProviders, WorkspaceProviderChange change,
+        Func<bool> current, CancellationToken token) =>
+        throw new InvalidOperationException("Not used in read-only/renewal tests.");
+}
+
+static class Pass1WiringTests
+{
+    internal static QualifiedGateway BuildQualifiedGateway(BedrockFixtureDirectory fixture, DateTimeOffset now,
+        string? accountOverride = null, string? configDigestOverride = null, byte[]? instrumentKeyOverride = null)
+    {
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var signerSpki = signer.ExportSubjectPublicKeyInfo();
+        var endpoint = $"https://bedrock-runtime.{ValidRegion}.amazonaws.com/model/{SupportedModelId}/converse";
+        var native = new NativeInferenceRoute(
+            "bedrock-fixture",
+            NativeInferenceRoute.Converse,
+            SupportedModelId,
+            "scoped-aws",
+            InputBytes: 4096,
+            OutputTokens: 1024,
+            TimeoutSeconds: 30,
+            Region: ValidRegion,
+            Funding: "metered")
+        {
+            LocalInputAccounting = new LocalTokenQualification(
+                "private-qwen-converse-wire-utf8-bound-v1",
+                SupportedModelId,
+                SupportedModelRevision,
+                endpoint,
+                fixture.PermitAuthorityKeySha256,
+                now.AddDays(1),
+                FramingTokens: 64),
+            RequireInputTokenCount = false
+        };
+        var tariff = new ProviderPreventiveLimits.BedrockTariff(
+            accountOverride ?? ValidAccountId,
+            ValidRegion,
+            SupportedModelId,
+            endpoint,
+            PriceVersion,
+            "standard-in-region-text-only-all-in-usd-v1",
+            0.50m,
+            1.50m,
+            0.01m,
+            fixture.PermitAuthorityKeySha256,
+            now.AddDays(1));
+        var doc = new QualifiedGateway.Document(
+            Version: 6,
+            Contract: "dedicated-metered-v1",
+            Provider: "bedrock-fixture",
+            Model: SupportedModelId,
+            Funding: "metered",
+            Endpoint: "https://localhost/v1/dedicated-metered",
+            CertificateSha256: new string('A', 64),
+            Recipient: "bedrock-fixture",
+            Location: "outside",
+            Enforcement: "bounded-charge-v1",
+            Healthy: true,
+            ModelReady: true,
+            AssessmentSha256: new string('B', 64),
+            LocalMemoryMiB: null,
+            MaximumConcurrent: 2,
+            PriceVersion: PriceVersion,
+            Currency: "USD",
+            MaximumUsd: 0.50m,
+            PrepaidBalanceUsd: null,
+            InputBytes: 4096,
+            InputTokens: 4096,
+            OutputTokens: 1024,
+            OutputBytes: 4096,
+            VerifiedAt: now.AddMinutes(-5),
+            StatusExpiresAt: now.AddHours(2),
+            ExpiresAt: now.AddDays(1),
+            Observations:
+            [
+                new("fix-1", "v1", now.AddMinutes(-10), 120, 128, true),
+                new("fix-2", "v1", now.AddMinutes(-9), 140, 256, true)
+            ],
+            Entitlement: null,
+            TlsRootDer: null,
+            Native: native,
+            InstrumentPublicKey: instrumentKeyOverride ?? fixture.ReconcilerPublicKeyBytes,
+            ModelRevision: SupportedModelRevision,
+            TransportPolicy: "tls13")
+        {
+            BedrockPricing = tariff,
+            DedicatedMetered = new(
+                configDigestOverride ?? fixture.InitialConfigurationSha256,
+                fixture.PermitAuthorityKeySha256,
+                fixture.PermitAuthorityPublicKeyBytes)
+        };
+        var payload = JsonSerializer.SerializeToUtf8Bytes(doc, QualifiedGateway.Json);
+        var signature = signer.SignData(payload, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var envelope = JsonSerializer.SerializeToUtf8Bytes(new QualifiedGateway.Envelope(1, "ES256", payload, signature), QualifiedGateway.Json);
+        return QualifiedGateway.Load(envelope, signerSpki, new FakeTimeProvider(now), null);
+    }
+
+    internal static void ExpectThrows<T>(Action action, string message) where T : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (T)
+        {
+            return;
+        }
+        throw new InvalidOperationException($"Expected {typeof(T).Name}: {message}");
+    }
+
+    internal static Task BedrockHostConfigurationLoadsPinnedAndEnvAndFailsClosedOnInvalidOrPartial()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    using var fixture = new BedrockFixtureDirectory(now);
+
+    // 1. Unconfigured returns null cleanly (non-AWS providers unaffected).
+    if (BedrockHostConfiguration.Read(_ => null) is not null)
+        throw new InvalidOperationException("Unconfigured Bedrock host setup must return null.");
+
+    // 2. Pinned JSON file loads cleanly and validates against QualifiedGateway.
+    var setupJson = JsonSerializer.Serialize(new
+    {
+        senderDirectory = fixture.SenderDirectory,
+        stagingDirectory = fixture.StagingDirectory,
+        permitLedgerDirectory = fixture.LedgerDirectory,
+        expectedAccountId = ValidAccountId,
+        expectedSenderRoleArn = SenderRoleArn,
+        expectedReconcilerRoleArn = ReconcilerRoleArn,
+        permitAuthorityKeyPath = fixture.PermitAuthorityKeyPath,
+        reconcilerPublicKeyPath = fixture.ReconcilerPublicKeyPath,
+        proactiveRenewalWindowSeconds = 900,
+        eligibleRegions = new[] { "us-east-1", "us-west-2" }
+    });
+    var setupPath = Path.Combine(fixture.Root, "bedrock-setup.json");
+    fixture.WritePrivateFile(fixture.Root, "bedrock-setup.json", setupJson);
+    var setupPin = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(setupJson)));
+
+    var fromFile = BedrockHostConfiguration.Read(name => name switch
+    {
+        BedrockHostConfiguration.SetupFileVariable => setupPath,
+        BedrockHostConfiguration.SetupPinVariable => setupPin,
+        _ => null
+    }) ?? throw new InvalidOperationException("Pinned BedrockHostConfiguration must load.");
+    if (fromFile.ExpectedAccountId != ValidAccountId || fromFile.ProactiveRenewalWindow != TimeSpan.FromMinutes(15))
+        throw new InvalidOperationException("Loaded BedrockHostConfiguration fields mismatch.");
+
+    var matchingGateway = Pass1WiringTests.BuildQualifiedGateway(fixture, now);
+    fromFile.ValidateAgainstGateway(matchingGateway);
+
+    // Cross-check failure on mismatched account & reconciler key.
+    var wrongAccountGateway = Pass1WiringTests.BuildQualifiedGateway(fixture, now, accountOverride: ForeignAccountId);
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(
+        () => fromFile.ValidateAgainstGateway(wrongAccountGateway),
+        "Mismatched gateway tariff account must fail closed.");
+
+    using var foreignKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    var wrongKeyGateway = Pass1WiringTests.BuildQualifiedGateway(fixture, now, instrumentKeyOverride: foreignKey.ExportSubjectPublicKeyInfo());
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(
+        () => fromFile.ValidateAgainstGateway(wrongKeyGateway),
+        "Mismatched gateway instrument/reconciler key must fail closed.");
+
+    // 3. Wrong SHA-256 pin or missing pin fails closed.
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(() => BedrockHostConfiguration.Read(name => name switch
+    {
+        BedrockHostConfiguration.SetupFileVariable => setupPath,
+        BedrockHostConfiguration.SetupPinVariable => new string('0', 64),
+        _ => null
+    }), "Wrong pin must fail closed.");
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(() => BedrockHostConfiguration.Read(name => name switch
+    {
+        BedrockHostConfiguration.SetupFileVariable => setupPath,
+        _ => null
+    }), "Missing pin must fail closed.");
+
+    // 4. Env mode loads cleanly; partial env fails closed; mixing file+env fails closed.
+    var envMap = new Dictionary<string, string>
+    {
+        [BedrockHostConfiguration.SenderDirectoryVariable] = fixture.SenderDirectory,
+        [BedrockHostConfiguration.StagingDirectoryVariable] = fixture.StagingDirectory,
+        [BedrockHostConfiguration.PermitLedgerDirectoryVariable] = fixture.LedgerDirectory,
+        [BedrockHostConfiguration.AccountIdVariable] = ValidAccountId,
+        [BedrockHostConfiguration.SenderRoleArnVariable] = SenderRoleArn,
+        [BedrockHostConfiguration.ReconcilerRoleArnVariable] = ReconcilerRoleArn,
+        [BedrockHostConfiguration.PermitKeyFileVariable] = fixture.PermitAuthorityKeyPath,
+        [BedrockHostConfiguration.ReconcilerKeyFileVariable] = fixture.ReconcilerPublicKeyPath
+    };
+    var fromEnv = BedrockHostConfiguration.Read(n => envMap.GetValueOrDefault(n));
+    if (fromEnv is null || fromEnv.SenderDirectory != fixture.SenderDirectory)
+        throw new InvalidOperationException("Complete env configuration must load.");
+
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(() => BedrockHostConfiguration.Read(n =>
+        n == BedrockHostConfiguration.AccountIdVariable ? null : envMap.GetValueOrDefault(n)),
+        "Partial env configuration must fail closed.");
+
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(() => BedrockHostConfiguration.Read(n => n switch
+    {
+        BedrockHostConfiguration.SetupFileVariable => setupPath,
+        BedrockHostConfiguration.SetupPinVariable => setupPin,
+        _ => envMap.GetValueOrDefault(n)
+    }), "Mixing file and env modes must fail closed.");
+
+    // 5. Overlapping directories, relative paths, and foreign-account role ARNs fail closed.
+    var overlappingJson = JsonSerializer.Serialize(new
+    {
+        senderDirectory = fixture.SenderDirectory,
+        stagingDirectory = Path.Combine(fixture.SenderDirectory, "nested-staging"),
+        permitLedgerDirectory = fixture.LedgerDirectory,
+        expectedAccountId = ValidAccountId,
+        expectedSenderRoleArn = SenderRoleArn,
+        expectedReconcilerRoleArn = ReconcilerRoleArn,
+        permitAuthorityKeyPath = fixture.PermitAuthorityKeyPath,
+        reconcilerPublicKeyPath = fixture.ReconcilerPublicKeyPath
+    });
+    fixture.WritePrivateFile(fixture.Root, "overlap.json", overlappingJson);
+    var overlapPin = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(overlappingJson)));
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(() => BedrockHostConfiguration.Read(n => n switch
+    {
+        BedrockHostConfiguration.SetupFileVariable => Path.Combine(fixture.Root, "overlap.json"),
+        BedrockHostConfiguration.SetupPinVariable => overlapPin,
+        _ => null
+    }), "Overlapping directories must fail closed.");
+
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(() => BedrockHostConfiguration.Read(n =>
+        n == BedrockHostConfiguration.SenderDirectoryVariable ? "relative/sender" : envMap.GetValueOrDefault(n)),
+        "Relative path must fail closed.");
+
+    Pass1WiringTests.ExpectThrows<InvalidOperationException>(() => BedrockHostConfiguration.Read(n =>
+        n == BedrockHostConfiguration.ReconcilerRoleArnVariable
+            ? $"arn:aws:sts::{ForeignAccountId}:assumed-role/reconciler/s1"
+            : envMap.GetValueOrDefault(n)),
+        "Foreign-account reconciler role ARN must fail closed.");
+
+    return Task.CompletedTask;
+}
+
+    internal static async Task ManagementHostWiringEndToEndLoopbackReadinessPreflightStageRenewAndDemotedMember404()
+{
+    var start = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(start);
+    using var fixture = new BedrockFixtureDirectory(start, sessionTtl: TimeSpan.FromMinutes(10));
+    var gateway = Pass1WiringTests.BuildQualifiedGateway(fixture, start);
+    var workspace = Guid.NewGuid();
+    var admin = Guid.NewGuid();
+    var isDbMember = true;
+    var policyStorage = new TestBedrockPolicyStorage((p, ws) => p == admin && ws == workspace && isDbMember);
+
+    var env = new Dictionary<string, string>
+    {
+        [BedrockHostConfiguration.SenderDirectoryVariable] = fixture.SenderDirectory,
+        [BedrockHostConfiguration.StagingDirectoryVariable] = fixture.StagingDirectory,
+        [BedrockHostConfiguration.PermitLedgerDirectoryVariable] = fixture.LedgerDirectory,
+        [BedrockHostConfiguration.AccountIdVariable] = ValidAccountId,
+        [BedrockHostConfiguration.SenderRoleArnVariable] = SenderRoleArn,
+        [BedrockHostConfiguration.ReconcilerRoleArnVariable] = ReconcilerRoleArn,
+        [BedrockHostConfiguration.PermitKeyFileVariable] = fixture.PermitAuthorityKeyPath,
+        [BedrockHostConfiguration.ReconcilerKeyFileVariable] = fixture.ReconcilerPublicKeyPath
+    };
+    var hostConfig = BedrockHostConfiguration.Read(n => env.GetValueOrDefault(n))!;
+    hostConfig.ValidateAgainstGateway(gateway);
+
+    BedrockSnapshotBinding Binding(string provider) =>
+        new(hostConfig.ReadActiveConfigurationSha256() ?? string.Empty, SupportedModelId, ValidAccountId, ValidRegion);
+    var store = new BedrockPersistedReadinessStore(Binding);
+    var handler = new RecordingAwsHandler(start);
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => handler);
+    var issuers = new TestIssuer(admin, clock);
+    var identity = new ManagementIdentity(
+        new(issuers, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), clock),
+        [issuers], "management");
+
+    var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+    builder.Services.AddRouting();
+    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    await using var app = builder.Build();
+    BedrockReadinessEndpoint.MapRoutesForTesting(
+        app, identity,
+        (principal, ws) => principal == admin && ws == workspace,
+        ws => ws == workspace ? hostConfig.CreateReadinessRequest(gateway) : null,
+        (ws, req) => ws == workspace
+            ? BedrockCredentialActivation.Activate(hostConfig.CreateRenewalRequest(req.ExpectedConfigurationSha256), clock)
+            : new(false, null, null, BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "Unauthorized workspace."),
+        evaluator, store, "bedrock-fixture", Binding,
+        _ => CryptoEvidence.VerifiedClassical, clock,
+        preflightRequestResolver: (ws, acc, reg, mod) => ws == workspace
+            ? hostConfig.CreateReadinessRequest(gateway, acc, reg, mod)
+            : null,
+        stageExecutor: (ws, req) => ws == workspace
+            ? BedrockCredentialActivation.Stage(hostConfig.CreateStageRequest(
+                req.AccessKeyId, req.SecretAccessKey, req.SessionToken, req.ExpirationUtc), clock)
+            : new(false, null, null, BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "Unauthorized workspace."),
+        renewalRequestFactory: (ws, expectedSha) => ws == workspace ? hostConfig.CreateRenewalRequest(expectedSha) : null,
+        policyStorage: policyStorage);
+    await app.StartAsync();
+    try
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+        {
+            BaseAddress = new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
+        };
+        async Task<(int Status, string Body, bool NoStore)> Send(HttpMethod method, string path, string? token, object? body = null)
+        {
+            using var req = new HttpRequestMessage(method, path);
+            if (token is not null) req.Headers.Authorization = new("Bearer", token);
+            if (body is not null) req.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var res = await http.SendAsync(req);
+            return ((int)res.StatusCode, await res.Content.ReadAsStringAsync(), res.Headers.CacheControl?.NoStore == true);
+        }
+
+        var basePath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock";
+        var readRes = await Send(HttpMethod.Get, basePath + "/readiness", "admin");
+        if (readRes.Status != 200 || !readRes.NoStore)
+            throw new InvalidOperationException($"Expected 200 no-store from readiness, got {readRes.Status}.");
+        using (var doc = JsonDocument.Parse(readRes.Body))
+        {
+            var rep = doc.RootElement.GetProperty("report");
+            if (rep.GetProperty("currentConfigurationSha256").GetString() != fixture.InitialConfigurationSha256 ||
+                rep.GetProperty("qualifiedConfigurationSha256").GetString() != fixture.InitialConfigurationSha256 ||
+                rep.GetProperty("configuredTarget").GetProperty("eligibleRegions").GetArrayLength() == 0)
+                throw new InvalidOperationException("Readiness must surface current/qualified SHA-256 and configuredTarget.");
+        }
+        if (store.ReadPersistedChecks(workspace, "bedrock-fixture", start).Count == 0)
+            throw new InvalidOperationException("Readiness must populate #47 snapshot.");
+
+        // Preflight blocks cn-* and does NOT overwrite the active #47 snapshot.
+        var preflightCountBefore = handler.Requests.Count;
+        var cnPreflight = await Send(HttpMethod.Post, basePath + "/preflight", "admin",
+            new { accountId = ValidAccountId, region = ChinaRegion, modelId = SupportedModelId });
+        if (cnPreflight.Status != 200 || !cnPreflight.NoStore || !cnPreflight.Body.Contains("unsupportedRegionPartition", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Expected cn-* preflight to fail closed cleanly: {cnPreflight.Status} {cnPreflight.Body}");
+        if (handler.Requests.Count != preflightCountBefore)
+            throw new InvalidOperationException("cn-* preflight must not contact AWS.");
+        if (store.ReadPersistedChecks(workspace, "bedrock-fixture", start).Count == 0)
+            throw new InvalidOperationException("Preflight must not wipe active #47 snapshot.");
+
+        // Stage short-lived STS credential atomically.
+        const string newAccess = "ASIA_LOOPBACK_STAGE_99";
+        const string newSecret = "LOOPBACK_STAGE_SECRET_VALUE_99";
+        const string newToken = "LOOPBACK_STAGE_SESSION_TOKEN_99";
+        var stageRes = await Send(HttpMethod.Post, basePath + "/stage", "admin",
+            new { accessKeyId = newAccess, secretAccessKey = newSecret, sessionToken = newToken, expirationUtc = start.AddHours(2) });
+        if (stageRes.Status != 200 || !stageRes.NoStore ||
+            stageRes.Body.Contains(newAccess, StringComparison.Ordinal) ||
+            stageRes.Body.Contains(newSecret, StringComparison.Ordinal) ||
+            stageRes.Body.Contains(newToken, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Stage failed or leaked secrets: {stageRes.Status}");
+
+        // Renew using host-owned paths and confirm #47 snapshot invalidation.
+        var renewRes = await Send(HttpMethod.Post, basePath + "/renew", "admin",
+            new { expectedConfigurationSha256 = fixture.InitialConfigurationSha256 });
+        if (renewRes.Status != 200 || !renewRes.Body.Contains("\"activated\":true", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Renew failed: {renewRes.Status} {renewRes.Body}");
+        if (store.ReadPersistedChecks(workspace, "bedrock-fixture", start).Count != 0)
+            throw new InvalidOperationException("Renew must invalidate #47 snapshot.");
+
+        // Re-record and confirm out-of-band configuration.json rotation invalidates #47 snapshot via BedrockBinding.
+        store.Record(workspace, "bedrock-fixture", Binding("bedrock-fixture"),
+            (await evaluator.EvaluateAsync(hostConfig.CreateReadinessRequest(gateway)!)));
+        var rotatedCred = JsonSerializer.Serialize(new
+        {
+            accessKeyId = "ASIA_OUT_OF_BAND_01",
+            secretAccessKey = "OUT_OF_BAND_SECRET_01",
+            sessionToken = "OUT_OF_BAND_TOKEN_01",
+            expiration = start.AddHours(3)
+        });
+        fixture.WritePrivateFile(fixture.SenderDirectory, "bedrock-sender.json", rotatedCred);
+        BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+            fixture.SenderDirectory, fixture.LedgerDirectory, ValidAccountId, ValidRegion,
+            SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn,
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rotatedCred))),
+            fixture.PermitAuthorityKeySha256, start.AddDays(1));
+        if (store.ReadPersistedChecks(workspace, "bedrock-fixture", start).Count != 0)
+            throw new InvalidOperationException("Out-of-band configuration.json rotation must invalidate #47 snapshot.");
+
+        // Demoted workspace member gets 404 on ALL 4 routes BEFORE STS/staging/renewal runs.
+        isDbMember = false;
+        var stsBeforeDemoted = handler.Requests.Count;
+        if ((await Send(HttpMethod.Get, basePath + "/readiness", "admin")).Status != 404 ||
+            (await Send(HttpMethod.Post, basePath + "/preflight", "admin",
+                new { accountId = ValidAccountId, region = ValidRegion, modelId = SupportedModelId })).Status != 404 ||
+            (await Send(HttpMethod.Post, basePath + "/stage", "admin",
+                new { accessKeyId = "ASIA_DEMOTED_01", secretAccessKey = "DEMOTED_SECRET_01", sessionToken = "DEMOTED_TOKEN_01", expirationUtc = start.AddHours(2) })).Status != 404 ||
+            (await Send(HttpMethod.Post, basePath + "/renew", "admin",
+                new { expectedConfigurationSha256 = fixture.InitialConfigurationSha256 })).Status != 404)
+            throw new InvalidOperationException("Demoted DB member must receive 404 on all Bedrock endpoints.");
+        if (handler.Requests.Count != stsBeforeDemoted)
+            throw new InvalidOperationException("Demoted DB member must be blocked before STS calls.");
+    }
+    finally
+    {
+        await app.StopAsync();
+    }
+}
+
+    internal static async Task ReadinessAgreesWithSenderOnAccountRoleAndConfigDrift()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    var handler = new RecordingAwsHandler(now);
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => handler);
+
+    // 1. Foreign-account reconciler role ARN.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var req = f.CreateValidRequest(now);
+        var rep = await evaluator.EvaluateAsync(req with
+        {
+            Custody = req.Custody with { ExpectedReconcilerRoleArn = $"arn:aws:sts::{ForeignAccountId}:assumed-role/reconciler/s1" }
+        });
+        if (rep.State != BedrockSetupState.NotReady || !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.AccountMismatch))
+            throw new InvalidOperationException("Foreign-account reconciler role ARN must fail closed with AccountMismatch.");
+    }
+
+    // 2. config.Tariff.Account mismatch fails closed before STS.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var credBytes = File.ReadAllBytes(Path.Combine(f.SenderDirectory, "bedrock-sender.json"));
+        BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+            f.SenderDirectory, f.LedgerDirectory, ForeignAccountId, ValidRegion,
+            SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn,
+            Convert.ToHexString(SHA256.HashData(credBytes)), f.PermitAuthorityKeySha256, now.AddDays(1));
+        var before = handler.Requests.Count;
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || handler.Requests.Count != before ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.AccountMismatch))
+            throw new InvalidOperationException("config.Tariff.Account mismatch must fail closed before STS.");
+    }
+
+    // 3. RequireCommittedHandoff == false fails closed before STS.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var credBytes = File.ReadAllBytes(Path.Combine(f.SenderDirectory, "bedrock-sender.json"));
+        BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+            f.SenderDirectory, f.LedgerDirectory, ValidAccountId, ValidRegion,
+            SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn,
+            Convert.ToHexString(SHA256.HashData(credBytes)), f.PermitAuthorityKeySha256, now.AddDays(1),
+            requireCommittedHandoff: false);
+        var before = handler.Requests.Count;
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || handler.Requests.Count != before)
+            throw new InvalidOperationException("RequireCommittedHandoff=false must fail closed before STS.");
+    }
+
+    // 4. Missing handoff-token.sha256 fails closed before STS.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        File.Delete(Path.Combine(f.SenderDirectory, "handoff-token.sha256"));
+        var before = handler.Requests.Count;
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || handler.Requests.Count != before)
+            throw new InvalidOperationException("Missing handoff-token.sha256 must fail closed before STS.");
+    }
+
+    // 5. Same SenderUid == WorkerUid fails closed before STS.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var configPath = Path.Combine(f.SenderDirectory, "configuration.json");
+        var cfg = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(File.ReadAllBytes(configPath), QualifiedGateway.Json)!;
+        var badBytes = JsonSerializer.SerializeToUtf8Bytes(cfg with { WorkerUid = cfg.SenderUid }, QualifiedGateway.Json);
+        File.WriteAllBytes(configPath, badBytes);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            File.SetUnixFileMode(configPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var before = handler.Requests.Count;
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || handler.Requests.Count != before)
+            throw new InvalidOperationException("Same SenderUid/WorkerUid must fail closed before STS.");
+    }
+
+    // 6. config.Counter != null fails closed as ObsoleteCountTokensConfiguration.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var configPath = Path.Combine(f.SenderDirectory, "configuration.json");
+        var cfg = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(File.ReadAllBytes(configPath), QualifiedGateway.Json)!;
+        var badBytes = JsonSerializer.SerializeToUtf8Bytes(
+            cfg with { Counter = new DedicatedProviderSender.AwsIdentityBinding(LegacyCounterRoleArn, new string('C', 64)) },
+            QualifiedGateway.Json);
+        File.WriteAllBytes(configPath, badBytes);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            File.SetUnixFileMode(configPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || !rep.ObsoleteCounterConfigDetected ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.ObsoleteCountTokensConfiguration))
+            throw new InvalidOperationException("config.Counter must trigger ObsoleteCountTokensConfiguration.");
+    }
+
+    // 7. ExpectedQualifiedConfigurationSha256 drift surfaced and fails closed.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var req = f.CreateValidRequest(now);
+        var driftPin = new string('F', 64);
+        var rep = await evaluator.EvaluateAsync(req with
+        {
+            Custody = req.Custody with { ExpectedQualifiedConfigurationSha256 = driftPin }
+        });
+        if (rep.State != BedrockSetupState.NotReady ||
+            rep.CurrentConfigurationSha256 != f.InitialConfigurationSha256 ||
+            rep.QualifiedConfigurationSha256 != driftPin)
+            throw new InvalidOperationException("Configuration digest drift must fail closed and surface both digests.");
+    }
+}
+
+    internal static async Task ReadinessAgreesWithSenderOnPermitLedgerOverlapAndInodeSwap()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    var handler = new RecordingAwsHandler(now);
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => handler);
+
+    // 1. Overlapping permit ledger directory fails closed before STS.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var nested = Path.Combine(f.SenderDirectory, "ledger");
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            Directory.CreateDirectory(nested, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        else
+            Directory.CreateDirectory(nested);
+        var credBytes = File.ReadAllBytes(Path.Combine(f.SenderDirectory, "bedrock-sender.json"));
+        BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+            f.SenderDirectory, nested, ValidAccountId, ValidRegion,
+            SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn,
+            Convert.ToHexString(SHA256.HashData(credBytes)), f.PermitAuthorityKeySha256, now.AddDays(1));
+        var before = handler.Requests.Count;
+        var req = f.CreateValidRequest(now);
+        var rep = await evaluator.EvaluateAsync(req with { Custody = req.Custody with { PermitLedgerDirectory = nested } });
+        if (rep.State != BedrockSetupState.NotReady || handler.Requests.Count != before)
+            throw new InvalidOperationException("Overlapping permit ledger must fail closed before STS.");
+    }
+
+    // 2. Non-0700 permit ledger directory fails closed.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            File.SetUnixFileMode(f.LedgerDirectory,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.UnsafeCustodyPermissions))
+            throw new InvalidOperationException("World/group-readable permit ledger must fail closed.");
+    }
+
+    // 3. Replaced / inode-swapped permit ledger directory fails closed before STS.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var moved = f.LedgerDirectory + ".old";
+        Directory.Move(f.LedgerDirectory, moved);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            Directory.CreateDirectory(f.LedgerDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        else
+            Directory.CreateDirectory(f.LedgerDirectory);
+        var before = handler.Requests.Count;
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || handler.Requests.Count != before ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.CustodyTrustSeparationInvalid))
+            throw new InvalidOperationException("Inode-swapped permit ledger must fail closed before STS.");
+    }
+}
+
+    internal static async Task ReadinessAgreesWithSenderOnAuthorityKeysAndPosixSymlinkCustody()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    var handler = new RecordingAwsHandler(now);
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => handler);
+
+    // 1. Missing authorization.der fails closed before STS.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        File.Delete(Path.Combine(f.SenderDirectory, "authorization.der"));
+        var before = handler.Requests.Count;
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || handler.Requests.Count != before)
+            throw new InvalidOperationException("Missing authorization.der must fail closed before STS.");
+    }
+
+    // 2. Missing permit-authority.pkcs8 fails closed before STS.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        File.Delete(Path.Combine(f.SenderDirectory, "permit-authority.pkcs8"));
+        var before = handler.Requests.Count;
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || handler.Requests.Count != before)
+            throw new InvalidOperationException("Missing permit-authority.pkcs8 must fail closed before STS.");
+    }
+
+    // 3. Mismatched PermitAuthorityKeyPath vs config.AuthorizationKeySha256 fails closed.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var otherPath = Path.Combine(f.Root, "other-authority.der");
+        File.WriteAllBytes(otherPath, other.ExportSubjectPublicKeyInfo());
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            File.SetUnixFileMode(otherPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var req = f.CreateValidRequest(now);
+        var rep = await evaluator.EvaluateAsync(req with { Custody = req.Custody with { PermitAuthorityKeyPath = otherPath } });
+        if (rep.State != BedrockSetupState.NotReady ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.CustodyTrustSeparationInvalid))
+            throw new InvalidOperationException("Mismatched permit authority key path must fail closed.");
+    }
+
+    // 4. Symlinked ancestor directory on key path fails closed as UnsafeCustodyPermissions.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        var realDir = Path.Combine(f.Root, "real-keys");
+        var linkDir = Path.Combine(f.Root, "link-keys");
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            Directory.CreateDirectory(realDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        else
+            Directory.CreateDirectory(realDir);
+        File.Copy(f.PermitAuthorityKeyPath, Path.Combine(realDir, "key.der"));
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            File.SetUnixFileMode(Path.Combine(realDir, "key.der"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Directory.CreateSymbolicLink(linkDir, realDir);
+        var req = f.CreateValidRequest(now);
+        var rep = await evaluator.EvaluateAsync(req with
+        {
+            Custody = req.Custody with { PermitAuthorityKeyPath = Path.Combine(linkDir, "key.der") }
+        });
+        if (rep.State != BedrockSetupState.NotReady ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.UnsafeCustodyPermissions))
+            throw new InvalidOperationException("Symlinked ancestor on key path must fail closed with UnsafeCustodyPermissions.");
+    }
+
+    // 5. Executable 0700 key file rejected by PosixPrivateStorage (must be exact 0600).
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            File.SetUnixFileMode(f.ReconcilerPublicKeyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.UnsafeCustodyPermissions))
+            throw new InvalidOperationException("0700 key file must fail closed with UnsafeCustodyPermissions.");
+    }
+}
+
+    internal static async Task DedicatedProviderSenderRefusesDispatchWhenBedrockPendingFencePresent()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    using var fixture = new BedrockFixtureDirectory(now);
+    fixture.WritePrivateFile(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile, "{}");
+
+    var prompt = "synthetic prompt";
+    var endpoint = $"https://bedrock-runtime.{ValidRegion}.amazonaws.com/model/{SupportedModelId}/converse";
+    var binding = new ProviderDispatchBinding(
+        Workspace: Guid.NewGuid(), Principal: Guid.NewGuid(), Job: Guid.NewGuid(), Dispatch: Guid.NewGuid(),
+        WorkRevision: "rev-1", Provider: "bedrock-fixture", Model: SupportedModelId,
+        Funding: ExecutionFunding.MeteredMonetary, LeaseEpoch: 1, Qualification: new string('A', 64),
+        ReservationDigest: new string('B', 64), FundingAuthority: new string('C', 64));
+    var scope = new ScheduledProviderScope(binding.Dispatch, binding.Workspace, binding.Principal, binding.Job, "task-1", binding.WorkRevision);
+    var upstreamBody = JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        messages = new[] { new { role = "user", content = new[] { new { text = prompt } } } },
+        inferenceConfig = new { maxTokens = 1024 }
+    });
+    var permit = new DedicatedProviderSender.Permit(
+        Version: 1, Operation: "exclusive-provider-send-v1", Scope: scope,
+        ConfigurationSha256: fixture.InitialConfigurationSha256,
+        Endpoint: endpoint, Model: SupportedModelId, Prompt: prompt,
+        RequestSha256: DedicatedProviderSender.Digest(upstreamBody),
+        InputTokens: 4096, OutputTokens: 1024, PriceVersion: PriceVersion,
+        ReservedUsd: 0.50m, Issued: now.AddSeconds(-1), Deadline: now.AddSeconds(25), DispatchBinding: binding)
+    {
+        LocalInputUpperBound = 100
+    };
+    var permitBytes = JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json);
+    using var signer = ECDsa.Create();
+    signer.ImportPkcs8PrivateKey(fixture.PermitAuthorityPrivateKeyBytes, out _);
+    var sig = signer.SignData(permitBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+    using var frame = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(
+        new QualifiedGateway.Envelope(1, "ES256", permitBytes, sig), QualifiedGateway.Json));
+
+    var outboundCalls = 0;
+    var sender = new DedicatedProviderSender(fixture.SenderDirectory, clock, (_, _) => new StatusStubAwsHandler(HttpStatusCode.OK, HttpStatusCode.OK)
+    {
+        // Should never be called.
+    });
+    var result = await sender.ExecuteAsync(frame, CancellationToken.None,
+        committedLaunch: (start, ct) => { outboundCalls++; return start(ct); });
+    if (result.Status != ExecutionStatus.PolicyUnavailable || outboundCalls != 0)
+        throw new InvalidOperationException($"Pending fence must block DedicatedProviderSender dispatch. Status={result.Status}, calls={outboundCalls}.");
+}
+
+    internal static async Task StagingDirectoryObsoleteCounterAndRemainingTtlWithinMaxCallDurationFailClosed()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    var handler = new RecordingAwsHandler(now);
+    var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => handler);
+
+    // 1. StagingDirectory/bedrock-counter.json triggers ObsoleteCountTokensConfiguration.
+    using (var f = new BedrockFixtureDirectory(now))
+    {
+        f.WritePrivateFile(f.StagingDirectory, "bedrock-counter.json", "{}");
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || !rep.ObsoleteCounterConfigDetected ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.ObsoleteCountTokensConfiguration))
+            throw new InvalidOperationException("Staging bedrock-counter.json must fail closed.");
+    }
+
+    // 2. Remaining TTL inside (0, maxCallDuration] (20s <= 30s) marks Expired with zero STS calls and #47 stale.
+    using (var f = new BedrockFixtureDirectory(now, sessionTtl: TimeSpan.FromSeconds(20)))
+    {
+        var before = handler.Requests.Count;
+        var rep = await evaluator.EvaluateAsync(f.CreateValidRequest(now));
+        if (rep.State != BedrockSetupState.NotReady || rep.SessionState != BedrockSessionState.Expired ||
+            !rep.Findings.Any(x => x.Code == BedrockReadinessFailureCode.SessionExpired) ||
+            handler.Requests.Count != before)
+            throw new InvalidOperationException("Remaining TTL <= maxCallDuration must fail closed as Expired without STS calls.");
+
+        var binding = new BedrockSnapshotBinding("cred-v1", SupportedModelId, ValidAccountId, ValidRegion);
+        var store = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+        store.Record("bedrock-fixture", binding, rep);
+        var shared = BedrockReadinessEndpoint.EvaluateSharedReadiness(
+            "bedrock-fixture", SupportedModelId, ExecutionFunding.MeteredMonetary,
+            available: true, hasRoute: true, observedAtUtc: now,
+            routeExpiresAtUtc: now.AddHours(2), statusExpiresAtUtc: now.AddHours(2),
+            credentialVerified: true, credentialExpiresAtUtc: now.AddSeconds(20),
+            persistedEvidence: store, now: now);
+        if (shared.Checks.Single(c => c.Check == "credential-custody").Status != "stale")
+            throw new InvalidOperationException("Remaining TTL <= maxCallDuration must project #47 credential-custody as stale.");
+    }
+}
+
+    internal static async Task StageEndpointRejectsStaticAkiaKeysOversizedTokensAndLeaksZeroSecrets()
+{
+    var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    var clock = new FakeTimeProvider(now);
+    using var fixture = new BedrockFixtureDirectory(now);
+    var workspace = Guid.NewGuid();
+    var admin = Guid.NewGuid();
+    var issuers = new TestIssuer(admin, clock);
+    var identity = new ManagementIdentity(
+        new(issuers, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), clock),
+        [issuers], "management");
+
+    var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+    builder.Services.AddRouting();
+    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    await using var app = builder.Build();
+    BedrockReadinessEndpoint.MapRoutesForTesting(
+        app, identity,
+        (principal, ws) => principal == admin && ws == workspace,
+        ws => ws == workspace ? fixture.CreateValidRequest(now) : null,
+        renewalExecutor: null,
+        new BedrockSetupReadinessEvaluator(clock, _ => new RecordingAwsHandler(now)),
+        snapshotStore: null, "bedrock-fixture", _ => null,
+        _ => CryptoEvidence.VerifiedClassical, clock,
+        stageExecutor: (ws, req) => ws == workspace
+            ? BedrockCredentialActivation.Stage(req with
+            {
+                StagingDirectory = fixture.StagingDirectory,
+                SenderDirectory = fixture.SenderDirectory,
+                PermitLedgerDirectory = fixture.LedgerDirectory
+            }, clock)
+            : new(false, null, null, BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "Unauthorized."));
+    await app.StartAsync();
+    try
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+        {
+            BaseAddress = new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
+        };
+        var stagePath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock/stage";
+        async Task<(int Status, string Body)> PostRaw(string json)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, stagePath)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new("Bearer", "admin");
+            using var res = await http.SendAsync(req);
+            return ((int)res.StatusCode, await res.Content.ReadAsStringAsync());
+        }
+
+        const string akiaKey = "AKIA_STATIC_PROHIBITED_1";
+        const string secKey = "ARBITRARY_TEST_SECRET_VALUE_987654";
+        const string tok = "ARBITRARY_TEST_SESSION_TOKEN_123456";
+        var akia = await PostRaw(JsonSerializer.Serialize(new
+        {
+            accessKeyId = akiaKey, secretAccessKey = secKey, sessionToken = tok, expirationUtc = now.AddHours(2)
+        }));
+        if (akia.Status != 400 || akia.Body.Contains(akiaKey) || akia.Body.Contains(secKey) || akia.Body.Contains(tok))
+            throw new InvalidOperationException($"AKIA* key must return 400 with zero secrets. Status={akia.Status}");
+
+        var oversized = await PostRaw(JsonSerializer.Serialize(new
+        {
+            accessKeyId = "ASIA_OVERSIZED_KEY_01", secretAccessKey = secKey, sessionToken = new string('T', 4097), expirationUtc = now.AddHours(2)
+        }));
+        if (oversized.Status != 400 || oversized.Body.Contains(secKey))
+            throw new InvalidOperationException($"4097-char token must return 400. Status={oversized.Status}");
+
+        var expired = await PostRaw(JsonSerializer.Serialize(new
+        {
+            accessKeyId = "ASIA_EXPIRED_KEY_01", secretAccessKey = secKey, sessionToken = tok, expirationUtc = now.AddSeconds(10)
+        }));
+        if (expired.Status != 409 || expired.Body.Contains(secKey))
+            throw new InvalidOperationException($"Expired/within-margin credential must return 409. Status={expired.Status}");
+
+        var extraField = await PostRaw(JsonSerializer.Serialize(new
+        {
+            accessKeyId = "ASIA_EXTRA_KEY_01", secretAccessKey = secKey, sessionToken = tok, expirationUtc = now.AddHours(2), extra = true
+        }));
+        if (extraField.Status != 400)
+            throw new InvalidOperationException($"Extra JSON field must return 400. Status={extraField.Status}");
+
+        var tooLarge = await PostRaw(new string(' ', 8200));
+        if (tooLarge.Status != 400)
+            throw new InvalidOperationException($"Oversized >8KiB body must return 400. Status={tooLarge.Status}");
+    }
+    finally
+    {
+        await app.StopAsync();
+    }
+}
 }

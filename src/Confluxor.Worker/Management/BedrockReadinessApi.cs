@@ -100,7 +100,9 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
                 BedrockReadinessFailureCode.CustodyTrustSeparationInvalid or
                 BedrockReadinessFailureCode.ReconcilerCustodyInvalid or
                 BedrockReadinessFailureCode.UnsafeCustodyPermissions or
-                BedrockReadinessFailureCode.AccountMismatch);
+                BedrockReadinessFailureCode.AccountMismatch or
+                BedrockReadinessFailureCode.RegionMismatch or
+                BedrockReadinessFailureCode.UnsupportedRegionPartition);
 
         bool hasSessionRevokedOrDenied = report.SessionState == BedrockSessionState.RevokedOrDenied ||
             report.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SessionRevokedOrDenied);
@@ -214,9 +216,16 @@ public sealed record BedrockReadinessApiResponse(
 public sealed partial class BedrockReadinessEndpoint
 {
     public const string ReadinessRoute = "/api/v1/configuration/workspaces/{workspace:guid}/providers/bedrock/readiness";
+    public const string PreflightRoute = "/api/v1/configuration/workspaces/{workspace:guid}/providers/bedrock/preflight";
+    public const string StageRoute = "/api/v1/configuration/workspaces/{workspace:guid}/providers/bedrock/stage";
     public const string RenewRoute = "/api/v1/configuration/workspaces/{workspace:guid}/providers/bedrock/renew";
     public const string ReadScope = "platform:providers:read";
+    private const int MaxPreflightBodyBytes = 4096;
+    private const int MaxStageBodyBytes = 8192;
+    private const int MaxRenewBodyBytes = 1024;
 
+    private sealed record PreflightHttpBody(string AccountId, string Region, string ModelId);
+    private sealed record StageHttpBody(string AccessKeyId, string SecretAccessKey, string SessionToken, DateTimeOffset ExpirationUtc);
     private sealed record RenewHttpBody(string ExpectedConfigurationSha256);
 
     private static readonly JsonSerializerOptions WireJsonOptions = new(JsonSerializerDefaults.Web)
@@ -291,6 +300,13 @@ public sealed partial class BedrockReadinessEndpoint
         return ScrubSecrets(json);
     }
 
+    public static string SerializeSanitizedStageJson(BedrockCredentialStageResult result, params string?[] extraSecrets)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var json = JsonSerializer.Serialize(result, WireJsonOptions);
+        return ScrubExactSecrets(ScrubSecrets(json), extraSecrets);
+    }
+
     public static BedrockSharedReadinessSnapshot EvaluateSharedReadiness(
         string providerId,
         string? model,
@@ -344,7 +360,11 @@ public sealed partial class BedrockReadinessEndpoint
         Func<bool>? authorityStillCurrent = null,
         bool mapSharedProviderReadiness = false,
         Guid? sharedWorkspace = null,
-        Guid? sharedAdmin = null)
+        Guid? sharedAdmin = null,
+        Func<Guid, string, string, string, BedrockReadinessRequest?>? preflightRequestResolver = null,
+        Func<Guid, BedrockCredentialStageRequest, BedrockCredentialStageResult>? stageExecutor = null,
+        Func<Guid, string, BedrockCredentialRenewalRequest?>? renewalRequestFactory = null,
+        object? policyStorage = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(identity);
@@ -354,9 +374,10 @@ public sealed partial class BedrockReadinessEndpoint
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(clock);
 
-        MapCore(app, identity, storage: null, grants: null, isAuthorizedAdmin,
+        MapCore(app, identity, storage: policyStorage, grants: null, isAuthorizedAdmin,
             requestResolver, renewalExecutor, evaluator, snapshotStore, providerId, bindingResolver,
-            transport, clock, personalOwner: null, authorityStillCurrent);
+            transport, clock, personalOwner: null, authorityStillCurrent,
+            preflightRequestResolver, stageExecutor, renewalRequestFactory);
 
         if (mapSharedProviderReadiness)
         {
@@ -424,10 +445,14 @@ public sealed partial class BedrockReadinessEndpoint
         Func<string, BedrockSnapshotBinding?> bindingResolver,
         Func<HttpContext, CryptoEvidence> transport,
         TimeProvider clock,
-        Guid? personalOwner = null) =>
+        Guid? personalOwner = null,
+        Func<Guid, string, string, string, BedrockReadinessRequest?>? preflightRequestResolver = null,
+        Func<Guid, BedrockCredentialStageRequest, BedrockCredentialStageResult>? stageExecutor = null,
+        Func<Guid, string, BedrockCredentialRenewalRequest?>? renewalRequestFactory = null) =>
         MapCore(app, identity, storage, grants, isAuthorizedAdmin: null,
             requestResolver, renewalExecutor, evaluator, snapshotStore, providerId, bindingResolver,
-            transport, clock, personalOwner, authorityStillCurrent: null);
+            transport, clock, personalOwner, authorityStillCurrent: null,
+            preflightRequestResolver, stageExecutor, renewalRequestFactory);
 
     private static void MapCore(
         WebApplication app,
@@ -444,10 +469,28 @@ public sealed partial class BedrockReadinessEndpoint
         Func<HttpContext, CryptoEvidence> transport,
         TimeProvider clock,
         Guid? personalOwner,
-        Func<bool>? authorityStillCurrent)
+        Func<bool>? authorityStillCurrent,
+        Func<Guid, string, string, string, BedrockReadinessRequest?>? preflightRequestResolver,
+        Func<Guid, BedrockCredentialStageRequest, BedrockCredentialStageResult>? stageExecutor,
+        Func<Guid, string, BedrockCredentialRenewalRequest?>? renewalRequestFactory)
     {
         app.MapGet(ReadinessRoute, (Func<HttpContext, Guid, Task<IResult>>)HandleReadiness);
+        app.MapPost(PreflightRoute, (Func<HttpContext, Guid, Task<IResult>>)HandlePreflight);
+        app.MapPost(StageRoute, (Func<HttpContext, Guid, Task<IResult>>)HandleStage);
         app.MapPost(RenewRoute, (Func<HttpContext, Guid, Task<IResult>>)HandleRenew);
+
+        async Task<int?> CheckWorkspaceMembershipAsync(
+            Guid workspace, ApiActor actor, Func<bool> currentCheck, CancellationToken ct)
+        {
+            if (storage is IWorkspaceProviderPolicies policies)
+            {
+                var read = await policies.ReadWorkspaceProviderPolicyAsync(workspace, actor.PrincipalId, currentCheck, ct)
+                    .ConfigureAwait(false);
+                if (read.Status != 200)
+                    return read.Status;
+            }
+            return null;
+        }
 
         async Task<IResult> HandleReadiness(HttpContext context, Guid workspace)
         {
@@ -465,6 +508,11 @@ public sealed partial class BedrockReadinessEndpoint
                 using var held = grants?.Hold();
                 if (!CheckGrantAndMembership(workspace, auth.Actor!, auth.Permission!, auth.PersonalRead, out var currentCheck))
                     return Results.NotFound();
+
+                var membershipError = await CheckWorkspaceMembershipAsync(workspace, auth.Actor!, currentCheck, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (membershipError is { } errorStatus)
+                    return Results.StatusCode(errorStatus);
 
                 var capturedBinding = snapshotStore is not null ? bindingResolver(providerId) : null;
                 var evalRequest = requestResolver(workspace);
@@ -525,6 +573,163 @@ public sealed partial class BedrockReadinessEndpoint
             }
         }
 
+        async Task<IResult> HandlePreflight(HttpContext context, Guid workspace)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var request = context.Request;
+            if (workspace == Guid.Empty || request.Query.Count != 0)
+                return Results.BadRequest();
+
+            var auth = Authorize(context, workspace, allowPersonalRead: true);
+            if (auth.ErrorStatus is { } status) return Results.StatusCode(status);
+
+            var (ok, _, body) = await ReadBoundedJsonAsync<PreflightHttpBody>(
+                request, MaxPreflightBodyBytes, context.RequestAborted).ConfigureAwait(false);
+            if (!ok || body is null ||
+                string.IsNullOrWhiteSpace(body.AccountId) ||
+                string.IsNullOrWhiteSpace(body.Region) ||
+                string.IsNullOrWhiteSpace(body.ModelId))
+                return Results.BadRequest();
+
+            try
+            {
+                using var held = grants?.Hold();
+                if (!CheckGrantAndMembership(workspace, auth.Actor!, auth.Permission!, auth.PersonalRead, out var currentCheck))
+                    return Results.NotFound();
+
+                var membershipError = await CheckWorkspaceMembershipAsync(workspace, auth.Actor!, currentCheck, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (membershipError is { } errorStatus)
+                    return Results.StatusCode(errorStatus);
+
+                BedrockReadinessRequest? evalRequest = preflightRequestResolver?.Invoke(
+                    workspace, body.AccountId, body.Region, body.ModelId);
+                if (evalRequest is null && requestResolver(workspace) is { } baseRequest)
+                {
+                    evalRequest = baseRequest with
+                    {
+                        ExpectedAccountId = body.AccountId,
+                        ExpectedRegion = body.Region,
+                        Model = baseRequest.Model with { ModelId = body.ModelId, Region = body.Region }
+                    };
+                }
+
+                // Even without an enrolled Bedrock route, run read-only preflight validation on account/region/model.
+                evalRequest ??= new BedrockReadinessRequest(
+                    body.AccountId,
+                    body.Region,
+                    new BedrockModelSelectionInput(
+                        body.ModelId, ModelRevision: null, body.Region,
+                        InputBytes: 4096, InputTokens: 4096, OutputTokens: 1024,
+                        PriceVersion: string.Empty, MaximumUsd: 0m,
+                        LocalInputAccounting: null, Tariff: null),
+                    new BedrockCustodyInput(
+                        SenderCustodyDirectory: string.Empty,
+                        ExpectedSenderRoleArn: string.Empty,
+                        ExpectedReconcilerRoleArn: string.Empty,
+                        PermitAuthorityKeyPath: string.Empty,
+                        ReconcilerPublicKeyPath: string.Empty));
+
+                var report = await evaluator.EvaluateAsync(evalRequest, context.RequestAborted).ConfigureAwait(false);
+                if (!currentCheck())
+                    return Results.NotFound();
+
+                var response = new BedrockReadinessApiResponse(BedrockReadinessAccessStatus.Ok, workspace, report);
+                var payload = System.Text.Encoding.UTF8.GetBytes(SerializeSanitizedJson(response));
+
+                if (storage is IWorkspaceResponseDelivery delivery)
+                {
+                    var began = false;
+                    var delivered = await delivery.DeliverCheckedResponseAsync(
+                        auth.Actor!.PrincipalId,
+                        new WorkspaceProjection.ProviderPolicy(workspace, 0, null),
+                        payload,
+                        currentCheck,
+                        (stillAuthorized, authority) =>
+                        {
+                            began = true;
+                            return BoundedResponseHandoff.WriteAsync(context, payload, stillAuthorized, authority);
+                        },
+                        context.RequestAborted).ConfigureAwait(false);
+                    if (began && delivered == SchedulingStatus.Applied) return Results.Empty;
+                    return delivered switch
+                    {
+                        SchedulingStatus.Applied => Results.Empty,
+                        SchedulingStatus.Conflict => Results.Conflict(),
+                        SchedulingStatus.Deferred => Results.StatusCode(503),
+                        _ => Results.NotFound()
+                    };
+                }
+
+                context.Response.StatusCode = StatusCodes.Status200OK;
+                context.Response.ContentType = "application/json; charset=utf-8";
+                await context.Response.Body.WriteAsync(payload, context.RequestAborted).ConfigureAwait(false);
+                return Results.Empty;
+            }
+            catch (Exception error) when (!context.Response.HasStarted && error is (IOException or InvalidDataException or
+                UnauthorizedAccessException or InvalidOperationException or PostgreSqlPersistenceException or JsonException))
+            {
+                return Results.StatusCode(503);
+            }
+        }
+
+        async Task<IResult> HandleStage(HttpContext context, Guid workspace)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var request = context.Request;
+            if (workspace == Guid.Empty || request.Query.Count != 0)
+                return Results.BadRequest();
+
+            var auth = Authorize(context, workspace, allowPersonalRead: false);
+            if (auth.ErrorStatus is { } status) return Results.StatusCode(status);
+
+            var (ok, _, body) = await ReadBoundedJsonAsync<StageHttpBody>(
+                request, MaxStageBodyBytes, context.RequestAborted).ConfigureAwait(false);
+            if (!ok || body is null)
+                return Results.BadRequest();
+
+            if (stageExecutor is null)
+                return Results.StatusCode(503);
+
+            try
+            {
+                using var held = grants?.Hold();
+                if (!CheckGrantAndMembership(workspace, auth.Actor!, auth.Permission!, personalRead: false, out var currentCheck))
+                    return Results.NotFound();
+
+                var membershipError = await CheckWorkspaceMembershipAsync(workspace, auth.Actor!, currentCheck, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (membershipError is { } errorStatus)
+                    return Results.StatusCode(errorStatus);
+
+                var stageRequest = new BedrockCredentialStageRequest(
+                    StagingDirectory: string.Empty,
+                    AccessKeyId: body.AccessKeyId,
+                    SecretAccessKey: body.SecretAccessKey,
+                    SessionToken: body.SessionToken,
+                    ExpirationUtc: body.ExpirationUtc);
+
+                var result = stageExecutor(workspace, stageRequest);
+                if (!currentCheck())
+                    return Results.NotFound();
+
+                var json = SerializeSanitizedStageJson(result, body.AccessKeyId, body.SecretAccessKey, body.SessionToken);
+                context.Response.StatusCode = result.Staged
+                    ? StatusCodes.Status200OK
+                    : result.FailureCode == BedrockReadinessFailureCode.SenderRoleMissingOrDenied
+                        ? StatusCodes.Status400BadRequest
+                        : StatusCodes.Status409Conflict;
+                context.Response.ContentType = "application/json; charset=utf-8";
+                await context.Response.Body.WriteAsync(System.Text.Encoding.UTF8.GetBytes(json), context.RequestAborted).ConfigureAwait(false);
+                return Results.Empty;
+            }
+            catch (Exception error) when (!context.Response.HasStarted && error is (IOException or InvalidDataException or
+                UnauthorizedAccessException or InvalidOperationException or PostgreSqlPersistenceException or JsonException))
+            {
+                return Results.StatusCode(503);
+            }
+        }
+
         async Task<IResult> HandleRenew(HttpContext context, Guid workspace)
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -535,18 +740,9 @@ public sealed partial class BedrockReadinessEndpoint
             var auth = Authorize(context, workspace, allowPersonalRead: false);
             if (auth.ErrorStatus is { } status) return Results.StatusCode(status);
 
-            RenewHttpBody? body;
-            try
-            {
-                body = await JsonSerializer.DeserializeAsync<RenewHttpBody>(
-                    request.Body, RequestJsonOptions, context.RequestAborted).ConfigureAwait(false);
-            }
-            catch (JsonException)
-            {
-                return Results.BadRequest();
-            }
-
-            if (body is null || string.IsNullOrWhiteSpace(body.ExpectedConfigurationSha256) ||
+            var (ok, _, body) = await ReadBoundedJsonAsync<RenewHttpBody>(
+                request, MaxRenewBodyBytes, context.RequestAborted).ConfigureAwait(false);
+            if (!ok || body is null || string.IsNullOrWhiteSpace(body.ExpectedConfigurationSha256) ||
                 body.ExpectedConfigurationSha256.Length != 64 ||
                 !body.ExpectedConfigurationSha256.All(char.IsAsciiHexDigit))
                 return Results.BadRequest();
@@ -560,13 +756,29 @@ public sealed partial class BedrockReadinessEndpoint
                 if (!CheckGrantAndMembership(workspace, auth.Actor!, auth.Permission!, personalRead: false, out var currentCheck))
                     return Results.NotFound();
 
-                var renewalRequest = new BedrockCredentialRenewalRequest(
-                    SenderDirectory: string.Empty,
-                    StagingDirectory: string.Empty,
-                    PermitLedgerDirectory: string.Empty,
-                    ExpectedConfigurationSha256: body.ExpectedConfigurationSha256,
-                    ExpectedAccountId: string.Empty,
-                    ExpectedSenderRoleArn: string.Empty);
+                var membershipError = await CheckWorkspaceMembershipAsync(workspace, auth.Actor!, currentCheck, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (membershipError is { } errorStatus)
+                    return Results.StatusCode(errorStatus);
+
+                BedrockCredentialRenewalRequest renewalRequest;
+                if (renewalRequestFactory is not null)
+                {
+                    var resolved = renewalRequestFactory(workspace, body.ExpectedConfigurationSha256);
+                    if (resolved is null)
+                        return Results.NotFound();
+                    renewalRequest = resolved;
+                }
+                else
+                {
+                    renewalRequest = new BedrockCredentialRenewalRequest(
+                        SenderDirectory: string.Empty,
+                        StagingDirectory: string.Empty,
+                        PermitLedgerDirectory: string.Empty,
+                        ExpectedConfigurationSha256: body.ExpectedConfigurationSha256,
+                        ExpectedAccountId: string.Empty,
+                        ExpectedSenderRoleArn: string.Empty);
+                }
 
                 var result = renewalExecutor(workspace, renewalRequest);
                 if (result.Activated)
@@ -767,6 +979,36 @@ public sealed partial class BedrockReadinessEndpoint
             Guid actor, WorkspaceProjection projection, ReadOnlyMemory<byte> payload,
             Func<bool> current, Func<CancellationToken, Task> begin, CancellationToken token) =>
             DeliverCheckedResponseAsync(actor, projection, payload, current, (_, ct) => begin(ct), token);
+    }
+
+    private static async Task<(bool Ok, bool TooLarge, T? Value)> ReadBoundedJsonAsync<T>(
+        HttpRequest request, int maxBytes, CancellationToken ct)
+    {
+        if (request.ContentLength is > 0 && request.ContentLength > maxBytes)
+            return (false, true, default);
+        var buffer = new byte[maxBytes + 1];
+        var read = await request.Body.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false);
+        if (read == 0 || read > maxBytes)
+            return (false, read > maxBytes, default);
+        try
+        {
+            var value = JsonSerializer.Deserialize<T>(buffer.AsSpan(0, read), RequestJsonOptions);
+            return (value is not null, false, value);
+        }
+        catch (JsonException)
+        {
+            return (false, false, default);
+        }
+    }
+
+    private static string ScrubExactSecrets(string json, params string?[] extraSecrets)
+    {
+        foreach (var secret in extraSecrets)
+        {
+            if (!string.IsNullOrEmpty(secret))
+                json = json.Replace(secret, "[REDACTED]", StringComparison.Ordinal);
+        }
+        return json;
     }
 
     private static string ScrubSecrets(string json)

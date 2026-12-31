@@ -3981,9 +3981,9 @@
       "requiredPermission": "Current active workspace administrator, workspace:admin, workspace:read and platform:workspace-providers:manage with exact workspace grant",
       "identityScope": "Current workspace administrator and exact workspace UUID",
       "interaction": "Run read-only AWS Bedrock readiness checks, inspect custody/local-bound findings and MFA handoff guidance, and atomically activate staged short-lived STS credentials",
-      "endpoint": "GET /api/v1/configuration/workspaces/{workspace}/providers/bedrock/readiness; POST /api/v1/configuration/workspaces/{workspace}/providers/bedrock/renew",
-      "request": "GET takes no query or body; POST takes { expectedConfigurationSha256 }",
-      "response": "Versioned readiness report with closed failure codes, evaluatedAtUtc, exact-time expiresAtUtc, redacted findings/guidance; atomic renewal result",
+      "endpoint": "GET /api/v1/configuration/workspaces/{workspace}/providers/bedrock/readiness; POST /api/v1/configuration/workspaces/{workspace}/providers/bedrock/preflight; POST /api/v1/configuration/workspaces/{workspace}/providers/bedrock/stage; POST /api/v1/configuration/workspaces/{workspace}/providers/bedrock/renew",
+      "request": "GET takes no query or body; POST /preflight takes { accountId, region, modelId }; POST /stage takes { accessKeyId, secretAccessKey, sessionToken, expirationUtc }; POST /renew takes { expectedConfigurationSha256 }",
+      "response": "Versioned readiness/preflight report with closed failure codes, evaluatedAtUtc, exact-time expiresAtUtc, current/qualified configuration SHA-256, configuredTarget, stagedRenewal, redacted findings/guidance; secret-free stage and atomic renewal results",
       "expectedVisible": "Fresh setup and renewal status, read-only vs scoped admin separation, exact-time stale state, null=unknown expiry, live-qualification-pending badge, zero secret leakage",
       "durableState": "Readiness is read-only (persists snapshot for #47 invalidation); renewal atomically swaps staged credential via pending fence",
       "financialConsequences": "None. Zero inference dispatches and zero cloud spend.",
@@ -4013,7 +4013,11 @@
           "tests/bedrock-setup.unit.tsx :: Bedrock setup stable route and API contracts > registers the stable bedrock-setup panel ID and admin route for #42/#45 linking",
           "tests/bedrock-setup.unit.tsx :: Bedrock setup stable route and API contracts > rejects malformed, foreign-workspace, and secret-bearing readiness responses",
           "tests/bedrock-setup.unit.tsx :: ProviderReadiness integration for #49 closed reason codes > decodes credential-custody -> custody-configuration-invalid and links to the Bedrock setup panel",
-          "tests/bedrock-setup.unit.tsx :: ProviderReadiness integration for #49 closed reason codes > decodes registration -> cost-bound-missing and links to the Bedrock setup panel"
+          "tests/bedrock-setup.unit.tsx :: ProviderReadiness integration for #49 closed reason codes > decodes registration -> cost-bound-missing and links to the Bedrock setup panel",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > validates 12-digit account, blocks cn-* regions, displays #38 local accounting, and submits read-only preflight",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > surfaces currentConfigurationSha256 with one-click fill, drift warning, and post-activation refetch with nextConfigurationSha256",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > stages short-lived STS credentials from raw JSON paste, clears secrets immediately, and shows staged status",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > blocks static AKIA* keys client-side with zero fetch calls and clears secrets on staging error"
         ]
       }
     }
