@@ -26,6 +26,7 @@
 <details>
 <summary>Run a local installation</summary>
 <p>On Apple Silicon, open <strong>local-setup.command</strong> from the installed runtime in Finder and choose <strong>Prepare</strong>. The setup uses installed PostgreSQL 17 tools to create a new private database, separate database logins, HTTPS credentials and the current schema. If the tools are missing, install an approved PostgreSQL 17 distribution before retrying. No .NET SDK is required.</p>
+<p>After preparation you can open <strong>Confluxor</strong> from Applications, Spotlight or the Dock. It opens the portal of the default installation, asks before starting a stopped one, and offers Local Setup when it cannot open. Named profiles still use the commands below.</p>
 <p>Choose <strong>Start using your macOS account</strong>. On the first start, approve the macOS prompt to enroll your local owner identity. The setup keeps its encrypted signing key bound to this Mac. Start and stop use the signed-in macOS desktop session.</p>
 <p>Choose <strong>Open the personal portal</strong> if your runtime includes it. Sign in with your Mac and follow the workspace setup. For CLI use, copy the sign-in command printed at startup. To claim your first workspace in the CLI, append <code>--owner bootstrap</code> and run <code>bootstrap status</code> after the macOS prompt.</p>
 <p>An administrator can also supply a prepared issuer profile and public CLI registration through the operator-prepared start option.</p>

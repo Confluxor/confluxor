@@ -15,7 +15,8 @@ targets and live-provider routes retain their own qualification gates.
    target. Check the pin, environment prerequisites, and settings in the
    [runtime installation guide](deployment/distribution.md#install-a-runtime).
    On the personal Apple Silicon Mac, use the bundled local setup helper
-   described there. For a configured host, follow the
+   described there. After preparation, the Confluxor app in Applications opens
+   the default installation. For a configured host, follow the
    [management startup runbook](deployment/portable-hosting.md#management-candidate).
    The published Worker starts the management listener with `manage`.
    Confirm HTTPS readiness using the configured certificate trust before
