@@ -212,6 +212,14 @@ def main():
     from engineering_custody import verification_checkout
     verification_checkout(ROOT)
     applicable = sorted((suite for group, suite in plan(reference) if group == args.group), key=lambda s: s.name)
+    if args.group == "governance":
+        # Exercise the signed release boundary with disposable evidence, never pilot data.
+        cumulative = reference.cumulative_inventory()
+        guard, = (s for s in cumulative if s.name == "v11-authenticated-acceptance-guard")
+        applicable.append(guard)
+        # Lightweight pull request regression for the local ChatGPT sign-out.
+        logout, = (s for s in cumulative if s.name == "v1-45-provider-logout")
+        applicable.append(logout)
     if args.group == "offline":
         # Keep the four slowest fixtures on different runners. All remaining
         # selectors retain deterministic round-robin coverage.

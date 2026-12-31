@@ -52,6 +52,7 @@ CRITICAL_MODULES = {
     "src/pages/installation-grants.ts": "installation grant identifiers used for scoped UI operations",
     "src/pages/engineering-routing.tsx": "exact consent for routing and execution changes",
     "src/pages/provider-registration.tsx": "enrolled provider lifecycle and consent",
+    "src/pages/provider-sign-in.tsx": "owner sign-in, renewal, cancel and sign-out through the credential guard",
     "src/pages/installation-purpose-observations.tsx": "installation delivery and exception disclosure",
     "src/pages/telemetry-profiles.tsx": "installation telemetry selection and activation",
     "src/pages/workspace-delegated-policies.tsx": "delegated workspace policy and disclosure",

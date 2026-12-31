@@ -16,7 +16,7 @@
   <ItemGroup>
     <Compile Include="../$(PortableEntryPoint)" />
     <Compile Include="../DeploymentConfiguration.cs;../HostComposition.cs;../DatabaseCredentials.cs" />
-    <Compile Include="../MacLocalInstallation.cs;../MacLocalPostgreSql.cs"
+    <Compile Include="../MacLocalInstallation.cs;../MacLocalPostgreSql.cs;../MacLocalPractice.cs"
              Condition="'$(PortableEntryPoint)' == 'ConfluxorHost.cs'" />
     <Compile Include="../verification/NativeInferenceFixture.cs"
              Condition="'$(PortableEntryPoint)' == 'verification/MilestonePChecks.cs'" />
@@ -36,5 +36,27 @@
     <Compile Include="../../../src/Confluxor.Worker/Management/EngineeringWorkflowApi.cs;../../../src/Confluxor.Worker/Management/WorkspaceResponse.cs;../../../src/Confluxor.Worker/Management/BoundedResponseHandoff.cs" />
     <Compile Include="../../../tests/Confluxor.Workflows.Tests/WorkflowFixtures.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- Mirror the #: lines of the suites below: this conventional project ignores them. -->
+  <PropertyGroup Condition="'$(PortableEntryPoint)' == 'tests/DockerBuildImageVolumesChecks.cs' Or '$(PortableEntryPoint)' == 'tests/ImportedSourceJourneyChecks.cs'">
+    <AssemblyName>Confluxor.Workflows.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Confluxor.Worker/Confluxor.Worker.csproj"
+                      Condition="'$(PortableEntryPoint)' == 'tests/DockerBuildImageVolumesChecks.cs' Or '$(PortableEntryPoint)' == 'tests/ImportedSourceJourneyChecks.cs' Or '$(PortableEntryPoint)' == 'tests/GitHubReconcileContinuationChecks.cs' Or '$(PortableEntryPoint)' == 'tests/LocalCliVerifierChecks.cs'" />
+    <ProjectReference Include="../../ConfluxorCli/ConfluxorCli.csproj"
+                      Condition="'$(PortableEntryPoint)' == 'tests/CandidateExportOriginChecks.cs' Or '$(PortableEntryPoint)' == 'tests/RemoteBuildCliChecks.cs'" />
+    <Compile Include="../../../src/Confluxor.Worker/Workflows/GeneratedRehearsalResponses.cs;../../../src/Confluxor.Worker/Workflows/SourceCandidateReview.cs"
+             Condition="'$(PortableEntryPoint)' == 'tests/ImportedBuildReviewChecks.cs' Or '$(PortableEntryPoint)' == 'tests/ImportedWorkspaceRevisionChecks.cs' Or '$(PortableEntryPoint)' == 'tests/RemoteBuildExcerptChecks.cs'" />
+    <Compile Include="../../../src/Confluxor.Worker/Workflows/GitTreePaths.cs"
+             Condition="'$(PortableEntryPoint)' == 'tests/RemoteCreationPathChecks.cs'" />
+    <!-- The CLI suites link these through the CLI project; compiling them again duplicates the types. -->
+    <Compile Remove="../DeploymentConfiguration.cs;../HostComposition.cs;../DatabaseCredentials.cs"
+             Condition="'$(PortableEntryPoint)' == 'tests/CandidateExportOriginChecks.cs' Or '$(PortableEntryPoint)' == 'tests/RemoteBuildCliChecks.cs'" />
+    <Compile Include="../MacLocalInstallation.cs;../MacLocalPostgreSql.cs"
+             Condition="'$(PortableEntryPoint)' == 'tests/ManagedWorkSourceTlsProfileChecks.cs' Or '$(PortableEntryPoint)' == 'tests/PersonalBuildTransitionChecks.cs' Or '$(PortableEntryPoint)' == 'tests/PersonalWorkSourcesLaunchEnvironmentChecks.cs'" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App"
+                        Condition="'$(PortableEntryPoint)' == 'tests/ManagementLoopbackHostChecks.cs'" />
   </ItemGroup>
 </Project>

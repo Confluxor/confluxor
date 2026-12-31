@@ -19,6 +19,8 @@ from integrity import APPROVAL_PREFIX, CHECK, OID, approval_scope, authorised, c
 
 
 TARGET_CHECKS = {"main": CHECK, "dev": "Orchestrix dev test integrity"}
+PUBLISHER_APP = "mmeshref-orchestrix-integrity"
+NO_PROTECTED_CHANGES = "No protected paths changed."
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -228,7 +230,7 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
         delta = protected_merge_changes(objects, base, head, merge)
 
     if not delta:
-        passed, message = True, "No protected paths changed."
+        passed, message = True, NO_PROTECTED_CHANGES
     else:
         scope = dict(approval_scope(repo_id, number, pr_id, base, head, delta), target_ref=target)
         review_template = APPROVAL_PREFIX + json.dumps(
@@ -264,6 +266,59 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
     return passed, message
 
 
+def check_id(repo_id, number, snapshot):
+    _, target, base, head, _, _ = snapshot
+    return f"{repo_id}:{number}:{target}:{base}:{head}"
+
+
+def published_runs(repository, commit, target, reader):
+    name = TARGET_CHECKS[target]
+    query = urlencode(dict(check_name=name, filter="latest", per_page=100))
+    result = api(f"/repos/{repository}/commits/{commit}/check-runs?{query}", reader)
+    return [run for run in result["check_runs"] if run["head_sha"] == commit and run["name"] == name
+            and (run.get("app") or {}).get("slug") == PUBLISHER_APP]
+
+
+def head_passed(repository, snapshot, reader):
+    _, target, _, head, _, _ = snapshot
+    return any(run["conclusion"] == "success" for run in published_runs(repository, head, target, reader))
+
+
+def has_result(repository, repo_id, number, snapshot, reader):
+    """Deduplicate only. GitHub still enforces the required check's source app."""
+    _, target, _, _, merge, _ = snapshot
+    results = [run for run in published_runs(repository, merge, target, reader)
+               if run.get("external_id") == check_id(repo_id, number, snapshot)
+               and run["status"] == "completed" and run["conclusion"] in ("success", "failure")]
+    if not results:
+        return False
+    # The head is written after the merge result, so that write can be lost alone.
+    # A disagreement only causes a fresh evaluation. It never supplies a result.
+    if any(run["conclusion"] == "failure" for run in results):
+        return not head_passed(repository, snapshot, reader)
+    if any((run.get("output") or {}).get("summary") == NO_PROTECTED_CHANGES for run in results):
+        return head_passed(repository, snapshot, reader)
+    return True
+
+
+def discover(repository, repo_id, reader):
+    prefix = f"/repos/{repository}"
+    assert_trusted_main(prefix, reader)
+    missing = []
+    for item in pages(f"{prefix}/pulls", reader, state="open", sort="updated", direction="desc"):
+        if item["base"]["ref"] not in TARGET_CHECKS:
+            continue
+        number = int(item["number"])
+        pr = api(f"{prefix}/pulls/{number}", reader)
+        # A GET starts asynchronous merge computation. Revisit pending refs next tick.
+        if pr["state"] != "open" or pr.get("mergeable") is not True:
+            continue
+        snapshot = pull_snapshot(pr, repo_id, number)
+        if not has_result(repository, repo_id, number, snapshot, reader):
+            missing.append(number)
+    return missing
+
+
 def main():
     repository = os.environ["GITHUB_REPOSITORY"]
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repository):
@@ -271,28 +326,72 @@ def main():
     if os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("trusted gate must run from main")
     repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
+    reader = os.environ["READER_TOKEN"]
+    scheduled = os.environ["GITHUB_EVENT_NAME"] == "schedule"
+    if scheduled and sys.argv[1:] == ["--discover"]:
+        numbers = discover(repository, repo_id, reader)
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            output.write(f"numbers={json.dumps(numbers)}\n")
+        return 0
     if repo_id != int(os.environ["ORCHESTRIX_REPOSITORY_ID"]):
         raise ValueError("configured repository ID does not match the running repository")
     operators = {int(value.strip()) for value in os.environ["ORCHESTRIX_OPERATOR_IDS"].split(",")}
     if min(operators) <= 0:
         raise ValueError("authorised human operator IDs are required")
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-    number, expected = trigger_pull_request(event, os.environ["GITHUB_EVENT_NAME"], repo_id)
+    if scheduled:
+        number, expected = int(os.environ["REFRESH_PR"]), None
+    else:
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+        number, expected = trigger_pull_request(event, os.environ["GITHUB_EVENT_NAME"], repo_id)
     if number <= 0:
         raise ValueError("invalid pull request number")
-    reader = os.environ["READER_TOKEN"]
     publisher = os.environ["PUBLISHER_TOKEN"]
     prefix = f"/repos/{repository}"
     snapshot = await_merge_snapshot(f"{prefix}/pulls/{number}", reader, repo_id, number)
-    _, target, base, head, merge, _ = snapshot
     if expected is not None and snapshot[:4] != expected:
         raise ValueError("upstream pull request snapshot is stale")
+    # Recheck under the same per-PR lock as normal CI and manual sign-off.
+    if scheduled and has_result(repository, repo_id, number, snapshot, reader):
+        return 0
+    result = 1
+    try:
+        result = publish(repository, repo_id, number, reader, publisher, operators, snapshot)
+    finally:
+        if result:
+            withdraw_head_success(repository, repo_id, number, reader, publisher, snapshot)
+    return result
+
+
+def run_url(repository):
+    return f"https://github.com/{repository}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
+
+
+def record_on_head(repository, repo_id, number, publisher, snapshot, conclusion, message):
+    _, target, _, head, _, _ = snapshot
+    name = TARGET_CHECKS[target]
+    api(f"/repos/{repository}/check-runs", publisher, method="POST", body={
+        "name": name, "head_sha": head, "status": "completed", "conclusion": conclusion,
+        "details_url": run_url(repository), "external_id": check_id(repo_id, number, snapshot),
+        "output": {"title": name, "summary": message},
+    })
+
+
+def withdraw_head_success(repository, repo_id, number, reader, publisher, snapshot):
+    """A refused or unfinished evaluation must not leave an earlier pass on the head."""
+    if head_passed(repository, snapshot, reader):
+        record_on_head(repository, repo_id, number, publisher, snapshot, "failure",
+                       "A later evaluation did not pass. This replaces the earlier result.")
+
+
+def publish(repository, repo_id, number, reader, publisher, operators, snapshot):
+    prefix = f"/repos/{repository}"
+    _, target, _, _, merge, _ = snapshot
     assert_trusted_main(prefix, reader)
     check_name = TARGET_CHECKS[target]
-    details_url = f"https://github.com/{repository}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
+    details_url = run_url(repository)
     check = api(f"{prefix}/check-runs", publisher, method="POST", body={
         "name": check_name, "head_sha": merge, "status": "in_progress", "details_url": details_url,
-        "external_id": f"{repo_id}:{number}:{target}:{base}:{head}",
+        "external_id": check_id(repo_id, number, snapshot),
     })
     try:
         passed, message = evaluate(repository, repo_id, number, reader, operators, snapshot)
@@ -305,6 +404,10 @@ def main():
         "status": "completed", "conclusion": "success" if passed else "failure",
         "output": {"title": check_name, "summary": message},
     })
+    if passed and message == NO_PROTECTED_CHANGES:
+        # GitHub can regenerate the test merge before a merge completes and then
+        # reads the head. Only this result is independent of reviews and sign-offs.
+        record_on_head(repository, repo_id, number, publisher, snapshot, "success", message)
     print(message)
     return int(not passed)
 
