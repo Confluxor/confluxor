@@ -1,6 +1,6 @@
 # Changelog
 
-- Add an offline library to verify and atomically store issuer revocation lists, prevent rollback after expiry or clock changes, and distinguish save failures from download failures (Refs #55). No runtime uses it yet.
+- Add an offline library to verify and atomically store issuer revocation lists, prevent rollback after expiry or clock changes, and distinguish save failures from download failures. Add a one-run refresh command for the two OpenAI hosts, tested only with synthetic certificates and loopback. Nothing schedules it yet (Refs #55).
 
 - Add an opt-in for Sign in with ChatGPT, reauthorization and refresh without a manual trust anchor, native bridge or CRL bundle (Issue #46). With `CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled`, when the platform leaves revocation unknown, as macOS does for issuers without OCSP, the Worker reads and verifies the issuer's current lists before it sends the request. This also covers the registered model check. It is off by default: without the setting the transport is unchanged and fetches nothing. Hostname, chain and revocation checks stay mandatory, and the pinned native profile is unchanged. Tested on Linux, macOS 15 and macOS 26 with synthetic certificates and against OpenAI's public sign-in address without an account. A real sign-in is not tested yet.
 
