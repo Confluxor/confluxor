@@ -512,6 +512,19 @@ named check commands. Leave containment approval unset until the exact
 host and image pass independent acceptance. Engine hosting and model
 provider selection are independent of the Build backend. [T04 draft](implementation/milestone-t04.md)
 
+A [practice run](getting-started.md) from the personal portal is the one exception, approved by the project owner for the
+isolated offline practice environment only. The settings it writes hold `containmentApproved: false` and
+`offlinePracticeOnly: true`, so the file approves nothing by itself. The Worker grants the exception only when
+all of these hold: the offline rehearsal catalogue (offline provider, local funding, no spending, no listed
+provider route), test
+database storage, no gateway, no remote source, no publication or publisher, no work source and no issue
+trigger. Anywhere else the Build is refused, and a file that also sets `containmentApproved` is rejected.
+Normal installations keep the containment acceptance requirement above.
+
+The check runs on a copy of the captured files with no network, a read-only system, an unprivileged user and
+no host folder mounted, also when the user names their own image, and a chosen folder is never written to.
+This is not independent acceptance of the host or image.
+
 ## T05 publisher isolation
 
 The publisher remains opt-in through trusted host composition with a repository-scoped
