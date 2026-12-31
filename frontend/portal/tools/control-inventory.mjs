@@ -9,6 +9,7 @@ const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','Refresh','summary']);
 const bindings = {
   LocalWorkspace:['auth.session','workspace.personal-setup','local.exception-history'],
+  PracticeSetup:['workspace.personal-setup'], Box:['workspace.personal-setup'], Level:['workspace.personal-setup'], Pager:['navigation.shared'],
   ChoicePages:['engineer.intent-record'], EngineeringIntent:['engineer.intent-record'], IntentForm:['engineer.intent-record'],
   IntentBuild:['engineer.intent-build'], ExceptionHistory:['local.exception-history'],
   Projects:['workspace.projects'], CreateProject:['workspace.projects'], ProjectMembers:['workspace.project-members'],
@@ -29,6 +30,9 @@ const bindings = {
   ProviderModelQualification:['platform.model-qualification'], ProviderModels:['platform.model-discovery'], ProviderConfiguration:['platform.provider-configuration'], InstallationInputLimitEditor:['platform.provider-configuration'], Profiles:['platform.provider-configuration'],
   RuntimeHistory:['platform.runtime'], InstallationQueue:['platform.queue'], InstallationTrust:['platform.trust'], InstallationIncidents:['platform.incidents'],
   CredentialReferences:['platform.credential-references'], CredentialDetail:['platform.credential-references'],
+  ProviderReadiness:['workspace.provider-readiness'], ReadinessChecks:['workspace.provider-readiness'],
+  ProviderReadinessNotice:['workspace.provider-readiness','engineer.intent-record'],
+  BedrockSetup:['workspace.bedrock-setup'],
   WorkspaceProviders:['workspace.provider-eligibility'], ProviderRestriction:['workspace.provider-eligibility'], WorkspaceName:['workspace.name-managed'],
   PersonalProviderEvidence:['engineer.personal-provider-evidence'], PersonalCases:['engineer.personal-unresolved'],
   PersonalGovernance:['engineer.personal-governance'],

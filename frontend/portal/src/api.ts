@@ -73,6 +73,9 @@ export async function bounded(url: string | URL, init: RequestInit = {}, maxByte
         /\/engineering\/intents\/[0-9a-f-]+\/execute$/i.test(new URL(url, location.origin).pathname) &&
         response.headers.get('X-Confluxor-Engineering') === 'capacity-required')
       throw new ApiError(422, 'Verify the workspace member allowance and the deployment’s concurrency and token limits before trying again.');
+    if (response.status === 422 && init.method === 'POST' &&
+        /\/engineering\/intents\/[0-9a-f-]+\/execute$/i.test(new URL(url, location.origin).pathname))
+      throw new ApiError(422, 'The server refused this Build. A failing check is the usual cause; review the check command you set up.');
     throw new ApiError(response.status);
   }
   if (Number(response.headers.get('content-length')) > maxBytes) {

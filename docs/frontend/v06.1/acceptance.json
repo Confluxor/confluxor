@@ -286,7 +286,7 @@
     {
       "id": "auth.pkce",
       "interface": "shared",
-      "route": "/console/{user,admin}/…",
+      "route": "/console/{user,admin}/\u2026",
       "requiredPermission": "Registered public OAuth client",
       "identityScope": "Verified OIDC identity, current membership and resource scope",
       "interaction": "Sign in and cancel",
@@ -319,7 +319,7 @@
     {
       "id": "auth.session",
       "interface": "shared",
-      "route": "/console/…",
+      "route": "/console/\u2026",
       "requiredPermission": "Verified OIDC session and current workspace membership",
       "identityScope": "One canonical principal across both modes",
       "interaction": "Sign out, expire, revoke or switch Admin and User mode",
@@ -350,7 +350,7 @@
     {
       "id": "workspace.select",
       "interface": "shared",
-      "route": "/console/{user,admin}/{workspace}/…",
+      "route": "/console/{user,admin}/{workspace}/\u2026",
       "requiredPermission": "workspace:read",
       "identityScope": "Verified current session for the selected application",
       "interaction": "Select from the current session directory, enter a workspace ID or follow a workspace link",
@@ -384,7 +384,7 @@
     {
       "id": "workspace.accept",
       "interface": "user",
-      "route": "/console/{user,admin}/{workspace}/…",
+      "route": "/console/{user,admin}/{workspace}/\u2026",
       "requiredPermission": "workspace:join",
       "identityScope": "Verified OIDC identity, current membership and resource scope",
       "interaction": "Accept current invitation",
@@ -3502,6 +3502,71 @@
       }
     },
     {
+      "id": "workspace.provider-readiness",
+      "interface": "admin",
+      "route": "/console/admin/{workspace}/overview",
+      "requiredPermission": "Current active workspace administrator, workspace:admin, workspace:read and platform:workspace-providers:manage with exact workspace grant",
+      "identityScope": "Current workspace administrator and exact workspace UUID",
+      "interaction": "Check and recheck installed provider readiness; read an advisory summary before intent submission",
+      "endpoint": "GET /api/v1/configuration/workspaces/{workspace}/providers/readiness",
+      "request": "No query or body",
+      "response": "Version 1 provider checks with closed statuses, reason codes, evidence times and expiries",
+      "expectedVisible": "Each blocked, stale or unverified check shows its correction and link; complete local evidence shows live qualification pending",
+      "durableState": "Read only",
+      "financialConsequences": "None. The read contacts no provider.",
+      "governanceEvidence": "Current scoped grant, workspace membership and guarded response delivery",
+      "acceptance": {
+        "positive": "Observe every documented reason, then recovery after its correction",
+        "negative": "Reject unknown or inconsistent evidence; never show readiness from configuration alone; direct a caller without access to the administrator",
+        "failureRecovery": "Remove the previous result after refusal and allow an explicit recheck"
+      },
+      "automatedTest": "tests/provider-readiness.unit.tsx",
+      "testClassification": "component; browser and installed qualification tracked independently",
+      "status": "bound",
+      "environmentA": "components-passed-browser-unauthored",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/provider-readiness.unit.tsx :: explains every readiness reason with one place to correct it",
+          "tests/provider-readiness.unit.tsx :: labels complete local evidence as pending live qualification and never as ready",
+          "tests/provider-readiness.unit.tsx :: replaces a blocked result after correction and removes it when access is withdrawn",
+          "tests/provider-readiness.unit.tsx :: explains an installation without providers",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 0",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 1",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 2",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 3",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 4",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 5",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 6",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 7",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 8",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 9",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 10",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 11",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 12",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 13",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 14",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 15",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 16",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 17",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 18",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 19",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 20",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 21",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 22",
+          "tests/provider-readiness.unit.tsx :: rejects an inconsistent or unknown readiness response 23",
+          "tests/provider-readiness.unit.tsx :: shows an in-process provider as verified without claiming live qualification",
+          "tests/provider-readiness.unit.tsx :: tells an administrator what to correct after status 403",
+          "tests/provider-readiness.unit.tsx :: tells an administrator what to correct after status 404",
+          "tests/provider-readiness.unit.tsx :: tells an administrator what to correct after status 503",
+          "tests/provider-readiness.unit.tsx :: summarizes providers before submission without deciding admission",
+          "tests/provider-readiness.unit.tsx :: directs a member without provider access to an administrator after status 403",
+          "tests/provider-readiness.unit.tsx :: directs a member without provider access to an administrator after status 404"
+        ]
+      }
+    },
+    {
       "id": "platform.model-discovery",
       "interface": "admin",
       "route": "/console/admin",
@@ -3758,7 +3823,7 @@
       "route": "/console/workspace/{workspace}",
       "requiredPermission": "Issuer needs both active workspace and installation authority; recipient needs the active exact workspace.providers.read delegation and workspace:providers:read.",
       "identityScope": "Linked human, exact team workspace, original issuer and recipient membership revisions",
-      "interaction": "Read effective provider eligibility and manage or withdraw one member’s grant.",
+      "interaction": "Read effective provider eligibility and manage or withdraw one member\u2019s grant.",
       "endpoint": "GET and POST /api/v1/workspaces/{workspace}/delegations",
       "request": "Exact recipient and workspace, operation UUID, grant revision, expected record revision, requested state and optional expiry",
       "response": "Versioned grant, exact receipt or bounded effective provider references",
@@ -3772,7 +3837,7 @@
         "failure": "A rejected command refreshes exact recipient authority; ambiguous outcomes retain exact operation",
         "recovery": "An alternate recipient can proceed independently, then the original recipient can reconcile"
       },
-      "automatedTest": "tests/workspace-provider-delegations.unit.tsx :: keeps an inaccessible member’s original command isolated while another target proceeds",
+      "automatedTest": "tests/workspace-provider-delegations.unit.tsx :: keeps an inaccessible member\u2019s original command isolated while another target proceeds",
       "testClassification": "Unit, Worker HTTP/CLI, dual-lineage SQL and integrated native browser journey",
       "status": "implemented",
       "environmentA": "component-passed",
@@ -3812,7 +3877,7 @@
           "tests/workspace-provider-delegations.unit.tsx :: does not resolve a command from an unrelated receipt 1",
           "tests/workspace-provider-delegations.unit.tsx :: does not resolve a command from an unrelated receipt 2",
           "tests/workspace-provider-delegations.unit.tsx :: does not resolve a command from an unrelated receipt 3",
-          "tests/workspace-provider-delegations.unit.tsx :: keeps an inaccessible member’s original command isolated while another target proceeds",
+          "tests/workspace-provider-delegations.unit.tsx :: keeps an inaccessible member\u2019s original command isolated while another target proceeds",
           "tests/workspace-provider-delegations.unit.tsx :: does not discard an ambiguous 404 and reselects its exact original recipient for replay"
         ],
         "baseline": [
@@ -3890,6 +3955,7 @@
         "unit": [
           "tests/provider-evidence.unit.tsx :: requests qualification separately for the exact running model and removes prior success on refusal",
           "tests/provider-evidence.unit.tsx :: withholds a late qualification response after installation access ends",
+          "tests/provider-evidence.unit.tsx :: reports the installed personal subscription catalogue as its own qualification",
           "tests/provider-evidence.unit.tsx :: refuses to compose a path from an invalid provider or unknown model",
           "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 0",
           "tests/provider-evidence.unit.tsx :: denies unsupported or cross-model qualification observation 1",
@@ -3905,6 +3971,49 @@
         ],
         "baseline": [
           "test_integrated_credential_reference_custody"
+        ]
+      }
+    },
+    {
+      "id": "workspace.bedrock-setup",
+      "interface": "admin",
+      "route": "/console/admin/{workspace}/bedrock-setup",
+      "requiredPermission": "Current active workspace administrator, workspace:admin, workspace:read and platform:workspace-providers:manage with exact workspace grant",
+      "identityScope": "Current workspace administrator and exact workspace UUID",
+      "interaction": "Run read-only AWS Bedrock readiness checks, inspect custody/local-bound findings and MFA handoff guidance, and atomically activate staged short-lived STS credentials",
+      "endpoint": "GET /api/v1/configuration/workspaces/{workspace}/providers/bedrock/readiness; POST /api/v1/configuration/workspaces/{workspace}/providers/bedrock/renew",
+      "request": "GET takes no query or body; POST takes { expectedConfigurationSha256 }",
+      "response": "Versioned readiness report with closed failure codes, evaluatedAtUtc, exact-time expiresAtUtc, redacted findings/guidance; atomic renewal result",
+      "expectedVisible": "Fresh setup and renewal status, read-only vs scoped admin separation, exact-time stale state, null=unknown expiry, live-qualification-pending badge, zero secret leakage",
+      "durableState": "Readiness is read-only (persists snapshot for #47 invalidation); renewal atomically swaps staged credential via pending fence",
+      "financialConsequences": "None. Zero inference dispatches and zero cloud spend.",
+      "governanceEvidence": "Current scoped grant, workspace membership, and guarded response delivery with secret scrubbing",
+      "acceptance": {
+        "positive": "Fresh setup, existing profile renewal, MFA handoff guidance, and #47 reason code deep-linking",
+        "negative": "Reject malformed/foreign/secret-bearing responses; refuse 401/403/404/503 without leaking prior data or secrets",
+        "failureRecovery": "Clear prior view on refusal and allow explicit recheck or retry after external MFA refresh"
+      },
+      "automatedTest": "tests/bedrock-setup.unit.tsx",
+      "testClassification": "component; browser and live AWS qualification tracked independently",
+      "status": "bound",
+      "environmentA": "components-passed-browser-unauthored",
+      "environmentB": "native-required",
+      "environmentC": "pending-final-candidate",
+      "caseRefs": {
+        "unit": [
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > displays existing profile proactive expiry, MFA handoff guidance, and runs atomic renewal activation",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > guides fresh profile setup with read-only checks and preserves live-qualification-pending distinction",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > handles HTTP 401 safely without leaking prior data (signsOut=/session|sign in/i)",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > handles HTTP 403 safely without leaking prior data (signsOut=/permission|access/i)",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > handles HTTP 404 safely without leaking prior data (signsOut=/workspace|grant/i)",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > handles HTTP 503 safely without leaking prior data (signsOut=/unavailable|could not confirm/i)",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > marks exact-time expiresAtUtc at or before evaluatedAtUtc as stale and null as unknown",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > renders custody-configuration-invalid and cost-bound-missing findings with zero secret leakage",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup guided fresh and renewal workflows > surfaces renewal failures cleanly without exposing secrets",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup stable route and API contracts > registers the stable bedrock-setup panel ID and admin route for #42/#45 linking",
+          "tests/bedrock-setup.unit.tsx :: Bedrock setup stable route and API contracts > rejects malformed, foreign-workspace, and secret-bearing readiness responses",
+          "tests/bedrock-setup.unit.tsx :: ProviderReadiness integration for #49 closed reason codes > decodes credential-custody -> custody-configuration-invalid and links to the Bedrock setup panel",
+          "tests/bedrock-setup.unit.tsx :: ProviderReadiness integration for #49 closed reason codes > decodes registration -> cost-bound-missing and links to the Bedrock setup panel"
         ]
       }
     }

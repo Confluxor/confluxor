@@ -1,0 +1,270 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Confluxor.Worker.Workflows;
+
+namespace Confluxor.Host;
+
+internal sealed partial class MacLocalInstallation
+{
+    private const string WorkspaceId = "30000000-0000-0000-0000-000000000002";
+    private const string ProjectId = "30000000-0000-0000-0000-000000000003";
+
+    internal static async Task<int> RunPracticeTests()
+    {
+        var tests = new (string Name, Func<string, Task> Run)[]
+        {
+            ("ReadsOnlyWellFormedWindowRequests", ReadsRequests),
+            ("AcceptsOnlyCodeFilesUnderSrc", SourcePaths),
+            ("OffersSetupOnlyToAnUnconfiguredNamedRehearsalProfile", Offered),
+            ("RequiresCommittedFilesInAGitFolder", GitFolder),
+            ("CapturesAPlainFolderAndProposesOneCommentLine", PlainFolder),
+            ("RefusesUnsafeFolders", UnsafeFolders),
+            ("RefusesAnImageNotNamedByDigest", ImageName),
+            ("ComposesTheSampleSetup", ComposesSample),
+            ("ComposesTheUsersFolderWithoutLocalApply", ComposesOwn),
+            ("TellsTheWindowWhenLocalApplyIsOff", ApplyOff),
+            ("TriesTheCheckBeforeSettingAnythingUp", FailingCheck),
+            ("RefusesACheckTheBuildContainerWouldFail", ReadOnlyCheck),
+            ("TriesTheCheckUnderTheBuildContainerRules", SameRulesAsBuild),
+            ("ReplacesAnInterruptedAttempt", Resumes),
+            ("PreservesExistingEngineeringFiles", Preserves),
+        };
+        var passed = 0;
+        foreach (var test in tests)
+        {
+            var directory = Directory.CreateTempSubdirectory("host-tests-").FullName;
+            try
+            {
+                await test.Run(directory);
+                passed++;
+                Console.WriteLine($"PASS {test.Name}");
+            }
+            catch (Exception error)
+            {
+                Console.WriteLine($"FAIL {test.Name}: {error.Message}");
+            }
+            finally { Directory.Delete(directory, true); }
+        }
+        Console.WriteLine($"{passed}/{tests.Length} tests passed.");
+        return passed == tests.Length ? 0 : 1;
+    }
+
+    private static void Check(bool condition, string what)
+    {
+        if (!condition) throw new InvalidOperationException(what);
+    }
+
+    private static async Task Refused(Func<Task> action, string expected)
+    {
+        try { await action(); }
+        catch (LocalSetupException error)
+        {
+            Check(error.Message.Contains(expected, StringComparison.Ordinal), $"Unexpected reason: {error.Message}");
+            return;
+        }
+        throw new InvalidOperationException($"Expected a refusal mentioning '{expected}'.");
+    }
+
+    private static MacLocalInstallation Installation(string directory, string? profile = "trial")
+    {
+        Directory.CreateDirectory(Path.Combine(directory, "install", "profile"));
+        return new(Path.Combine(directory, "install"), Path.Combine(directory, "release"), profile);
+    }
+
+    private static string Folder(string directory, params (string Path, string Text)[] files)
+    {
+        var folder = Path.Combine(directory, "code");
+        Directory.CreateDirectory(folder);
+        foreach (var (path, text) in files)
+        {
+            var full = Path.Combine(folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, text);
+        }
+        return folder;
+    }
+
+    private static PracticeRequest Own(string folder, string[] write, string check = "true") =>
+        new(Guid.Parse(WorkspaceId), Guid.Parse(ProjectId), folder, write, check, "");
+
+    private static async Task Git(string folder, params string[] arguments) =>
+        await PracticeTool("/usr/bin/git", default, ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@localhost", .. arguments]);
+
+    private static Task ReadsRequests(string _)
+    {
+        var sample = ReadPracticeRequest($"practice {WorkspaceId} {ProjectId}\n");
+        Check(sample is { Folder: null } && sample.Project == Guid.Parse(ProjectId), "Sample request was not read.");
+        var own = new JsonObject { ["workspace"] = WorkspaceId, ["project"] = ProjectId, ["folder"] = "/code",
+            ["write"] = new JsonArray("src/a.py"), ["check"] = "make test", ["image"] = "" }.ToJsonString();
+        var read = ReadPracticeRequest("practice-own " + Convert.ToBase64String(Encoding.UTF8.GetBytes(own)));
+        Check(read is { Folder: "/code", Check: "make test" } && read.Write is ["src/a.py"], "Own request was not read.");
+        foreach (var invalid in new[] { "", "practice", $"practice {Guid.Empty} {ProjectId}", "practice x y",
+            "practice-own not-base64", "practice-own " + Convert.ToBase64String("{}"u8), "practice-own " + Convert.ToBase64String("[1]"u8) })
+            Check(ReadPracticeRequest(invalid) is null, $"Accepted '{invalid}'.");
+        return Task.CompletedTask;
+    }
+
+    private static Task SourcePaths(string _)
+    {
+        foreach (var path in new[] { "src/a.py", "src/deep/er/b.tsx", "src/c.cs" })
+            Check(PracticeSourcePath(path), $"Refused {path}.");
+        foreach (var path in new[] { "a.py", "lib/a.py", "src/../a.py", "src//a.py", "src/.hidden.py", "src/a.txt", "src/a\\b.py",
+            "src/a\n.py", "/src/a.py", "src/" + new string('a', 240) + ".py" })
+            Check(!PracticeSourcePath(path), $"Accepted {path}.");
+        return Task.CompletedTask;
+    }
+
+    private static Task Offered(string directory)
+    {
+        var installation = Installation(directory);
+        Check(installation.PracticeOffered(true), "Not offered to a fresh profile.");
+        Check(!installation.PracticeOffered(false), "Offered outside rehearsal.");
+        Check(!Installation(directory, null).PracticeOffered(true), "Offered to the default profile.");
+        Directory.CreateDirectory(installation.FilePath("engineering"));
+        File.WriteAllText(installation.FilePath("engineering/selection.json"), "{}");
+        Check(!installation.PracticeOffered(true), "Offered to a configured profile.");
+        File.WriteAllText(installation.FilePath("practice-incomplete"), "");
+        Check(installation.PracticeOffered(true), "Not offered again after an interrupted attempt.");
+        return Task.CompletedTask;
+    }
+
+    private static async Task GitFolder(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        await Git(folder, "init", "-q");
+        var installation = Installation(directory);
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/a.py"]), default), "committed in Git");
+        await Git(folder, "add", ".");
+        await Git(folder, "commit", "-qm", "base");
+        var read = await installation.ReadPracticeFolder(Own(folder, ["src/a.py"]), default);
+        Check(read.Git && read.Read is ["src/a.py"], "Git folder was not captured.");
+    }
+
+    private static async Task PlainFolder(string directory)
+    {
+        var files = Enumerable.Range(0, 40).Select(n => ($"src/f{n:00}.cs", "class A {}\n")).ToArray();
+        var folder = Folder(directory, files);
+        var read = await Installation(directory).ReadPracticeFolder(Own(folder, ["src/f01.cs", "src/f00.cs"]), default);
+        Check(!read.Git && read.Read.Length == 2, "More than 32 files must narrow the capture to the chosen ones.");
+        var operation = JsonNode.Parse(read.Request)!["operations"]!.AsArray().Single()!;
+        Check((string?)operation["utf8"] == "class A {}\n\n// Confluxor practice change\n", "Unexpected proposed content.");
+        Check(File.ReadAllText(Path.Combine(folder, "src/f00.cs")) == "class A {}\n", "The folder was changed.");
+    }
+
+    private static async Task UnsafeFolders(string directory)
+    {
+        var installation = Installation(directory);
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"), ("src/big.py", new string('a', 70_000)), ("src/huge.py", new string('a', 9_000)));
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/a.py"], " "), default), "check command");
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, []), default), "between 1 and 32");
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/missing.py"]), default), "no longer there");
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/big.py"]), default), "64 KiB");
+        File.Delete(Path.Combine(folder, "src/big.py"));
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/huge.py"]), default), "6 KiB");
+        File.CreateSymbolicLink(Path.Combine(folder, "src/link.py"), Path.Combine(directory, "outside.py"));
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/link.py"]), default), "no longer there");
+        await Refused(() => installation.ReadPracticeFolder(Own(Path.Combine(directory, "install"), ["src/a.py"]), default), "folder again");
+        File.WriteAllText(Path.Combine(folder, ".git"), "gitdir: elsewhere\n");
+        await Refused(() => installation.ReadPracticeFolder(Own(folder, ["src/a.py"]), default), "worktree");
+        var empty = Directory.CreateDirectory(Path.Combine(directory, "empty")).FullName;
+        await Refused(() => installation.ReadPracticeFolder(Own(empty, ["src/a.py"]), default), "src folder");
+    }
+
+    private static PracticeRequest Sample(string image = "") =>
+        new(Guid.Parse(WorkspaceId), Guid.Parse(ProjectId), Image: image);
+
+    private static Task ImageName(string directory) =>
+        Refused(() => Installation(directory).ComposePractice(Guid.NewGuid(), Sample("debian:latest"), default), "by digest");
+
+    private static JsonNode Read(MacLocalInstallation installation, string name) =>
+        JsonNode.Parse(File.ReadAllText(installation.FilePath("engineering/" + name)))!;
+
+    // The composition tests need a running Docker engine with the practice image.
+    private static async Task ComposesSample(string directory)
+    {
+        var installation = Installation(directory);
+        var setup = await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+        Check(File.Exists(setup.Selection), "No selection was written.");
+        Check((bool)Read(installation, "selection.json")["guardedApply"]!, "The sample allows local apply.");
+        Check(!File.Exists(installation.FilePath("practice-incomplete")), "The marker remained.");
+        Check(installation.PracticeSample(true)!.Contains("include-lower-bound", StringComparison.Ordinal), "No sample request.");
+    }
+
+    private static async Task ComposesOwn(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        await installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "test -f src/a.py"), default);
+        Check(!(bool)Read(installation, "selection.json")["guardedApply"]!, "Local apply must stay off for the user's folder.");
+        var source = JsonNode.Parse(File.ReadAllText(Directory.GetFiles(installation.FilePath("engineering/sources")).Single()))!;
+        Check((string?)source["directory"] == folder && !(bool)source["allowGuardedDelivery"]!, "Unexpected source policy.");
+        Check((string?)Read(installation, "build.json")["verification"]!["checks"]!["your-check"]![3] == "test -f src/a.py", "Check not kept.");
+        Check(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length == 1, "The folder was changed.");
+    }
+
+    private static async Task ApplyOff(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        Check(!installation.LocalApplyOff(true), "Nothing is set up yet.");
+        await installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"]), default);
+        Check(installation.LocalApplyOff(true), "The window must hear that the folder is never changed.");
+        var sample = Installation(Directory.CreateDirectory(Path.Combine(directory, "second")).FullName);
+        await sample.ComposePractice(Guid.NewGuid(), Sample(), default);
+        Check(!sample.LocalApplyOff(true), "The sample repository allows local apply.");
+    }
+
+    private static async Task FailingCheck(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        await Refused(() => installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "no-such-tool --test"), default),
+            "The check command failed");
+        await Refused(() => installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "no-such-tool --test"), default),
+            "no-such-tool");
+        Check(!Directory.Exists(installation.FilePath("engineering")), "Setup files were written for a failing check.");
+        Check(!Directory.Exists(installation.FilePath("practice-check")), "The trial copy remained.");
+        await installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "test -f src/a.py"), default);
+        Check(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length == 1, "The folder was changed.");
+    }
+
+    // A Build runs read-only as an unprivileged user, so a check that needs more must be refused at setup.
+    private static async Task ReadOnlyCheck(string directory)
+    {
+        var folder = Folder(directory, ("src/a.py", "a = 1\n"));
+        var installation = Installation(directory);
+        foreach (var check in new[] { "echo x > /tmp/probe", "test \"$(id -u)\" = 0" })
+            await Refused(() => installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], check), default),
+                "The check command failed");
+        await installation.ComposePractice(Guid.NewGuid(), Own(folder, ["src/a.py"], "test -f src/a.py && echo x > src/out"), default);
+        Check(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length == 1, "The folder was changed.");
+    }
+
+    // Fails when the Build launcher changes a rule and the trial does not follow it.
+    private static Task SameRulesAsBuild(string _)
+    {
+        var build = DockerBuildBackend.LaunchArguments("image", "name", 30, ["/bin/sh", "-eu", "-c", "make test"]);
+        var trial = PracticeCheckArguments("image", "name", "make test");
+        Check(trial.SequenceEqual(["run", "--rm", .. build.Skip(2)]), "The trial differs: " + string.Join(' ', trial));
+        return Task.CompletedTask;
+    }
+
+    private static async Task Resumes(string directory)
+    {
+        var installation = Installation(directory);
+        Directory.CreateDirectory(installation.FilePath("engineering"));
+        File.WriteAllText(installation.FilePath("engineering/catalog.json"), "half written");
+        File.WriteAllText(installation.FilePath("practice-incomplete"), "");
+        await installation.ComposePractice(Guid.NewGuid(), Sample(), default);
+        Check(Read(installation, "catalog.json")["version"] is not null, "The attempt was not replaced.");
+    }
+
+    private static async Task Preserves(string directory)
+    {
+        var installation = Installation(directory);
+        Directory.CreateDirectory(installation.FilePath("engineering"));
+        File.WriteAllText(installation.FilePath("engineering/catalog.json"), "operator file");
+        await Refused(() => installation.ComposePractice(Guid.NewGuid(), Sample(), default), "already holds");
+        Check(File.ReadAllText(installation.FilePath("engineering/catalog.json")) == "operator file", "A file was replaced.");
+    }
+}

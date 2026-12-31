@@ -3399,6 +3399,7 @@ workspace list|GET @session/workspaces
 workspace|GET @workspaces/{0}/membership
 workspace settings|GET ~settings
 workspace providers|GET @configuration/workspaces/11111111-1111-4111-8111-111111111111/providers/eligibility
+workspace provider-readiness|GET @configuration/workspaces/11111111-1111-4111-8111-111111111111/providers/readiness
 workspace delegated-providers|GET ~delegations/provider-eligibility
 workspace provider-delegation|GET ~delegations/{0}
 workspace change-provider-delegation|POST+ ~delegations/changes

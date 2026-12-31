@@ -726,6 +726,11 @@ writer or credential generation can change. [Deployment topology and boundaries]
 
 The optional gateway model-review profile binds launch to an independently approved exact installed model. Its qualification artifact and the model catalogue keep separate revisions and enforcement boundaries. Local gateway credential custody can be independently verified through a dedicated management grant. [Qualification and boundary diagram](../frontend/v06.1/provider-model-qualification.md)
 
+## Provider readiness
+
+The Worker combines installed provider, route, credential custody, workspace policy, operator limit and member allowance state into one
+administrator read. The read is advisory: admission and dispatch keep their own checks. [Readiness contract](../frontend/v06.1/provider-readiness.md)
+
 ## Private V07 distribution
 
 This section records the V07 packaging boundary. For V09 the approved personal setup derives identity from the verified OS account, serves personal clients locally by default, and uses transparent protected sessions. Shared and remote access retain explicit authentication. Both compose the same engineering pipeline. On-demand OS privilege authorization is a separate exact-operation boundary. The corrected personal behavior awaits implementation and independent installed qualification. [ADR 0049](../adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md) · [Trust diagram](diagrams.md#v09-personal-identity-and-privilege-target)

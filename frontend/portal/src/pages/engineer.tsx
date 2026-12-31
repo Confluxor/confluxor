@@ -3,7 +3,7 @@ import { ApiError, digest, id, object, query, record, rows, runPath, sameId, tex
 import { useAction, useRead, useWorkspace } from '../session';
 import { Link, useNavigate } from '../app';
 import { href, type Route } from '../routes';
-import { Badge, Confirm, Facts, Feedback, Heading, MetricCards, Panel, Value } from '../ui';
+import { Badge, Confirm, Facts, Feedback, Heading, MetricCards, Panel, Value, Pager } from '../ui';
 import { acknowledged, cursorBy, DateWindow, defaultDates, keyColumns, Paged, RecordPanel, taskKey, taskName } from './data';
 import { RunHistory } from './run-history';
 import { PersonalIncidents } from './personal-incidents';
@@ -140,7 +140,7 @@ function RunSearch({ workspace }: { workspace: string }) {
       {!result.error && result.data && <>{rows(result.data.runs).map(row => uuid(row.task) && uuid(row.run) && <p key={row.run}>
         <Link to={link(workspace,'runs',row.task,row.run)}>{String(row.mode)} · {row.run.slice(0, 8)}</Link> <Badge value={row.state}/></p>)}
         {rows(result.data.runs).length === 0 && <Feedback empty="No authorized runs in this interval."/>}
-        <button disabled={!uuid(result.data.nextAfter)} type="button" onClick={() => setAfter(text(result.data?.nextAfter))}>Next matching runs</button></>}</>}
+        <Pager next={{ label: 'Next matching runs', disabled: !uuid(result.data.nextAfter), go: () => setAfter(text(result.data?.nextAfter)) }}/></>}</>}
   </Panel>;
 }
 function IntentCandidate({ run, revision, source }: {run: string; revision: string; source: Row}) {

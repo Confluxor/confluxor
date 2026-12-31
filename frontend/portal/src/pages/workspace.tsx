@@ -4,7 +4,7 @@ import { id, object, query, record, rows, text, uuid, type Row } from '../api';
 import { Link } from '../app';
 import { href, type Route } from '../routes';
 import { useAction, useRead, useScope, useWorkspace } from '../session';
-import { Confirm, Facts, Feedback, Heading, MetricCards, Panel, Table } from '../ui';
+import { Confirm, Facts, Feedback, Heading, MetricCards, Panel, Table, Pager } from '../ui';
 import { acknowledged, DateWindow, defaultDates, DetailsSections, keyColumns, Provenance, safeRows, useOperational, ViewSeries } from './data';
 import { TaskList } from './engineer';
 import { Finance, monetary, Usage } from './financial';
@@ -63,7 +63,7 @@ function Comparisons() {
     {cohort && <Panel title="My runs for the selected cohort"><Feedback error={linked.error} pending={linked.isPending}/>
       {!linked.error && linked.data && <><Table caption="My comparable executions" data={safeRows(linked.data.runs)} columns={keyColumns('mode','revision','state','enqueuedAt')}
         actions={row => uuid(row.task) && uuid(row.run) && <Link to={href('user',scope.workspace,'runs',row.task,row.run)}>Inspect run</Link>}/>
-        <button type="button" disabled={!uuid(linked.data.nextAfter)} onClick={() => setAfter(text(linked.data?.nextAfter))}>Next matching runs</button></>}
+        <Pager next={{ label: 'Next matching runs', disabled: !uuid(linked.data.nextAfter), go: () => setAfter(text(linked.data?.nextAfter)) }}/></>}
     </Panel>}</>;
 }
 function Quality({ workspace, principal }: { workspace: string; principal?: string }) {

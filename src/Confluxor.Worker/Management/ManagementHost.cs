@@ -929,6 +929,63 @@ public static class ManagementHost
                     WorkspaceProviderPolicyApi.Map(app, identity, scheduling!, providerGrants,
                         operationConfiguration.Deployment, InstalledProviders, ProviderTransport, epoch is null ? null : epoch.HoldActiveEpoch,
                         managedPersonal ? personalIdentity!.Principal : null);
+                    ProviderReadinessApi.InstallationFacts? ReadinessFacts() => !infrastructure.Current() ? null :
+                        ProviderReadinessApi.FromInstallation(engineeringProviders,
+                            workflow?.Controls.DispatchEnabled ?? operationConfiguration.DispatchEnabled,
+                            provider => operationConfiguration.DisabledProviders.Contains(provider) || workflow?.Controls.ProviderDisabled(provider) == true,
+                            provider => catalog?.ConfiguredModel(provider), provider => catalog?.RunsInProcess(provider) == true,
+                            provider => catalog?.CredentialRoute(provider));
+                    ProviderReadinessApi.CredentialFacts ReadinessCredential(string provider, bool verify) =>
+                        ProviderReadinessApi.ReadCredential(references, providerCredentials is not null, catalog?.CredentialRoute(provider), provider, verify);
+                    var readinessGrants = ProviderReadinessApi.GrantAuthority.ForInstallation(providerGrants, operationConfiguration.Deployment);
+                    BedrockSnapshotBinding? BedrockBinding(string provider)
+                    {
+                        var route = catalog?.CredentialRoute(provider);
+                        if (route?.Evidence.Native is not { Protocol: Confluxor.Worker.Inference.NativeInferenceRoute.Converse } native)
+                            return null;
+                        var account = route.Evidence.BedrockPricing?.Account ?? string.Empty;
+                        var region = native.Region ?? string.Empty;
+                        var credVersion = references?.List().References.SingleOrDefault(r => r.Provider == provider)?.Version.ToString("D") ?? string.Empty;
+                        var routeIdentity = string.Join('|',
+                            native.Protocol,
+                            native.Endpoint.AbsoluteUri,
+                            route.Endpoint.AbsoluteUri,
+                            native.Model,
+                            region,
+                            native.TimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            route.EvidenceDigest);
+                        return new(
+                            credVersion,
+                            routeIdentity,
+                            account,
+                            region,
+                            Endpoint: native.Endpoint.AbsoluteUri,
+                            Protocol: native.Protocol,
+                            RouteFingerprint: route.EvidenceDigest,
+                            MaxCallDuration: TimeSpan.FromSeconds(native.TimeoutSeconds));
+                    }
+                    var bedrockProviderId = engineeringProviders?.ListRegistered()
+                        .FirstOrDefault(r => catalog?.CredentialRoute(r.Capabilities.ProviderId)?.Evidence.Native?.Protocol ==
+                            Confluxor.Worker.Inference.NativeInferenceRoute.Converse)?.Capabilities.ProviderId ?? "bedrock";
+                    var bedrockSnapshots = new BedrockPersistedReadinessStore(BedrockBinding);
+                    var bedrockEvaluator = new Confluxor.Worker.Inference.BedrockSetupReadinessEvaluator(
+                        TimeProvider.System, Confluxor.Worker.Inference.NativeInferenceRoute.Transport);
+                    ProviderReadinessApi.Map(app, identity, scheduling!,
+                        readinessGrants,
+                        ReadinessFacts, ReadinessCredential, ProviderTransport, TimeProvider.System,
+                        managedPersonal ? personalIdentity!.Principal : null,
+                        bedrockSnapshots);
+                    BedrockReadinessEndpoint.Map(app, identity, scheduling!,
+                        readinessGrants,
+                        requestResolver: _ => null,
+                        renewalExecutor: null,
+                        bedrockEvaluator,
+                        bedrockSnapshots,
+                        bedrockProviderId,
+                        BedrockBinding,
+                        ProviderTransport,
+                        TimeProvider.System,
+                        managedPersonal ? personalIdentity!.Principal : null);
                     WorkspaceProviderDelegationApi.Map(app, scheduling!, identity, providerGrants,
                         operationConfiguration.Deployment, InstalledProviders, ProviderTransport);
                     WorkspaceGovernanceDelegationApi.Map(app, scheduling!, identity, providerGrants,

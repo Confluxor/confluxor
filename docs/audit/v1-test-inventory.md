@@ -201,6 +201,11 @@ native targets.
 
 ### Additional executable coverage
 
+V1-006 adds `v1-006-provider-readiness` (86 checks) to the cumulative registration. It covers the
+readiness evaluation, its HTTP boundary, the CLI command and ineligible submissions with synthetic
+providers. PostgreSQL delivery and a real installation are outside its scope.
+[Contract and limits](../frontend/v06.1/provider-readiness.md)
+
 V1-009 adds `v1-009-local-token-accounting` (30 checks) to the cumulative
 registration. It uses the pinned GPT-OSS tokenizer artifact and synthetic proof,
 credentials, provider responses and debit evidence. [Qualification and artifact requirements](../deployment/metered-local-token-accounting.md)
