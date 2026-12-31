@@ -1,5 +1,7 @@
 # Changelog
 
+- A portal practice run now finds the command line client that the macOS package installs, and asks for it before setup when it is missing (refs #42).
+
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
 - Reconcile the documentation with the public `Confluxor/confluxor` repository, protected `main` and `dev`, the merged Issue #50 workflow, current Build-policy options, and remaining V1 release gates. Historical evidence and licence terms are preserved. No product-code, test, workflow or branch-protection change is part of this documentation update.
@@ -10,6 +12,21 @@
 
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
+- Show setup progress on the personal workspace page before engineering execution is configured
+  (issue #42, first part): which steps are done, the next step, and a way to check again. The first
+  project can now be created from that page instead of the CLI. Code, verification check, provider
+  and limit setup for real code still require the CLI and configuration files.
+- Local portal: a practice run can use your own folder. Choose it in a native panel, pick the files under `src` that may
+  receive proposals and enter a check command. The command is tried once, without network, before setup. A failed setup explains why and keeps what was entered. The offline run
+  never writes into your folder.
+- A rehearsal profile without engineering setup offers a practice run from the portal (issue
+  #42): after a native macOS confirmation the host writes fixed offline settings for a built-in
+  sample repository and restarts the service. The page supplies only workspace and project IDs. The host then saves
+  the practice code profile, and the native window gains an Edit menu so keyboard paste works. A practice setup sends a
+  ready-made sample request, so any wording is accepted and nobody types its JSON. Its containment exception is
+  enforced by the Worker: the written settings approve nothing outside an isolated offline practice.
+  A catalogue that also lists a provider route gets no exception. Setup leaves out files that a Build
+  refuses, names a chosen one, and refuses code too large for one request. A cloned repository can be used.
 - Repair local verification: the portal browser suite signs in again against its synthetic
   server, its visual references and one locator match the current screens, and the portable
   .NET suites that declare their own sources and projects build again.
