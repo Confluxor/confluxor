@@ -120,7 +120,11 @@ public readonly record struct BuildRunEvent(BuildRunEventKind Kind, BuildStage S
 
 public interface IBuildRunFaultStore
 {
-    Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token);
+    /// <summary>With <paramref name="onlyWhileLatest"/>, a deadline decided by the caller is recorded only while
+    /// that job is still the latest attempt of its stage role. A successor registered after the decision keeps the run
+    /// open, unless its authority is revoked or its run deadline has passed when the fault is recorded.</summary>
+    Task<bool> RecordBuildRunFaultAsync(EngineeringRunIntent intent, BuildReasonCode reason, CancellationToken token,
+        (string Role, Guid Job)? onlyWhileLatest = null);
 }
 
 /// <summary>Atomically renews an admitted, undispatched review without changing its run or accepted author.</summary>

@@ -247,6 +247,10 @@ public sealed record EngineeringRunEvidence(ScheduledJob? Job, ClarificationEven
 public interface IEngineeringSchedulingReads
 {
     Task<PriorEngineeringStage?> ReadPriorStageAsync(string referencePrefix, CancellationToken token);
+
+    /// <summary>The latest attempt of one stage role of a run, under any of the run's checkpoints.</summary>
+    Task<Guid?> ReadLatestStageAttemptAsync(Guid run, string role, CancellationToken token) => Task.FromResult<Guid?>(null);
+
     Task<EngineeringRunEvidence> ReadEngineeringRunAsync(Guid run, CancellationToken token);
     Task<(Guid Dispatch, WorkflowMode Mode)?> ReadAuthorizedOutputAsync(Guid workspace, Guid task, Guid requester,
         Guid run, CancellationToken token);
@@ -284,6 +288,16 @@ public sealed partial class DurableScheduling
             latest.Number == earlier.Number || first.Job.Work.WorkReference != candidates[1].Job.Work.WorkReference))
             throw new InvalidOperationException("Ambiguous generated stage identity.");
         return new(first.Job.Work.Id, first.Job.Work.WorkReference);
+    }
+
+    internal async Task<Guid?> ReadLatestStageAttemptAsync(Guid run, string role, CancellationToken token)
+    {
+        if (storage is IEngineeringSchedulingReads reads) return await reads.ReadLatestStageAttemptAsync(run, role, token);
+        var snapshot = await storage.ReadAsync(token);
+        return snapshot.Jobs.Where(job => SchedulingTransaction.TryGeneratedStage(job.Work.WorkReference, out var parent, out _,
+                out var stageRole) && parent == run && stageRole == role)
+            .OrderByDescending(job => EngineeringRunEvidence.FromSnapshot(snapshot, job.Work.Id).Current?.Inputs.BuildAttempt?.Number)
+            .Select(job => (Guid?)job.Work.Id).FirstOrDefault();
     }
 
     internal async Task<ClarificationEvent?> ReadEngineeringCheckpointAsync(Guid job, Guid checkpoint, CancellationToken token) =>
