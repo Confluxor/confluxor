@@ -1,5 +1,7 @@
 # Changelog
 
+- The Homebrew cask can be generated from the Apple Silicon package alone (refs #54). It then declares
+  `depends_on arch: :arm64`. When an Intel package is also present, the cask is unchanged.
 - Evaluate the four function lookups of the runtime schema check once per query instead of once
   per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
   publication window before the Git push started (V08 AT03 and AT06).
