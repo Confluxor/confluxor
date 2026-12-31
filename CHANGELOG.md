@@ -2,6 +2,9 @@
 
 - Add an offline library to verify and atomically store issuer revocation lists, prevent rollback after expiry or clock changes, and distinguish save failures from download failures. Add a one-run refresh command for the two OpenAI hosts, tested only with synthetic certificates and loopback. Nothing schedules it yet (Refs #55).
 
+- Evaluate the four function lookups of the runtime schema check once per query instead of once
+  per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
+  publication window before the Git push started (V08 AT03 and AT06).
 - Add an opt-in for Sign in with ChatGPT, reauthorization and refresh without a manual trust anchor, native bridge or CRL bundle (Issue #46). With `CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled`, when the platform leaves revocation unknown, as macOS does for issuers without OCSP, the Worker reads and verifies the issuer's current lists before it sends the request. This also covers the registered model check. It is off by default: without the setting the transport is unchanged and fetches nothing. Hostname, chain and revocation checks stay mandatory, and the pinned native profile is unchanged. Tested on Linux, macOS 15 and macOS 26 with synthetic certificates and against OpenAI's public sign-in address without an account. A real sign-in is not tested yet.
 - Add the portal panel and Worker API for ChatGPT sign-in, renewal, confirmation, cancel and sign-out (Issue #45). They call a separate credential guard and never receive a credential. The guard (Issue #55) is not available yet, so a normal installation does not show the panel. [ChatGPT sign-in](docs/frontend/v06.1/provider-sign-in.md)
 - Add `provider-logout` to the Worker (Refs #45): the host operator can remove a saved ChatGPT subscription grant locally, with synthetic tests. It does not revoke access at the provider and does not remove an already activated sender copy.
