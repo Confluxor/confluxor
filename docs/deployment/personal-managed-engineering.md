@@ -454,6 +454,23 @@ path, including a generation inventory's default catalog),
 `BEDROCK_SETUP_FILE` with `BEDROCK_SETUP_SHA256`, and
 `REPORTING_FILE`. The existing Worker validates each selection and its pin.
 
+For a dedicated Bedrock metered route on an installed Mac, declare
+`personalSenders.metered` in `engineering/selection.json` (pinning
+`engineering/senders/metered/native-receiver.json` with an optional
+`bedrockControl` block), and set **both** `BEDROCK_SETUP_FILE` (for example,
+`"bedrock-setup.json"`) and `BEDROCK_SETUP_SHA256` in
+`engineering/managed.json`. Supplying only one of the two keys is rejected.
+Configure `bedrock-setup.json` in sender-routed mode
+(`senderControlEndpoint`, `senderControlCertificateSha256`,
+`senderControlRootCaPath`, `senderControlTokenPath`) so the Worker delegates
+readiness, preflight, staging, and renewal to the metered receiver over
+loopback TLS 1.3 using the dedicated control bearer (`control-token.sha256`).
+After renewal changes `configuration.json`, run
+`Confluxor.Worker provider-requalify-bedrock-gateway` with the offline
+qualification signing key and `--update-receiver-settings`, update the
+`personalSenders.metered` pin in `selection.json` and database enrollment, and
+restart the stopped profile.
+
 After draining an existing deployment through its normal controls, stop and
 start only this named profile. Record the previous approved selection and
 its file versions for rollback. Recompute and review the pins when changing

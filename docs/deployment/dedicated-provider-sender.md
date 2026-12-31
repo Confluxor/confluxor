@@ -409,6 +409,41 @@ held. The actual billing evidence and
 single-invocation cohort must qualify independently in V12.1.
 [Bedrock billing evidence grains](https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html)
 
+### Sender-routed Bedrock control and post-renewal requalification
+
+Under separate Worker and sender UIDs, version 2 of `native-receiver.json` may
+include an optional `bedrockControl` object (`stagingDirectory`,
+`expectedReconcilerRoleArn`, `reconcilerPublicKeyPath`, optional
+`proactiveRenewalWindowSeconds`, optional `reconcilerPublicKeySha256`) and a
+distinct sender-private `control-token.sha256` receipt (32 bytes, verified to
+differ from `handoff-token.sha256`). When enabled, the metered receiver exposes
+four loopback TLS 1.3 (or macOS private Unix socket) routes executed strictly
+under `SenderUid`:
+
+- `POST /v1/dedicated-metered/bedrock/readiness`
+- `POST /v1/dedicated-metered/bedrock/preflight`
+- `POST /v1/dedicated-metered/bedrock/stage`
+- `POST /v1/dedicated-metered/bedrock/renew`
+
+`handoff-token` is rejected on `/bedrock/*`, and `control-token` is rejected
+on `/v1/dedicated-metered`. The Worker connects via `BedrockSenderControlClient`
+using only the endpoint, pinned leaf SHA-256, public root CA, and its own
+`0600` control bearer; it never opens `SenderDirectory`, `StagingDirectory`, or
+`PermitLedgerDirectory`.
+
+Renewing `bedrock-sender.json` rewrites `configuration.json`, so the existing
+v6 `dedicated-metered-v1` qualification pin fails closed until requalified.
+Readiness surfaces the drift (`currentConfigurationSha256 !=
+qualifiedConfigurationSha256`) while `/v1/dedicated-metered` refuses dispatch.
+Run `Confluxor.Worker provider-requalify-bedrock-gateway` with the offline
+qualification signing key to re-sign the qualification for the rotated
+`configuration.json` (preserving all non-credential bindings and never
+extending envelope, tariff, local-accounting, or STS expiry), optionally pass
+`--update-receiver-settings`, update database enrollment/selection pins, and
+reload the receiver and Worker. Sender-side CLI staging and activation are also
+available via `provider-stage-bedrock-sender` and
+`provider-activate-bedrock-sender`.
+
 The dedicated personal subscription sender requests identity encoding together
 with the event-stream media type. A missing encoding or one explicit identity
 coding is valid for an event stream. Other encodings and non-stream responses

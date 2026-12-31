@@ -364,7 +364,12 @@ public sealed partial class BedrockReadinessEndpoint
         Func<Guid, string, string, string, BedrockReadinessRequest?>? preflightRequestResolver = null,
         Func<Guid, BedrockCredentialStageRequest, BedrockCredentialStageResult>? stageExecutor = null,
         Func<Guid, string, BedrockCredentialRenewalRequest?>? renewalRequestFactory = null,
-        object? policyStorage = null)
+        object? policyStorage = null,
+        Func<Guid, CancellationToken, Task<BedrockReadinessReport?>>? asyncReadinessEvaluator = null,
+        Func<Guid, string, string, string, CancellationToken, Task<BedrockReadinessReport?>>? asyncPreflightEvaluator = null,
+        Func<Guid, BedrockCredentialStageRequest, CancellationToken, Task<BedrockCredentialStageResult>>? asyncStageExecutor = null,
+        Func<Guid, BedrockCredentialRenewalRequest, CancellationToken, Task<BedrockCredentialRenewalResult>>? asyncRenewalExecutor = null,
+        Action<string, string?>? onObservedConfigurationSha = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(identity);
@@ -377,7 +382,9 @@ public sealed partial class BedrockReadinessEndpoint
         MapCore(app, identity, storage: policyStorage, grants: null, isAuthorizedAdmin,
             requestResolver, renewalExecutor, evaluator, snapshotStore, providerId, bindingResolver,
             transport, clock, personalOwner: null, authorityStillCurrent,
-            preflightRequestResolver, stageExecutor, renewalRequestFactory);
+            preflightRequestResolver, stageExecutor, renewalRequestFactory,
+            asyncReadinessEvaluator, asyncPreflightEvaluator, asyncStageExecutor, asyncRenewalExecutor,
+            onObservedConfigurationSha);
 
         if (mapSharedProviderReadiness)
         {
@@ -448,11 +455,18 @@ public sealed partial class BedrockReadinessEndpoint
         Guid? personalOwner = null,
         Func<Guid, string, string, string, BedrockReadinessRequest?>? preflightRequestResolver = null,
         Func<Guid, BedrockCredentialStageRequest, BedrockCredentialStageResult>? stageExecutor = null,
-        Func<Guid, string, BedrockCredentialRenewalRequest?>? renewalRequestFactory = null) =>
+        Func<Guid, string, BedrockCredentialRenewalRequest?>? renewalRequestFactory = null,
+        Func<Guid, CancellationToken, Task<BedrockReadinessReport?>>? asyncReadinessEvaluator = null,
+        Func<Guid, string, string, string, CancellationToken, Task<BedrockReadinessReport?>>? asyncPreflightEvaluator = null,
+        Func<Guid, BedrockCredentialStageRequest, CancellationToken, Task<BedrockCredentialStageResult>>? asyncStageExecutor = null,
+        Func<Guid, BedrockCredentialRenewalRequest, CancellationToken, Task<BedrockCredentialRenewalResult>>? asyncRenewalExecutor = null,
+        Action<string, string?>? onObservedConfigurationSha = null) =>
         MapCore(app, identity, storage, grants, isAuthorizedAdmin: null,
             requestResolver, renewalExecutor, evaluator, snapshotStore, providerId, bindingResolver,
             transport, clock, personalOwner, authorityStillCurrent: null,
-            preflightRequestResolver, stageExecutor, renewalRequestFactory);
+            preflightRequestResolver, stageExecutor, renewalRequestFactory,
+            asyncReadinessEvaluator, asyncPreflightEvaluator, asyncStageExecutor, asyncRenewalExecutor,
+            onObservedConfigurationSha);
 
     private static void MapCore(
         WebApplication app,
@@ -472,7 +486,12 @@ public sealed partial class BedrockReadinessEndpoint
         Func<bool>? authorityStillCurrent,
         Func<Guid, string, string, string, BedrockReadinessRequest?>? preflightRequestResolver,
         Func<Guid, BedrockCredentialStageRequest, BedrockCredentialStageResult>? stageExecutor,
-        Func<Guid, string, BedrockCredentialRenewalRequest?>? renewalRequestFactory)
+        Func<Guid, string, BedrockCredentialRenewalRequest?>? renewalRequestFactory,
+        Func<Guid, CancellationToken, Task<BedrockReadinessReport?>>? asyncReadinessEvaluator,
+        Func<Guid, string, string, string, CancellationToken, Task<BedrockReadinessReport?>>? asyncPreflightEvaluator,
+        Func<Guid, BedrockCredentialStageRequest, CancellationToken, Task<BedrockCredentialStageResult>>? asyncStageExecutor,
+        Func<Guid, BedrockCredentialRenewalRequest, CancellationToken, Task<BedrockCredentialRenewalResult>>? asyncRenewalExecutor,
+        Action<string, string?>? onObservedConfigurationSha)
     {
         app.MapGet(ReadinessRoute, (Func<HttpContext, Guid, Task<IResult>>)HandleReadiness);
         app.MapPost(PreflightRoute, (Func<HttpContext, Guid, Task<IResult>>)HandlePreflight);
@@ -515,15 +534,33 @@ public sealed partial class BedrockReadinessEndpoint
                     return Results.StatusCode(errorStatus);
 
                 var capturedBinding = snapshotStore is not null ? bindingResolver(providerId) : null;
-                var evalRequest = requestResolver(workspace);
-                var report = evalRequest is null
-                    ? NotConfiguredReport(clock.GetUtcNow())
-                    : await evaluator.EvaluateAsync(evalRequest, context.RequestAborted).ConfigureAwait(false);
+                BedrockReadinessReport? report;
+                bool hasEvaluation;
+                if (asyncReadinessEvaluator is not null)
+                {
+                    report = await asyncReadinessEvaluator(workspace, context.RequestAborted).ConfigureAwait(false);
+                    hasEvaluation = report is not null;
+                    report ??= NotConfiguredReport(clock.GetUtcNow());
+                }
+                else
+                {
+                    var evalRequest = requestResolver(workspace);
+                    hasEvaluation = evalRequest is not null;
+                    report = evalRequest is null
+                        ? NotConfiguredReport(clock.GetUtcNow())
+                        : await evaluator.EvaluateAsync(evalRequest, context.RequestAborted).ConfigureAwait(false);
+                }
 
                 if (!currentCheck())
                     return Results.NotFound();
 
-                if (snapshotStore is not null && evalRequest is not null &&
+                if (hasEvaluation && onObservedConfigurationSha is not null)
+                {
+                    onObservedConfigurationSha(providerId, report.CurrentConfigurationSha256);
+                    capturedBinding = snapshotStore is not null ? bindingResolver(providerId) : null;
+                }
+
+                if (snapshotStore is not null && hasEvaluation &&
                     capturedBinding is not null &&
                     bindingResolver(providerId) is { } currentBinding &&
                     Equals(capturedBinding, currentBinding))
@@ -602,35 +639,45 @@ public sealed partial class BedrockReadinessEndpoint
                 if (membershipError is { } errorStatus)
                     return Results.StatusCode(errorStatus);
 
-                BedrockReadinessRequest? evalRequest = preflightRequestResolver?.Invoke(
-                    workspace, body.AccountId, body.Region, body.ModelId);
-                if (evalRequest is null && requestResolver(workspace) is { } baseRequest)
+                BedrockReadinessReport report;
+                if (asyncPreflightEvaluator is not null)
                 {
-                    evalRequest = baseRequest with
-                    {
-                        ExpectedAccountId = body.AccountId,
-                        ExpectedRegion = body.Region,
-                        Model = baseRequest.Model with { ModelId = body.ModelId, Region = body.Region }
-                    };
+                    report = await asyncPreflightEvaluator(
+                        workspace, body.AccountId, body.Region, body.ModelId, context.RequestAborted).ConfigureAwait(false)
+                        ?? NotConfiguredReport(clock.GetUtcNow());
                 }
+                else
+                {
+                    BedrockReadinessRequest? evalRequest = preflightRequestResolver?.Invoke(
+                        workspace, body.AccountId, body.Region, body.ModelId);
+                    if (evalRequest is null && requestResolver(workspace) is { } baseRequest)
+                    {
+                        evalRequest = baseRequest with
+                        {
+                            ExpectedAccountId = body.AccountId,
+                            ExpectedRegion = body.Region,
+                            Model = baseRequest.Model with { ModelId = body.ModelId, Region = body.Region }
+                        };
+                    }
 
-                // Even without an enrolled Bedrock route, run read-only preflight validation on account/region/model.
-                evalRequest ??= new BedrockReadinessRequest(
-                    body.AccountId,
-                    body.Region,
-                    new BedrockModelSelectionInput(
-                        body.ModelId, ModelRevision: null, body.Region,
-                        InputBytes: 4096, InputTokens: 4096, OutputTokens: 1024,
-                        PriceVersion: string.Empty, MaximumUsd: 0m,
-                        LocalInputAccounting: null, Tariff: null),
-                    new BedrockCustodyInput(
-                        SenderCustodyDirectory: string.Empty,
-                        ExpectedSenderRoleArn: string.Empty,
-                        ExpectedReconcilerRoleArn: string.Empty,
-                        PermitAuthorityKeyPath: string.Empty,
-                        ReconcilerPublicKeyPath: string.Empty));
+                    // Even without an enrolled Bedrock route, run read-only preflight validation on account/region/model.
+                    evalRequest ??= new BedrockReadinessRequest(
+                        body.AccountId,
+                        body.Region,
+                        new BedrockModelSelectionInput(
+                            body.ModelId, ModelRevision: null, body.Region,
+                            InputBytes: 4096, InputTokens: 4096, OutputTokens: 1024,
+                            PriceVersion: string.Empty, MaximumUsd: 0m,
+                            LocalInputAccounting: null, Tariff: null),
+                        new BedrockCustodyInput(
+                            SenderCustodyDirectory: string.Empty,
+                            ExpectedSenderRoleArn: string.Empty,
+                            ExpectedReconcilerRoleArn: string.Empty,
+                            PermitAuthorityKeyPath: string.Empty,
+                            ReconcilerPublicKeyPath: string.Empty));
 
-                var report = await evaluator.EvaluateAsync(evalRequest, context.RequestAborted).ConfigureAwait(false);
+                    report = await evaluator.EvaluateAsync(evalRequest, context.RequestAborted).ConfigureAwait(false);
+                }
                 if (!currentCheck())
                     return Results.NotFound();
 
@@ -688,7 +735,7 @@ public sealed partial class BedrockReadinessEndpoint
             if (!ok || body is null)
                 return Results.BadRequest();
 
-            if (stageExecutor is null)
+            if (stageExecutor is null && asyncStageExecutor is null)
                 return Results.StatusCode(503);
 
             try
@@ -709,7 +756,9 @@ public sealed partial class BedrockReadinessEndpoint
                     SessionToken: body.SessionToken,
                     ExpirationUtc: body.ExpirationUtc);
 
-                var result = stageExecutor(workspace, stageRequest);
+                var result = asyncStageExecutor is not null
+                    ? await asyncStageExecutor(workspace, stageRequest, context.RequestAborted).ConfigureAwait(false)
+                    : stageExecutor!(workspace, stageRequest);
                 if (!currentCheck())
                     return Results.NotFound();
 
@@ -747,7 +796,7 @@ public sealed partial class BedrockReadinessEndpoint
                 !body.ExpectedConfigurationSha256.All(char.IsAsciiHexDigit))
                 return Results.BadRequest();
 
-            if (renewalExecutor is null)
+            if (renewalExecutor is null && asyncRenewalExecutor is null)
                 return Results.StatusCode(503);
 
             try
@@ -780,9 +829,14 @@ public sealed partial class BedrockReadinessEndpoint
                         ExpectedSenderRoleArn: string.Empty);
                 }
 
-                var result = renewalExecutor(workspace, renewalRequest);
+                var result = asyncRenewalExecutor is not null
+                    ? await asyncRenewalExecutor(workspace, renewalRequest, context.RequestAborted).ConfigureAwait(false)
+                    : renewalExecutor!(workspace, renewalRequest);
                 if (result.Activated)
+                {
+                    onObservedConfigurationSha?.Invoke(providerId, result.NextConfigurationSha256);
                     snapshotStore?.Invalidate(workspace, providerId);
+                }
 
                 if (!currentCheck())
                     return Results.NotFound();

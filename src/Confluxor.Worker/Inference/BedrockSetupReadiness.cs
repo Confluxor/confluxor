@@ -1274,8 +1274,8 @@ public sealed class BedrockSetupReadinessEvaluator
             addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
                 "Active sender configuration.json SHA-256 differs from the pinned qualified gateway configuration digest.",
                 new(BedrockActionScope.ScopedAdminRenewal,
-                    "Re-qualify or align the gateway configuration digest with the active sender configuration.json.",
-                    "Update the pinned gateway qualification after verifying the rotated sender configuration.",
+                    "Re-qualify the signed gateway qualification for the rotated sender configuration.json.",
+                    "Run `Confluxor.Worker provider-requalify-bedrock-gateway` with the offline qualification signing key, update database enrollment/receiver pins, and reload the receiver and Worker.",
                     RequiresMfaOrReauth: false,
                     MutatesAwsIam: false));
         }
@@ -1726,7 +1726,7 @@ public sealed class BedrockSetupReadinessEvaluator
             ? parts[0] : null;
     }
 
-    private static string? ExtractRoleName(string? arn) =>
+    internal static string? ExtractRoleName(string? arn) =>
         ExtractRoleAccount(arn) is { } account ? ExtractRoleNameForAccount(arn, account) : null;
 
     private static BedrockActionGuidance ReadOnlyBaselineGuidance() =>

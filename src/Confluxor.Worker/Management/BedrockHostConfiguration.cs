@@ -21,6 +21,10 @@ public sealed class BedrockHostConfiguration
     public const string PermitKeyFileVariable = "CONFLUXOR_MANAGEMENT_BEDROCK_PERMIT_KEY_FILE";
     public const string ReconcilerKeyFileVariable = "CONFLUXOR_MANAGEMENT_BEDROCK_RECONCILER_KEY_FILE";
     public const string RenewalWindowSecondsVariable = "CONFLUXOR_MANAGEMENT_BEDROCK_RENEWAL_WINDOW_SECONDS";
+    public const string ControlEndpointVariable = "CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_ENDPOINT";
+    public const string ControlCertSha256Variable = "CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_CERT_SHA256";
+    public const string ControlCaFileVariable = "CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_CA_FILE";
+    public const string ControlTokenFileVariable = "CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_TOKEN_FILE";
 
     private const int MaximumDocumentBytes = 16384;
     private const int MinRenewalWindowSeconds = 60;
@@ -44,18 +48,23 @@ public sealed class BedrockHostConfiguration
     };
 
     private sealed record SetupFileDocument(
-        string SenderDirectory,
-        string StagingDirectory,
-        string PermitLedgerDirectory,
         string ExpectedAccountId,
         string ExpectedSenderRoleArn,
         string ExpectedReconcilerRoleArn,
-        string PermitAuthorityKeyPath,
-        string ReconcilerPublicKeyPath,
+        string? SenderDirectory = null,
+        string? StagingDirectory = null,
+        string? PermitLedgerDirectory = null,
+        string? PermitAuthorityKeyPath = null,
+        string? ReconcilerPublicKeyPath = null,
+        string? SenderControlEndpoint = null,
+        string? SenderControlCertificateSha256 = null,
+        string? SenderControlRootCaPath = null,
+        string? SenderControlTokenPath = null,
         int? ProactiveRenewalWindowSeconds = null,
         string[]? EligibleRegions = null,
         BedrockEligibleModelInfo[]? EligibleModels = null);
 
+    public bool IsSenderRouted => SenderControlEndpoint is not null;
     public string SenderDirectory { get; }
     public string StagingDirectory { get; }
     public string PermitLedgerDirectory { get; }
@@ -64,6 +73,10 @@ public sealed class BedrockHostConfiguration
     public string ExpectedReconcilerRoleArn { get; }
     public string PermitAuthorityKeyPath { get; }
     public string ReconcilerPublicKeyPath { get; }
+    public Uri? SenderControlEndpoint { get; }
+    public string? SenderControlCertificateSha256 { get; }
+    public string? SenderControlRootCaPath { get; }
+    public string? SenderControlTokenPath { get; }
     public TimeSpan? ProactiveRenewalWindow { get; }
     public IReadOnlyList<string> EligibleRegions { get; }
     public IReadOnlyList<BedrockEligibleModelInfo> EligibleModels { get; }
@@ -77,6 +90,10 @@ public sealed class BedrockHostConfiguration
         string expectedReconcilerRoleArn,
         string permitAuthorityKeyPath,
         string reconcilerPublicKeyPath,
+        Uri? senderControlEndpoint,
+        string? senderControlCertificateSha256,
+        string? senderControlRootCaPath,
+        string? senderControlTokenPath,
         TimeSpan? proactiveRenewalWindow,
         IReadOnlyList<string> eligibleRegions,
         IReadOnlyList<BedrockEligibleModelInfo> eligibleModels)
@@ -89,6 +106,10 @@ public sealed class BedrockHostConfiguration
         ExpectedReconcilerRoleArn = expectedReconcilerRoleArn;
         PermitAuthorityKeyPath = permitAuthorityKeyPath;
         ReconcilerPublicKeyPath = reconcilerPublicKeyPath;
+        SenderControlEndpoint = senderControlEndpoint;
+        SenderControlCertificateSha256 = senderControlCertificateSha256;
+        SenderControlRootCaPath = senderControlRootCaPath;
+        SenderControlTokenPath = senderControlTokenPath;
         ProactiveRenewalWindow = proactiveRenewalWindow;
         EligibleRegions = eligibleRegions;
         EligibleModels = eligibleModels;
@@ -112,7 +133,11 @@ public sealed class BedrockHostConfiguration
             getEnvironment(ReconcilerRoleArnVariable),
             getEnvironment(PermitKeyFileVariable),
             getEnvironment(ReconcilerKeyFileVariable),
-            getEnvironment(RenewalWindowSecondsVariable)
+            getEnvironment(RenewalWindowSecondsVariable),
+            getEnvironment(ControlEndpointVariable),
+            getEnvironment(ControlCertSha256Variable),
+            getEnvironment(ControlCaFileVariable),
+            getEnvironment(ControlTokenFileVariable)
         };
         var hasEnvMode = envVars.Any(v => v is not null);
 
@@ -129,14 +154,16 @@ public sealed class BedrockHostConfiguration
             return LoadFromPinnedFile(file, pin);
         }
 
-        var senderDir = RequireEnv(getEnvironment, SenderDirectoryVariable);
-        var stagingDir = RequireEnv(getEnvironment, StagingDirectoryVariable);
-        var ledgerDir = RequireEnv(getEnvironment, PermitLedgerDirectoryVariable);
+        var controlEndpointRaw = getEnvironment(ControlEndpointVariable);
+        var controlCertRaw = getEnvironment(ControlCertSha256Variable);
+        var controlCaRaw = getEnvironment(ControlCaFileVariable);
+        var controlTokenRaw = getEnvironment(ControlTokenFileVariable);
+        var hasControlMode = controlEndpointRaw is not null || controlCertRaw is not null ||
+            controlCaRaw is not null || controlTokenRaw is not null;
+
         var accountId = RequireEnv(getEnvironment, AccountIdVariable);
         var senderRoleArn = RequireEnv(getEnvironment, SenderRoleArnVariable);
         var reconcilerRoleArn = RequireEnv(getEnvironment, ReconcilerRoleArnVariable);
-        var permitKeyPath = RequireEnv(getEnvironment, PermitKeyFileVariable);
-        var reconcilerKeyPath = RequireEnv(getEnvironment, ReconcilerKeyFileVariable);
 
         int? renewalSeconds = null;
         if (getEnvironment(RenewalWindowSecondsVariable) is { } rawSeconds)
@@ -146,9 +173,35 @@ public sealed class BedrockHostConfiguration
             renewalSeconds = parsedSeconds;
         }
 
+        if (hasControlMode)
+        {
+            return CreateValidated(
+                getEnvironment(SenderDirectoryVariable),
+                getEnvironment(StagingDirectoryVariable),
+                getEnvironment(PermitLedgerDirectoryVariable),
+                accountId,
+                senderRoleArn,
+                reconcilerRoleArn,
+                getEnvironment(PermitKeyFileVariable),
+                getEnvironment(ReconcilerKeyFileVariable),
+                RequireEnv(getEnvironment, ControlEndpointVariable),
+                RequireEnv(getEnvironment, ControlCertSha256Variable),
+                RequireEnv(getEnvironment, ControlCaFileVariable),
+                RequireEnv(getEnvironment, ControlTokenFileVariable),
+                renewalSeconds, eligibleRegions: null, eligibleModels: null);
+        }
+
+        var senderDir = RequireEnv(getEnvironment, SenderDirectoryVariable);
+        var stagingDir = RequireEnv(getEnvironment, StagingDirectoryVariable);
+        var ledgerDir = RequireEnv(getEnvironment, PermitLedgerDirectoryVariable);
+        var permitKeyPath = RequireEnv(getEnvironment, PermitKeyFileVariable);
+        var reconcilerKeyPath = RequireEnv(getEnvironment, ReconcilerKeyFileVariable);
+
         return CreateValidated(
             senderDir, stagingDir, ledgerDir, accountId,
             senderRoleArn, reconcilerRoleArn, permitKeyPath, reconcilerKeyPath,
+            senderControlEndpoint: null, senderControlCertificateSha256: null,
+            senderControlRootCaPath: null, senderControlTokenPath: null,
             renewalSeconds, eligibleRegions: null, eligibleModels: null);
     }
 
@@ -206,33 +259,79 @@ public sealed class BedrockHostConfiguration
             doc.SenderDirectory, doc.StagingDirectory, doc.PermitLedgerDirectory, doc.ExpectedAccountId,
             doc.ExpectedSenderRoleArn, doc.ExpectedReconcilerRoleArn,
             doc.PermitAuthorityKeyPath, doc.ReconcilerPublicKeyPath,
+            doc.SenderControlEndpoint, doc.SenderControlCertificateSha256,
+            doc.SenderControlRootCaPath, doc.SenderControlTokenPath,
             doc.ProactiveRenewalWindowSeconds, doc.EligibleRegions, doc.EligibleModels);
     }
 
     private static BedrockHostConfiguration CreateValidated(
-        string senderDirectory,
-        string stagingDirectory,
-        string permitLedgerDirectory,
+        string? senderDirectory,
+        string? stagingDirectory,
+        string? permitLedgerDirectory,
         string expectedAccountId,
         string expectedSenderRoleArn,
         string expectedReconcilerRoleArn,
-        string permitAuthorityKeyPath,
-        string reconcilerPublicKeyPath,
+        string? permitAuthorityKeyPath,
+        string? reconcilerPublicKeyPath,
+        string? senderControlEndpoint,
+        string? senderControlCertificateSha256,
+        string? senderControlRootCaPath,
+        string? senderControlTokenPath,
         int? proactiveRenewalWindowSeconds,
         string[]? eligibleRegions,
         BedrockEligibleModelInfo[]? eligibleModels)
     {
-        if (!IsNormalizedAbsolutePath(senderDirectory) ||
-            !IsNormalizedAbsolutePath(stagingDirectory) ||
-            !IsNormalizedAbsolutePath(permitLedgerDirectory) ||
-            !IsNormalizedAbsolutePath(permitAuthorityKeyPath) ||
-            !IsNormalizedAbsolutePath(reconcilerPublicKeyPath))
-            throw new InvalidOperationException("All Bedrock host configuration paths must be normalized absolute paths.");
+        var hasControlAny = senderControlEndpoint is not null || senderControlCertificateSha256 is not null ||
+            senderControlRootCaPath is not null || senderControlTokenPath is not null;
+        var hasLocalDirsAny = senderDirectory is not null || stagingDirectory is not null || permitLedgerDirectory is not null;
 
-        if (DirectoriesOverlap(senderDirectory, stagingDirectory) ||
-            DirectoriesOverlap(senderDirectory, permitLedgerDirectory) ||
-            DirectoriesOverlap(stagingDirectory, permitLedgerDirectory))
-            throw new InvalidOperationException("Bedrock sender, staging, and permit ledger directories must not overlap.");
+        if (hasControlAny && hasLocalDirsAny)
+            throw new InvalidOperationException("Sender-routed Bedrock mode must not specify local sender, staging, or permit ledger directories.");
+
+        Uri? controlUri = null;
+        string? controlCertPin = null;
+        if (hasControlAny)
+        {
+            if (string.IsNullOrWhiteSpace(senderControlEndpoint) ||
+                string.IsNullOrWhiteSpace(senderControlCertificateSha256) ||
+                string.IsNullOrWhiteSpace(senderControlRootCaPath) ||
+                string.IsNullOrWhiteSpace(senderControlTokenPath))
+                throw new InvalidOperationException("Sender-routed Bedrock mode requires endpoint, certificate SHA-256, root CA path, and token path.");
+
+            if (!Uri.TryCreate(senderControlEndpoint, UriKind.Absolute, out controlUri) ||
+                controlUri.Scheme != Uri.UriSchemeHttps ||
+                controlUri.IdnHost != "localhost" ||
+                controlUri.AbsolutePath != "/" ||
+                !string.IsNullOrEmpty(controlUri.Query) ||
+                !string.IsNullOrEmpty(controlUri.Fragment) ||
+                !string.IsNullOrEmpty(controlUri.UserInfo))
+                throw new InvalidOperationException("Bedrock sender control endpoint must be https://localhost:<port>/ with no path or query.");
+
+            if (senderControlCertificateSha256.Length != 64 || !senderControlCertificateSha256.All(char.IsAsciiHexDigit))
+                throw new InvalidOperationException("Bedrock sender control certificate SHA-256 must be exactly 64 hexadecimal characters.");
+            controlCertPin = senderControlCertificateSha256.ToUpperInvariant();
+
+            if (!IsNormalizedAbsolutePath(senderControlRootCaPath) || !IsNormalizedAbsolutePath(senderControlTokenPath))
+                throw new InvalidOperationException("Bedrock sender control CA and token paths must be normalized absolute paths.");
+
+            if ((permitAuthorityKeyPath is not null && !IsNormalizedAbsolutePath(permitAuthorityKeyPath)) ||
+                (reconcilerPublicKeyPath is not null && !IsNormalizedAbsolutePath(reconcilerPublicKeyPath)))
+                throw new InvalidOperationException("Optional Bedrock public key paths must be normalized absolute paths.");
+        }
+        else
+        {
+            if (!IsNormalizedAbsolutePath(senderDirectory) ||
+                !IsNormalizedAbsolutePath(stagingDirectory) ||
+                !IsNormalizedAbsolutePath(permitLedgerDirectory) ||
+                !IsNormalizedAbsolutePath(permitAuthorityKeyPath) ||
+                !IsNormalizedAbsolutePath(reconcilerPublicKeyPath))
+                throw new InvalidOperationException("All Bedrock host configuration paths must be normalized absolute paths.");
+
+            if (DirectoriesOverlap(senderDirectory!, stagingDirectory!) ||
+                DirectoriesOverlap(senderDirectory!, permitLedgerDirectory!) ||
+                DirectoriesOverlap(stagingDirectory!, permitLedgerDirectory!))
+                throw new InvalidOperationException("Bedrock sender, staging, and permit ledger directories must not overlap.");
+        }
 
         if (!BedrockSetupReadinessEvaluator.IsValidAccountId(expectedAccountId))
             throw new InvalidOperationException("Bedrock expected AWS account ID must be exactly 12 ASCII digits.");
@@ -280,10 +379,28 @@ public sealed class BedrockHostConfiguration
         }
 
         return new BedrockHostConfiguration(
-            senderDirectory, stagingDirectory, permitLedgerDirectory,
+            senderDirectory ?? string.Empty,
+            stagingDirectory ?? string.Empty,
+            permitLedgerDirectory ?? string.Empty,
             expectedAccountId, expectedSenderRoleArn, expectedReconcilerRoleArn,
-            permitAuthorityKeyPath, reconcilerPublicKeyPath,
+            permitAuthorityKeyPath ?? string.Empty,
+            reconcilerPublicKeyPath ?? string.Empty,
+            controlUri, controlCertPin, senderControlRootCaPath, senderControlTokenPath,
             renewalWindow, regions, models);
+    }
+
+    public BedrockSenderControlClient CreateSenderControlClient(Func<HttpMessageHandler>? transportFactoryOverride = null)
+    {
+        if (!IsSenderRouted ||
+            SenderControlEndpoint is null ||
+            SenderControlCertificateSha256 is null ||
+            SenderControlRootCaPath is null ||
+            SenderControlTokenPath is null)
+            throw new InvalidOperationException("Bedrock host configuration is not in sender-routed mode.");
+
+        return new BedrockSenderControlClient(
+            SenderControlEndpoint, SenderControlCertificateSha256,
+            SenderControlRootCaPath, SenderControlTokenPath, transportFactoryOverride);
     }
 
     public void ValidateAgainstGateway(QualifiedGateway? gateway)
@@ -295,7 +412,17 @@ public sealed class BedrockHostConfiguration
             !string.Equals(pricing.Account, ExpectedAccountId, StringComparison.Ordinal))
             throw new InvalidOperationException("Bedrock host expected account ID does not match the qualified gateway tariff account.");
 
-        if (gateway.Evidence.DedicatedMetered is { } metered)
+        if (IsSenderRouted)
+        {
+            if (SenderControlEndpoint!.IdnHost != gateway.Endpoint.IdnHost ||
+                SenderControlEndpoint.Port != gateway.Endpoint.Port)
+                throw new InvalidOperationException("Bedrock sender control endpoint does not match the qualified gateway host and port.");
+
+            if (!string.Equals(SenderControlCertificateSha256, gateway.Evidence.CertificateSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Bedrock sender control certificate pin does not match the qualified gateway certificate.");
+        }
+
+        if (gateway.Evidence.DedicatedMetered is { } metered && !string.IsNullOrEmpty(PermitAuthorityKeyPath))
         {
             var permitSpki = ReadPrivatePublicKeySpki(PermitAuthorityKeyPath, "permit authority");
             var actualDigest = Convert.ToHexString(SHA256.HashData(permitSpki));
@@ -304,7 +431,7 @@ public sealed class BedrockHostConfiguration
                 throw new InvalidOperationException("Bedrock host permit authority key does not match the pinned qualified gateway authority key.");
         }
 
-        if (gateway.Evidence.InstrumentPublicKey is { } instrumentKey)
+        if (gateway.Evidence.InstrumentPublicKey is { } instrumentKey && !string.IsNullOrEmpty(ReconcilerPublicKeyPath))
         {
             var reconcilerSpki = ReadPrivatePublicKeySpki(ReconcilerPublicKeyPath, "reconciler");
             var expectedDigest = Convert.ToHexString(SHA256.HashData(instrumentKey));
@@ -316,7 +443,7 @@ public sealed class BedrockHostConfiguration
 
     public string? ReadActiveConfigurationSha256()
     {
-        if (OperatingSystem.IsWindows())
+        if (IsSenderRouted || OperatingSystem.IsWindows())
             return null;
         try
         {

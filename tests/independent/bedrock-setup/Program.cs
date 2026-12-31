@@ -64,6 +64,8 @@ using static FixtureConstants;
     (nameof(Pass1WiringTests.DedicatedProviderSenderRefusesDispatchWhenBedrockPendingFencePresent), Pass1WiringTests.DedicatedProviderSenderRefusesDispatchWhenBedrockPendingFencePresent),
     (nameof(Pass1WiringTests.StagingDirectoryObsoleteCounterAndRemainingTtlWithinMaxCallDurationFailClosed), Pass1WiringTests.StagingDirectoryObsoleteCounterAndRemainingTtlWithinMaxCallDurationFailClosed),
     (nameof(Pass1WiringTests.StageEndpointRejectsStaticAkiaKeysOversizedTokensAndLeaksZeroSecrets), Pass1WiringTests.StageEndpointRejectsStaticAkiaKeysOversizedTokensAndLeaksZeroSecrets),
+    (nameof(Pass1WiringTests.RenewalRequalificationReadinessAndStubDispatchSucceedEndToEnd), Pass1WiringTests.RenewalRequalificationReadinessAndStubDispatchSucceedEndToEnd),
+    (nameof(Pass1WiringTests.TwoUidSenderBoundaryEnforcesControlBearerIsolationAndZeroWorkerCustodyAccess), Pass1WiringTests.TwoUidSenderBoundaryEnforcesControlBearerIsolationAndZeroWorkerCustodyAccess),
 ];
 
 var failed = 0;
@@ -2730,51 +2732,58 @@ static class Pass1WiringTests
     const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
     using var fixture = new BedrockFixtureDirectory(now, localAccountingMechanism: mechanism);
     var pendingPath = Path.Combine(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile);
-    fixture.WritePrivateFile(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile, "{}");
 
     var prompt = "synthetic prompt";
     var endpoint = $"https://bedrock-runtime.{ValidRegion}.amazonaws.com/model/{SupportedModelId}/converse";
-    var binding = new ProviderDispatchBinding(
-        Workspace: Guid.NewGuid(), Principal: Guid.NewGuid(), Job: Guid.NewGuid(), Dispatch: Guid.NewGuid(),
-        WorkRevision: "rev-1", Provider: "bedrock-fixture", Model: SupportedModelId,
-        Funding: ExecutionFunding.MeteredMonetary, LeaseEpoch: 1, Qualification: new string('A', 64),
-        ReservationDigest: new string('B', 64), FundingAuthority: new string('C', 64));
-    var scope = new ScheduledProviderScope(binding.Dispatch, binding.Workspace, binding.Principal, binding.Job, "task-1", binding.WorkRevision);
     var upstreamBody = JsonSerializer.SerializeToUtf8Bytes(new
     {
         messages = new[] { new { role = "user", content = new[] { new { text = prompt } } } },
         inferenceConfig = new { maxTokens = 1024 }
     });
     var localInputUpperBound = Encoding.UTF8.GetByteCount(prompt) + 64;
-    var permit = new DedicatedProviderSender.Permit(
-        Version: 1, Operation: "exclusive-provider-send-v1", Scope: scope,
-        ConfigurationSha256: fixture.InitialConfigurationSha256,
-        Endpoint: endpoint, Model: SupportedModelId, Prompt: prompt,
-        RequestSha256: DedicatedProviderSender.Digest(upstreamBody),
-        InputTokens: 4096, OutputTokens: 1024, PriceVersion: PriceVersion,
-        ReservedUsd: 0.02m, Issued: now.AddSeconds(-1), Deadline: now.AddSeconds(25), DispatchBinding: binding)
-    {
-        LocalInputUpperBound = localInputUpperBound
-    };
-    var permitBytes = JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json);
     using var signer = ECDsa.Create();
     signer.ImportPkcs8PrivateKey(fixture.PermitAuthorityPrivateKeyBytes, out _);
-    var sig = signer.SignData(permitBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-    var envelopeBytes = JsonSerializer.SerializeToUtf8Bytes(
-        new QualifiedGateway.Envelope(1, "ES256", permitBytes, sig), QualifiedGateway.Json);
+
+    byte[] BuildEnvelope(Guid dispatchId)
+    {
+        var binding = new ProviderDispatchBinding(
+            Workspace: Guid.NewGuid(), Principal: Guid.NewGuid(), Job: Guid.NewGuid(), Dispatch: dispatchId,
+            WorkRevision: "rev-1", Provider: "bedrock-fixture", Model: SupportedModelId,
+            Funding: ExecutionFunding.MeteredMonetary, LeaseEpoch: 1, Qualification: new string('A', 64),
+            ReservationDigest: new string('B', 64), FundingAuthority: new string('C', 64));
+        var scope = new ScheduledProviderScope(binding.Dispatch, binding.Workspace, binding.Principal, binding.Job, "task-1", binding.WorkRevision);
+        var permit = new DedicatedProviderSender.Permit(
+            Version: 1, Operation: "exclusive-provider-send-v1", Scope: scope,
+            ConfigurationSha256: fixture.InitialConfigurationSha256,
+            Endpoint: endpoint, Model: SupportedModelId, Prompt: prompt,
+            RequestSha256: DedicatedProviderSender.Digest(upstreamBody),
+            InputTokens: 4096, OutputTokens: 1024, PriceVersion: PriceVersion,
+            ReservedUsd: 0.02m, Issued: now.AddSeconds(-1), Deadline: now.AddSeconds(25), DispatchBinding: binding)
+        {
+            LocalInputUpperBound = localInputUpperBound
+        };
+        var permitBytes = JsonSerializer.SerializeToUtf8Bytes(permit, QualifiedGateway.Json);
+        var sig = signer.SignData(permitBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        return JsonSerializer.SerializeToUtf8Bytes(
+            new QualifiedGateway.Envelope(1, "ES256", permitBytes, sig), QualifiedGateway.Json);
+    }
 
     var outboundCalls = 0;
     var sender = new DedicatedProviderSender(fixture.SenderDirectory, clock, (_, _) => new StubConverseJsonHandler());
-    var fenced = await sender.ExecuteAsync(new MemoryStream(envelopeBytes), CancellationToken.None,
-        committedLaunch: (start, ct) => { outboundCalls++; return start(ct); });
-    if (fenced.Status != ExecutionStatus.PolicyUnavailable || outboundCalls != 0)
-        throw new InvalidOperationException($"Pending fence must block DedicatedProviderSender dispatch. Status={fenced.Status}, calls={outboundCalls}.");
 
-    File.Delete(pendingPath);
-    var unfenced = await sender.ExecuteAsync(new MemoryStream(envelopeBytes), CancellationToken.None,
+    // Step 1: unfenced positive control before creating the pending fence.
+    var unfenced = await sender.ExecuteAsync(new MemoryStream(BuildEnvelope(Guid.NewGuid())), CancellationToken.None,
         committedLaunch: (start, ct) => { outboundCalls++; return start(ct); });
     if (unfenced.Status != ExecutionStatus.Succeeded || outboundCalls != 1)
-        throw new InvalidOperationException($"Unfenced DedicatedProviderSender dispatch must succeed as positive control. Status={unfenced.Status}, calls={outboundCalls}.");
+        throw new InvalidOperationException($"Unfenced DedicatedProviderSender dispatch must succeed before fencing. Status={unfenced.Status}, calls={outboundCalls}.");
+
+    // Step 2: create pending fence and dispatch with a fresh dispatch ID.
+    fixture.WritePrivateFile(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile, "{}");
+    var fenced = await sender.ExecuteAsync(new MemoryStream(BuildEnvelope(Guid.NewGuid())), CancellationToken.None,
+        committedLaunch: (start, ct) => { outboundCalls++; return start(ct); });
+    if (fenced.Status != ExecutionStatus.PolicyUnavailable || outboundCalls != 1)
+        throw new InvalidOperationException($"Pending fence must block DedicatedProviderSender dispatch with zero additional calls. Status={fenced.Status}, calls={outboundCalls}.");
+    _ = pendingPath;
 }
 
 private sealed class StubConverseJsonHandler : HttpMessageHandler
@@ -2782,10 +2791,12 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         const string json = """{"usage":{"inputTokens":42,"outputTokens":12,"totalTokens":54},"stopReason":"end_turn","output":{"message":{"role":"assistant","content":[{"text":"ok"}]}}}""";
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
-        });
+        };
+        response.Headers.Add("x-amzn-requestid", Guid.NewGuid().ToString("D"));
+        return Task.FromResult(response);
     }
 }
 
@@ -2921,4 +2932,567 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
         await app.StopAsync();
     }
 }
+
+    internal static async Task RenewalRequalificationReadinessAndStubDispatchSucceedEndToEnd()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+        using var fixture = new BedrockFixtureDirectory(now, localAccountingMechanism: mechanism);
+        using var qualSigner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var tlsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var qualPublicSpki = qualSigner.ExportSubjectPublicKeyInfo();
+        var qualPrivatePkcs8 = qualSigner.ExportPkcs8PrivateKey();
+
+        var workerDir = Path.Combine(fixture.Root, "worker-only");
+        var qualAuthDir = Path.Combine(fixture.Root, "qual-authority");
+        Directory.CreateDirectory(workerDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Directory.CreateDirectory(qualAuthDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var certRequest = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=localhost", tlsKey, HashAlgorithmName.SHA256);
+        var san = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+        san.AddDnsName("localhost");
+        certRequest.CertificateExtensions.Add(san.Build());
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension(true, false, 0, true));
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509KeyUsageExtension(
+            System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.DigitalSignature |
+            System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.KeyCertSign, true));
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension(
+            new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
+        using var leaf = certRequest.CreateSelfSigned(now.AddMinutes(-2), now.AddHours(2));
+        var certPin = Convert.ToHexString(SHA256.HashData(leaf.RawData));
+        var leafPem = leaf.ExportCertificatePem();
+        var leafKeyPem = tlsKey.ExportPkcs8PrivateKeyPem();
+
+        var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        tcp.Start();
+        var port = ((IPEndPoint)tcp.LocalEndpoint).Port;
+        tcp.Stop();
+
+        var workspace = Guid.NewGuid();
+        var deployment = Guid.NewGuid();
+        var authorityEpoch = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        var handoffToken = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("synthetic-handoff-token-e2e")));
+        var controlToken = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("synthetic-control-token-e2e")));
+
+        var configBytes = File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json"));
+        var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json)!;
+        var receiverEndpoint = $"https://localhost:{port}{DedicatedMeteredHandoff.Path}";
+        var doc = new QualifiedGateway.Document(
+            6, "dedicated-metered-v1", "bedrock-fixture", SupportedModelId, "metered",
+            receiverEndpoint, certPin, "e2e-recipient", "outside", "bounded-charge-v1", true, true,
+            new string('A', 64), null, 1, PriceVersion, "USD", 0.025m, null,
+            config.Route.InputBytes, config.InputTokens, config.Route.OutputTokens, 4096,
+            now, now.AddMinutes(30), now.AddHours(1),
+            [new("direct", "v1", now, 10, 50, true), new("denial", "v1", now, 10, 50, true)],
+            TlsRootDer: leaf.RawData, Native: config.Route,
+            InstrumentPublicKey: fixture.ReconcilerPublicKeyBytes,
+            ModelRevision: SupportedModelRevision, TransportPolicy: "tls13")
+        {
+            BedrockPricing = config.Tariff,
+            DedicatedMetered = new(fixture.InitialConfigurationSha256, config.AuthorizationKeySha256, fixture.PermitAuthorityPublicKeyBytes)
+        };
+        var docPayload = JsonSerializer.SerializeToUtf8Bytes(doc, QualifiedGateway.Json);
+        var qualEnvelope = JsonSerializer.SerializeToUtf8Bytes(
+            new QualifiedGateway.Envelope(1, "ES256", docPayload,
+                qualSigner.SignData(docPayload, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+            QualifiedGateway.Json);
+        var initialGateway = QualifiedGateway.Load(qualEnvelope, qualPublicSpki, clock, credentialEpoch: null);
+
+        var leafPemBytes = Encoding.ASCII.GetBytes(leafPem);
+        var dbRootPin = Convert.ToHexString(SHA256.HashData(leafPemBytes));
+        var settings = new DedicatedSubscriptionNativeHost.Settings(
+            Version: 2, Port: port, Deployment: deployment,
+            QualificationKeySha256: Convert.ToHexString(SHA256.HashData(qualPublicSpki)),
+            ReviewedRuntimeVersion: initialGateway.ReviewedRuntimeVersion!,
+            ListenerCertificateSha256: certPin, MinimumVerifiedAt: now,
+            DatabaseHost: "127.0.0.1", DatabasePort: 5432, Database: "confluxor_test",
+            DatabaseUsername: "confluxor_sender", DatabaseRootSha256: dbRootPin, AuthorityEpoch: authorityEpoch)
+        {
+            MeteredWorkspace = workspace,
+            BedrockControl = new BedrockSenderControlSettings(
+                fixture.StagingDirectory, ReconcilerRoleArn, fixture.ReconcilerPublicKeyPath,
+                ProactiveRenewalWindowSeconds: 900,
+                ReconcilerPublicKeySha256: fixture.ReconcilerPublicKeySha256)
+        };
+
+        void WriteMode(string dir, string name, byte[] data)
+        {
+            var path = Path.Combine(dir, name);
+            File.WriteAllBytes(path, data);
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        WriteMode(fixture.SenderDirectory, "qualification.json", qualEnvelope);
+        WriteMode(fixture.SenderDirectory, "qualification.der", qualPublicSpki);
+        WriteMode(fixture.SenderDirectory, "handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes(handoffToken)));
+        WriteMode(fixture.SenderDirectory, BedrockSenderControl.ControlTokenHashFile, SHA256.HashData(Encoding.ASCII.GetBytes(controlToken)));
+        WriteMode(fixture.SenderDirectory, "listener.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(fixture.SenderDirectory, "listener.key", Encoding.ASCII.GetBytes(leafKeyPem));
+        WriteMode(fixture.SenderDirectory, "database-ca.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(fixture.SenderDirectory, "database-password", Encoding.ASCII.GetBytes("synthetic-db-password"));
+        WriteMode(fixture.SenderDirectory, "native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(settings, QualifiedGateway.Json));
+
+        var workerCaPath = Path.Combine(workerDir, "listener-ca.pem");
+        var workerTokenPath = Path.Combine(workerDir, "control.token");
+        WriteMode(workerDir, "listener-ca.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(workerDir, "control.token", Encoding.ASCII.GetBytes(controlToken));
+        var qualKeyPath = Path.Combine(qualAuthDir, "qualification-signing.pkcs8");
+        WriteMode(qualAuthDir, "qualification-signing.pkcs8", qualPrivatePkcs8);
+
+        var env = new Dictionary<string, string?>
+        {
+            [BedrockHostConfiguration.ControlEndpointVariable] = $"https://localhost:{port}/",
+            [BedrockHostConfiguration.ControlCertSha256Variable] = certPin,
+            [BedrockHostConfiguration.ControlCaFileVariable] = workerCaPath,
+            [BedrockHostConfiguration.ControlTokenFileVariable] = workerTokenPath,
+            [BedrockHostConfiguration.AccountIdVariable] = ValidAccountId,
+            [BedrockHostConfiguration.SenderRoleArnVariable] = SenderRoleArn,
+            [BedrockHostConfiguration.ReconcilerRoleArnVariable] = ReconcilerRoleArn,
+            [BedrockHostConfiguration.RenewalWindowSecondsVariable] = "900"
+        };
+        var hostConfig = BedrockHostConfiguration.Read(k => env.GetValueOrDefault(k))
+            ?? throw new InvalidOperationException("Expected sender-routed BedrockHostConfiguration.");
+        hostConfig.ValidateAgainstGateway(initialGateway);
+        if (!hostConfig.IsSenderRouted || !string.IsNullOrEmpty(hostConfig.SenderDirectory) || hostConfig.ReadActiveConfigurationSha256() is not null)
+            throw new InvalidOperationException("Sender-routed host config must not hold or open SenderDirectory.");
+
+        var controlClient = hostConfig.CreateSenderControlClient();
+        var converseCalls = 0;
+        var awsHandler = new RecordingAwsHandler(now);
+        var converseHandler = new CountingConverseStubHandler(() => Interlocked.Increment(ref converseCalls));
+
+        Task<Task<HttpResponseMessage>?> BeginStub(ProviderDispatchBinding b, string task, string promptSha,
+            decimal maxUsd, string priceVer, DateTimeOffset deadline, Func<CancellationToken, Task<HttpResponseMessage>> begin, CancellationToken ct) =>
+            Task.FromResult<Task<HttpResponseMessage>?>(begin(ct));
+
+        var issuers = new TestIssuer(admin, clock);
+        var identity = new ManagementIdentity(
+            new(issuers, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), clock),
+            [issuers], "management");
+
+        var workerBuilder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+        workerBuilder.Services.AddRouting();
+        workerBuilder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        await using var workerApp = workerBuilder.Build();
+        BedrockReadinessEndpoint.MapRoutesForTesting(
+            workerApp, identity, (p, ws) => p == admin && ws == workspace,
+            _ => null, renewalExecutor: null,
+            new BedrockSetupReadinessEvaluator(clock, _ => awsHandler),
+            snapshotStore: null, "bedrock-fixture", _ => null,
+            _ => CryptoEvidence.VerifiedClassical, clock,
+            asyncReadinessEvaluator: (ws, ct) => ws == workspace
+                ? controlClient.EvaluateReadinessAsync(cancellationToken: ct).ContinueWith<BedrockReadinessReport?>(t => t.GetAwaiter().GetResult(), ct)
+                : Task.FromResult<BedrockReadinessReport?>(null),
+            asyncStageExecutor: (ws, req, ct) => ws == workspace
+                ? controlClient.StageAsync(req, ct)
+                : Task.FromResult(new BedrockCredentialStageResult(false, null, null, BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "Denied.")),
+            asyncRenewalExecutor: (ws, req, ct) => ws == workspace
+                ? controlClient.RenewAsync(req.ExpectedConfigurationSha256, ct)
+                : Task.FromResult(new BedrockCredentialRenewalResult(false, null, null, BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "Denied.")));
+        await workerApp.StartAsync();
+        using var workerHttp = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+        {
+            BaseAddress = new(workerApp.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
+        };
+        var readinessPath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock/readiness";
+        var stagePath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock/stage";
+        var renewPath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock/renew";
+
+        async Task<(int Status, string Body)> WorkerGet(string path)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, path);
+            req.Headers.Authorization = new("Bearer", "admin");
+            using var res = await workerHttp.SendAsync(req);
+            return ((int)res.StatusCode, await res.Content.ReadAsStringAsync());
+        }
+        async Task<(int Status, string Body)> WorkerPost(string path, object body)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, path)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new("Bearer", "admin");
+            using var res = await workerHttp.SendAsync(req);
+            return ((int)res.StatusCode, await res.Content.ReadAsStringAsync());
+        }
+
+        DedicatedSubscriptionNativeHost.Selection? sel1 = null;
+        WebApplication? senderApp1 = null;
+        DedicatedSubscriptionNativeHost.Selection? sel2 = null;
+        WebApplication? senderApp2 = null;
+        try
+        {
+            sel1 = new DedicatedSubscriptionNativeHost.Selection(fixture.SenderDirectory, clock, metered: true);
+            var loaded1 = sel1.LoadQualification();
+            sel1.RequirePrivateFiles(loaded1);
+            senderApp1 = DedicatedSubscriptionNativeHost.BuildMetered(sel1, BeginStub,
+                fixtureTransport: (_, _) => converseHandler,
+                bedrockControlTransport: _ => awsHandler);
+            await senderApp1.StartAsync();
+
+            // 1. Initial readiness is ready with C_old == C_old.
+            var r1 = await WorkerGet(readinessPath);
+            using var r1Doc = JsonDocument.Parse(r1.Body);
+            var r1Report = r1Doc.RootElement.GetProperty("report");
+            if (r1.Status != 200 || r1Report.GetProperty("state").GetString() != "ready" ||
+                r1Report.GetProperty("currentConfigurationSha256").GetString() != fixture.InitialConfigurationSha256 ||
+                r1Report.GetProperty("qualifiedConfigurationSha256").GetString() != fixture.InitialConfigurationSha256)
+                throw new InvalidOperationException($"Expected initial ready report. Status={r1.Status}, body={r1.Body}");
+
+            // 2. Stage fresh STS credentials via Worker -> Sender control route.
+            const string nextAccess = "ASIA_RENEWED_KEY_ID_0001";
+            const string nextSecret = "RENEWED_SECRET_KEY_VALUE_0001";
+            const string nextToken = "RENEWED_SESSION_TOKEN_VALUE_0001";
+            var st = await WorkerPost(stagePath, new
+            {
+                accessKeyId = nextAccess, secretAccessKey = nextSecret,
+                sessionToken = nextToken, expirationUtc = now.AddMinutes(50)
+            });
+            if (st.Status != 200 || st.Body.Contains(nextAccess) || st.Body.Contains(nextSecret) || st.Body.Contains(nextToken))
+                throw new InvalidOperationException($"Stage via sender control failed or leaked secret. Status={st.Status}");
+
+            // 3. Renew via Worker -> Sender control route.
+            var rn = await WorkerPost(renewPath, new { expectedConfigurationSha256 = fixture.InitialConfigurationSha256 });
+            using var rnDoc = JsonDocument.Parse(rn.Body);
+            var nextConfigSha = rnDoc.RootElement.GetProperty("nextConfigurationSha256").GetString()!;
+            if (rn.Status != 200 || !rnDoc.RootElement.GetProperty("activated").GetBoolean() ||
+                string.IsNullOrEmpty(nextConfigSha) || nextConfigSha == fixture.InitialConfigurationSha256)
+                throw new InvalidOperationException($"Renew via sender control failed. Status={rn.Status}, body={rn.Body}");
+
+            // 4. Immediately post-renewal (before requalification): readiness is notReady with drift & guidance; dispatch fails closed.
+            var r2 = await WorkerGet(readinessPath);
+            using var r2Doc = JsonDocument.Parse(r2.Body);
+            var r2Report = r2Doc.RootElement.GetProperty("report");
+            if (r2.Status != 200 || r2Report.GetProperty("state").GetString() != "notReady" ||
+                r2Report.GetProperty("currentConfigurationSha256").GetString() != nextConfigSha ||
+                r2Report.GetProperty("qualifiedConfigurationSha256").GetString() != fixture.InitialConfigurationSha256 ||
+                !r2.Body.Contains("provider-requalify-bedrock-gateway", StringComparison.Ordinal))
+                throw new InvalidOperationException($"Post-renewal readiness must surface drift and requalification guidance. Body={r2.Body}");
+
+            async Task<DedicatedMeteredHandoff.Receipt?> TryDispatchAsync(QualifiedGateway gw)
+            {
+                var dispBinding = new ProviderDispatchBinding(
+                    workspace, admin, Guid.NewGuid(), Guid.NewGuid(), 1,
+                    gw.Route.ProviderId, gw.Route.Model, ExecutionFunding.MeteredMonetary,
+                    gw.EvidenceDigest, gw.EvidenceDigest, "rev-e2e", new string('B', 64));
+                var scope = new ScheduledProviderScope(dispBinding.Dispatch, workspace, admin, dispBinding.Job, "task-e2e", "rev-e2e");
+                var req = ExecutionRequest.ForPureInference("hello bedrock", gw.Route.Model, TimeSpan.FromSeconds(20)) with
+                {
+                    AuthorityExpiresAt = now.AddSeconds(25)
+                };
+                typeof(ExecutionRequest).GetProperty(nameof(ExecutionRequest.ScheduledScope))!.SetValue(req, scope);
+                typeof(ExecutionRequest).GetProperty(nameof(ExecutionRequest.DurableProviderDispatch))!.SetValue(req, dispBinding);
+                var authz = new MonetaryRouteAuthorisation(
+                    workspace, admin, scope.WorkId, "task-e2e", "rev-e2e", gw.Route,
+                    ExecutionFunding.MeteredMonetary, gw.PriceVersion, new(0.02m, "USD"), now.AddSeconds(-1), now.AddSeconds(25));
+                var limit = new MonetaryInvocationLimit(scope.Dispatch, authz, gw.EvidenceDigest);
+                var permit = await DedicatedMeteredHandoff.CreatePermitAsync(gw, req, limit, now.AddSeconds(-1), now.AddSeconds(20), CancellationToken.None)
+                    ?? throw new InvalidOperationException("Failed to create metered permit.");
+                return await DedicatedMeteredHandoff.SendAsync(gw, req, permit, handoffToken,
+                    () => GatewayInferenceProvider.CreatePinnedTransport(gw, null), CancellationToken.None);
+            }
+
+            var preRequalReceipt = await TryDispatchAsync(initialGateway);
+            if (preRequalReceipt is not null || converseCalls != 0)
+                throw new InvalidOperationException($"Dispatch before requalification must fail closed. Receipt={preRequalReceipt?.Status}, calls={converseCalls}.");
+
+            // 5. Negative requalification checks: wrong prior digest & pending fence refuse.
+            var qualPath = Path.Combine(fixture.SenderDirectory, "qualification.json");
+            var badPrior = BedrockGatewayRequalification.Requalify(new(
+                fixture.SenderDirectory, qualKeyPath, qualPath, qualPath,
+                new string('0', 64), nextConfigSha, TimeSpan.FromMinutes(20), UpdateReceiverSettings: true), clock);
+            if (badPrior.Requalified)
+                throw new InvalidOperationException("Requalification with wrong prior digest must fail closed.");
+
+            var pendingPath = Path.Combine(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile);
+            fixture.WritePrivateFile(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile, "{}");
+            var pendingRequal = BedrockGatewayRequalification.Requalify(new(
+                fixture.SenderDirectory, qualKeyPath, qualPath, qualPath,
+                fixture.InitialConfigurationSha256, nextConfigSha, TimeSpan.FromMinutes(20), UpdateReceiverSettings: true), clock);
+            File.Delete(pendingPath);
+            if (pendingRequal.Requalified)
+                throw new InvalidOperationException("Requalification with pending fence must fail closed.");
+
+            // 6. Supported requalification succeeds and updates native-receiver.json.
+            var requal = BedrockGatewayRequalification.Requalify(new(
+                fixture.SenderDirectory, qualKeyPath, qualPath, qualPath,
+                fixture.InitialConfigurationSha256, nextConfigSha, TimeSpan.FromMinutes(20), UpdateReceiverSettings: true), clock);
+            if (!requal.Requalified || requal.NextConfigurationSha256 != nextConfigSha ||
+                requal.NextEvidenceDigest == requal.PreviousEvidenceDigest ||
+                string.IsNullOrEmpty(requal.NextReceiverSettingsSha256))
+                throw new InvalidOperationException($"Supported requalification failed. Code={requal.FailureCode}, Msg={requal.Message}");
+
+            // 7. Reload sender listener with requalified qualification.json (C_new).
+            await senderApp1.StopAsync();
+            await senderApp1.DisposeAsync();
+            senderApp1 = null;
+            sel1.Dispose();
+            sel1 = null;
+
+            sel2 = new DedicatedSubscriptionNativeHost.Selection(fixture.SenderDirectory, clock, metered: true);
+            var loaded2 = sel2.LoadQualification();
+            sel2.RequirePrivateFiles(loaded2);
+            hostConfig.ValidateAgainstGateway(loaded2);
+            senderApp2 = DedicatedSubscriptionNativeHost.BuildMetered(sel2, BeginStub,
+                fixtureTransport: (_, _) => converseHandler,
+                bedrockControlTransport: _ => awsHandler);
+            await senderApp2.StartAsync();
+
+            var r3 = await WorkerGet(readinessPath);
+            using var r3Doc = JsonDocument.Parse(r3.Body);
+            var r3Report = r3Doc.RootElement.GetProperty("report");
+            if (r3.Status != 200 || r3Report.GetProperty("state").GetString() != "ready" ||
+                r3Report.GetProperty("currentConfigurationSha256").GetString() != nextConfigSha ||
+                r3Report.GetProperty("qualifiedConfigurationSha256").GetString() != nextConfigSha ||
+                r3Report.GetProperty("findings").GetArrayLength() != 0)
+                throw new InvalidOperationException($"Post-requalification readiness must be ready. Status={r3.Status}, body={r3.Body}");
+
+            var postRequalReceipt = await TryDispatchAsync(loaded2);
+            if (postRequalReceipt is not { Status: ExecutionStatus.Succeeded, Usage: { InputTokens: 42, OutputTokens: 12 }, ProviderRequest: { } reqId } ||
+                reqId == Guid.Empty || converseCalls != 1)
+                throw new InvalidOperationException($"Post-requalification stub dispatch must succeed. Status={postRequalReceipt?.Status}, calls={converseCalls}.");
+        }
+        finally
+        {
+            if (senderApp1 is not null) { await senderApp1.StopAsync(); await senderApp1.DisposeAsync(); }
+            sel1?.Dispose();
+            if (senderApp2 is not null) { await senderApp2.StopAsync(); await senderApp2.DisposeAsync(); }
+            sel2?.Dispose();
+            await workerApp.StopAsync();
+        }
+    }
+
+    internal static async Task TwoUidSenderBoundaryEnforcesControlBearerIsolationAndZeroWorkerCustodyAccess()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+        using var fixture = new BedrockFixtureDirectory(now, localAccountingMechanism: mechanism);
+        using var qualSigner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var tlsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var qualPublicSpki = qualSigner.ExportSubjectPublicKeyInfo();
+
+        var workerDir = Path.Combine(fixture.Root, "worker-boundary");
+        Directory.CreateDirectory(workerDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var certRequest = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=localhost", tlsKey, HashAlgorithmName.SHA256);
+        var san = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+        san.AddDnsName("localhost");
+        certRequest.CertificateExtensions.Add(san.Build());
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension(true, false, 0, true));
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509KeyUsageExtension(
+            System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.DigitalSignature |
+            System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.KeyCertSign, true));
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension(
+            new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
+        using var leaf = certRequest.CreateSelfSigned(now.AddMinutes(-2), now.AddHours(2));
+        var certPin = Convert.ToHexString(SHA256.HashData(leaf.RawData));
+        var leafPem = leaf.ExportCertificatePem();
+        var leafKeyPem = tlsKey.ExportPkcs8PrivateKeyPem();
+
+        var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        tcp.Start();
+        var port = ((IPEndPoint)tcp.LocalEndpoint).Port;
+        tcp.Stop();
+
+        var handoffToken = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("boundary-handoff-token")));
+        var controlToken = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("boundary-control-token")));
+        var workerCaPath = Path.Combine(workerDir, "ca.pem");
+        var workerControlTokenPath = Path.Combine(workerDir, "control.token");
+        var workerHandoffTokenPath = Path.Combine(workerDir, "handoff.token");
+
+        void WriteMode(string dir, string name, byte[] data)
+        {
+            var path = Path.Combine(dir, name);
+            File.WriteAllBytes(path, data);
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        WriteMode(workerDir, "ca.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(workerDir, "control.token", Encoding.ASCII.GetBytes(controlToken));
+        WriteMode(workerDir, "handoff.token", Encoding.ASCII.GetBytes(handoffToken));
+
+        // 1. BedrockHostConfiguration rejects mixing sender-routed mode with local custody dirs, non-localhost endpoints, and partial control vars.
+        void ExpectConfigError(Dictionary<string, string?> values, string label)
+        {
+            try { _ = BedrockHostConfiguration.Read(k => values.GetValueOrDefault(k)); }
+            catch (InvalidOperationException) { return; }
+            throw new InvalidOperationException("Expected BedrockHostConfiguration failure: " + label);
+        }
+
+        var validControlEnv = new Dictionary<string, string?>
+        {
+            [BedrockHostConfiguration.ControlEndpointVariable] = $"https://localhost:{port}/",
+            [BedrockHostConfiguration.ControlCertSha256Variable] = certPin,
+            [BedrockHostConfiguration.ControlCaFileVariable] = workerCaPath,
+            [BedrockHostConfiguration.ControlTokenFileVariable] = workerControlTokenPath,
+            [BedrockHostConfiguration.AccountIdVariable] = ValidAccountId,
+            [BedrockHostConfiguration.SenderRoleArnVariable] = SenderRoleArn,
+            [BedrockHostConfiguration.ReconcilerRoleArnVariable] = ReconcilerRoleArn
+        };
+        ExpectConfigError(new(validControlEnv) { [BedrockHostConfiguration.SenderDirectoryVariable] = fixture.SenderDirectory }, "mixed sender dir");
+        ExpectConfigError(new(validControlEnv) { [BedrockHostConfiguration.ControlEndpointVariable] = "https://example.com:8443/" }, "non-localhost endpoint");
+        var missingToken = new Dictionary<string, string?>(validControlEnv);
+        missingToken.Remove(BedrockHostConfiguration.ControlTokenFileVariable);
+        ExpectConfigError(missingToken, "partial control env");
+
+        var configBytes = File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json"));
+        var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json)!;
+        var doc = new QualifiedGateway.Document(
+            6, "dedicated-metered-v1", "bedrock-fixture", SupportedModelId, "metered",
+            $"https://localhost:{port}{DedicatedMeteredHandoff.Path}",
+            certPin, "boundary-recipient", "outside", "bounded-charge-v1", true, true,
+            new string('A', 64), null, 1, PriceVersion, "USD", 0.025m, null,
+            config.Route.InputBytes, config.InputTokens, config.Route.OutputTokens, 4096,
+            now, now.AddMinutes(30), now.AddHours(1),
+            [new("direct", "v1", now, 10, 50, true), new("denial", "v1", now, 10, 50, true)],
+            TlsRootDer: leaf.RawData, Native: config.Route,
+            InstrumentPublicKey: fixture.ReconcilerPublicKeyBytes,
+            ModelRevision: SupportedModelRevision, TransportPolicy: "tls13")
+        {
+            BedrockPricing = config.Tariff,
+            DedicatedMetered = new(fixture.InitialConfigurationSha256, config.AuthorizationKeySha256, fixture.PermitAuthorityPublicKeyBytes)
+        };
+        var docPayload = JsonSerializer.SerializeToUtf8Bytes(doc, QualifiedGateway.Json);
+        var qualEnvelope = JsonSerializer.SerializeToUtf8Bytes(
+            new QualifiedGateway.Envelope(1, "ES256", docPayload,
+                qualSigner.SignData(docPayload, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+            QualifiedGateway.Json);
+        var gateway = QualifiedGateway.Load(qualEnvelope, qualPublicSpki, clock, credentialEpoch: null);
+
+        var wrongPortEnv = new Dictionary<string, string?>(validControlEnv)
+        {
+            [BedrockHostConfiguration.ControlEndpointVariable] = $"https://localhost:{port + 1}/"
+        };
+        var wrongPortConfig = BedrockHostConfiguration.Read(k => wrongPortEnv.GetValueOrDefault(k))!;
+        var rejectedMismatch = false;
+        try { wrongPortConfig.ValidateAgainstGateway(gateway); }
+        catch (InvalidOperationException) { rejectedMismatch = true; }
+        if (!rejectedMismatch)
+            throw new InvalidOperationException("ValidateAgainstGateway must reject mismatched control endpoint port.");
+
+        var dbRootPin = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(leafPem)));
+        var settings = new DedicatedSubscriptionNativeHost.Settings(
+            Version: 2, Port: port, Deployment: Guid.NewGuid(),
+            QualificationKeySha256: Convert.ToHexString(SHA256.HashData(qualPublicSpki)),
+            ReviewedRuntimeVersion: gateway.ReviewedRuntimeVersion!,
+            ListenerCertificateSha256: certPin, MinimumVerifiedAt: now,
+            DatabaseHost: "127.0.0.1", DatabasePort: 5432, Database: "confluxor_test",
+            DatabaseUsername: "confluxor_sender", DatabaseRootSha256: dbRootPin, AuthorityEpoch: Guid.NewGuid())
+        {
+            MeteredWorkspace = Guid.NewGuid(),
+            BedrockControl = new BedrockSenderControlSettings(
+                fixture.StagingDirectory, ReconcilerRoleArn, fixture.ReconcilerPublicKeyPath,
+                ReconcilerPublicKeySha256: fixture.ReconcilerPublicKeySha256)
+        };
+        WriteMode(fixture.SenderDirectory, "qualification.json", qualEnvelope);
+        WriteMode(fixture.SenderDirectory, "qualification.der", qualPublicSpki);
+        WriteMode(fixture.SenderDirectory, "handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes(handoffToken)));
+        var controlHashPath = Path.Combine(fixture.SenderDirectory, BedrockSenderControl.ControlTokenHashFile);
+        WriteMode(fixture.SenderDirectory, BedrockSenderControl.ControlTokenHashFile, SHA256.HashData(Encoding.ASCII.GetBytes(controlToken)));
+        WriteMode(fixture.SenderDirectory, "listener.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(fixture.SenderDirectory, "listener.key", Encoding.ASCII.GetBytes(leafKeyPem));
+        WriteMode(fixture.SenderDirectory, "database-ca.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(fixture.SenderDirectory, "database-password", Encoding.ASCII.GetBytes("synthetic-db-password"));
+        WriteMode(fixture.SenderDirectory, "native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(settings, QualifiedGateway.Json));
+
+        using var sel = new DedicatedSubscriptionNativeHost.Selection(fixture.SenderDirectory, clock, metered: true);
+        var loaded = sel.LoadQualification();
+        sel.RequirePrivateFiles(loaded);
+        await using var senderApp = DedicatedSubscriptionNativeHost.BuildMetered(
+            sel, (_, _, _, _, _, _, _, _) => Task.FromResult<Task<HttpResponseMessage>?>(null),
+            bedrockControlTransport: _ => new RecordingAwsHandler(now));
+        await senderApp.StartAsync();
+        try
+        {
+            // 2. handoff-token rejected (403) on /bedrock/* control route.
+            var wrongTokenClient = new BedrockSenderControlClient(
+                new Uri($"https://localhost:{port}/"), certPin, workerCaPath, workerHandoffTokenPath);
+            var handoffRejectedOnControl = false;
+            try { await wrongTokenClient.EvaluateReadinessAsync(); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 403", StringComparison.Ordinal))
+            { handoffRejectedOnControl = true; }
+            if (!handoffRejectedOnControl)
+                throw new InvalidOperationException("handoff-token must be rejected with HTTP 403 on /bedrock/* control routes.");
+
+            // 3. control-token rejected (403) on /v1/dedicated-metered dispatch route.
+            using var directClient = new HttpClient(GatewayInferenceProvider.CreatePinnedTransport(gateway, null));
+            using var dispatchReq = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            dispatchReq.Headers.Authorization = new("Bearer", controlToken);
+            using var dispatchRes = await directClient.SendAsync(dispatchReq);
+            if (dispatchRes.StatusCode != HttpStatusCode.Forbidden)
+                throw new InvalidOperationException($"control-token must be rejected with 403 on dispatch route. Got {(int)dispatchRes.StatusCode}.");
+
+            // 4. Wrong TLS leaf certificate pin fails closed.
+            var wrongPinClient = new BedrockSenderControlClient(
+                new Uri($"https://localhost:{port}/"), new string('F', 64), workerCaPath, workerControlTokenPath);
+            var pinRejected = false;
+            try { await wrongPinClient.EvaluateReadinessAsync(); }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Security.Authentication.AuthenticationException)
+            { pinRejected = true; }
+            if (!pinRejected)
+                throw new InvalidOperationException("Sender control client must fail closed on mismatched TLS leaf pin.");
+
+            // 5. Valid control-token succeeds even though Worker config holds zero sender directory paths.
+            var validClient = new BedrockSenderControlClient(
+                new Uri($"https://localhost:{port}/"), certPin, workerCaPath, workerControlTokenPath);
+            var okReport = await validClient.EvaluateReadinessAsync();
+            if (okReport.State != BedrockSetupState.Ready)
+                throw new InvalidOperationException($"Valid control client must succeed with Ready. Got {okReport.State}.");
+
+            // 6. Removing control-token.sha256 causes /bedrock/* to fail closed with HTTP 403.
+            File.Delete(controlHashPath);
+            var missingHashRejected = false;
+            try { await validClient.EvaluateReadinessAsync(); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 403", StringComparison.Ordinal))
+            { missingHashRejected = true; }
+            if (!missingHashRejected)
+                throw new InvalidOperationException("Missing control-token.sha256 must fail closed with HTTP 403.");
+
+            // 7. Direct-mode evaluator rejects non-0700 private custody directory (simulating failed direct Worker read).
+            var nonPrivateDir = Path.Combine(fixture.Root, "non-private-sender");
+            Directory.CreateDirectory(nonPrivateDir);
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                File.SetUnixFileMode(nonPrivateDir,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            WriteMode(nonPrivateDir, "bedrock-sender.json", File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "bedrock-sender.json")));
+            var directEvaluator = new BedrockSetupReadinessEvaluator(clock, _ => new RecordingAwsHandler(now));
+            var baseReq = fixture.CreateValidRequest(now);
+            var directRep = await directEvaluator.EvaluateAsync(baseReq with
+            {
+                Custody = baseReq.Custody with { SenderCustodyDirectory = nonPrivateDir }
+            });
+            if (directRep.State != BedrockSetupState.NotReady ||
+                !directRep.Findings.Any(f => f.Code == BedrockReadinessFailureCode.UnsafeCustodyPermissions))
+                throw new InvalidOperationException("Direct-mode Worker must fail closed on non-private sender custody directory.");
+        }
+        finally
+        {
+            await senderApp.StopAsync();
+        }
+    }
+
+    private sealed class CountingConverseStubHandler(Action onCall) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            onCall();
+            const string json = """{"usage":{"inputTokens":42,"outputTokens":12,"totalTokens":54},"stopReason":"end_turn","output":{"message":{"role":"assistant","content":[{"text":"ok"}]}}}""";
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+            response.Headers.Add("x-amzn-requestid", Guid.NewGuid().ToString("D"));
+            return Task.FromResult(response);
+        }
+    }
 }

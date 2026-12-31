@@ -1181,6 +1181,8 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         }
         if (!settings.ContainsKey("INSTALLATION_GRANTS_FILE"))
             throw new LocalSetupException("Personal managed engineering requires an activated installation grant declaration.");
+        if (settings.ContainsKey("BEDROCK_SETUP_FILE") != settings.ContainsKey("BEDROCK_SETUP_SHA256"))
+            throw new LocalSetupException("Personal Bedrock setup requires both BEDROCK_SETUP_FILE and BEDROCK_SETUP_SHA256.");
         _ = ReadPinnedEngineeringFile(settings["ENGINEERING_FILE"], settings["LOCAL_ENGINEERING_CATALOG_SHA256"], 65536);
         settings["LOCAL_ENGINEERING_MANAGED"] = "enabled";
 
