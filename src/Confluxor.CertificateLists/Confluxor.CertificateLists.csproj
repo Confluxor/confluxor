@@ -8,5 +8,7 @@
   <ItemGroup>
     <Compile Include="../Confluxor.Worker/Inference/IssuerRevocationLists.cs" Link="Shared/IssuerRevocationLists.cs" />
     <InternalsVisibleTo Include="Confluxor.CertificateLists.Checks" />
+    <InternalsVisibleTo Include="confluxor-certificate-lists" />
+    <InternalsVisibleTo Include="Confluxor.CertificateLists.Refresh.Checks" />
   </ItemGroup>
 </Project>

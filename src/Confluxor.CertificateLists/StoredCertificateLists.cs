@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Confluxor.Worker.Inference;
+using Microsoft.Win32.SafeHandles;
 
 namespace Confluxor.CertificateLists;
 
@@ -27,6 +29,9 @@ internal sealed class StoredCertificateLists(string folder)
         return Path.Combine(Validate(directory), Convert.ToHexStringLower(hash) + ".crl");
     }
 
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int OpenReadOnly([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
     internal byte[] Read(Uri address, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -34,7 +39,14 @@ internal sealed class StoredCertificateLists(string folder)
         try
         {
             if (new FileInfo(path).LinkTarget != null) throw new IOException("Linked certificate list.");
-            using var file = File.OpenRead(path);
+            // Atomic replacement keeps this descriptor stable even if another reader holds flock.
+            const int readOnly = 0;
+            var closeOnExec = OperatingSystem.IsMacOS() ? 0x1000000 :
+                OperatingSystem.IsLinux() ? 0x80000 : throw new PlatformNotSupportedException();
+            var descriptor = OpenReadOnly(path, readOnly | closeOnExec);
+            if (descriptor < 0) throw new IOException($"Cannot open certificate list (errno {Marshal.GetLastPInvokeError()}).");
+            using var handle = new SafeFileHandle(descriptor, ownsHandle: true);
+            using var file = new FileStream(handle, FileAccess.Read);
             var length = file.Length;
             if (length is <= 0 or > IssuerRevocationLists.MaximumBytes) throw new IOException("Invalid certificate list size.");
             var bytes = new byte[length];
