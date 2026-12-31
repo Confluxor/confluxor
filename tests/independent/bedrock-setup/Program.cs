@@ -66,6 +66,9 @@ using static FixtureConstants;
     (nameof(Pass1WiringTests.StageEndpointRejectsStaticAkiaKeysOversizedTokensAndLeaksZeroSecrets), Pass1WiringTests.StageEndpointRejectsStaticAkiaKeysOversizedTokensAndLeaksZeroSecrets),
     (nameof(Pass1WiringTests.RenewalRequalificationReadinessAndStubDispatchSucceedEndToEnd), Pass1WiringTests.RenewalRequalificationReadinessAndStubDispatchSucceedEndToEnd),
     (nameof(Pass1WiringTests.TwoUidSenderBoundaryEnforcesControlBearerIsolationAndZeroWorkerCustodyAccess), Pass1WiringTests.TwoUidSenderBoundaryEnforcesControlBearerIsolationAndZeroWorkerCustodyAccess),
+    (nameof(Pass1WiringTests.MaxRequestBodySizeZeroAllowsValidPreflightStageRenewAndRejectsOversizedWith413), Pass1WiringTests.MaxRequestBodySizeZeroAllowsValidPreflightStageRenewAndRejectsOversizedWith413),
+    (nameof(Pass1WiringTests.SeparateQualifierRequalificationAndAtomicSenderApplyEnforceRoleAndNoPartialWrites), Pass1WiringTests.SeparateQualifierRequalificationAndAtomicSenderApplyEnforceRoleAndNoPartialWrites),
+    (nameof(Pass1WiringTests.ConsolePortalAllowsDirectNavigationToAdminBedrockSetupPage), Pass1WiringTests.ConsolePortalAllowsDirectNavigationToAdminBedrockSetupPage),
 ];
 
 var failed = 0;
@@ -782,7 +785,7 @@ static async Task HttpRoutesEnforce401_403_404ParityRenewalAndAuthorityRecheck()
 
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
-    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    builder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
     await using var app = builder.Build();
     BedrockReadinessEndpoint.MapRoutesForTesting(
         app, identity,
@@ -1020,7 +1023,7 @@ static async Task BindingChangeDuringAsyncEvaluationDiscardsStaleSnapshot()
 
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
-    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    builder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
     await using var app = builder.Build();
     BedrockReadinessEndpoint.MapRoutesForTesting(
         app, identity,
@@ -1137,7 +1140,7 @@ static async Task HttpStsRejectionWithFutureExpiryMapsToUnavailableNotStale()
 
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
-    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    builder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
     await using var app = builder.Build();
     BedrockReadinessEndpoint.MapRoutesForTesting(
         app, identity,
@@ -1229,7 +1232,7 @@ static async Task HttpBedrockReadinessFlowsRedactedThroughSharedProviderReadines
 
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
-    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    builder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
     await using var app = builder.Build();
     BedrockReadinessEndpoint.MapRoutesForTesting(
         app, identity,
@@ -1709,7 +1712,7 @@ async Task HttpModelOutage429And503CarryUnavailableThroughSharedReadinessAndReco
 
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
-    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    builder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
     await using var app = builder.Build();
     var bedrockPath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock/readiness";
     var sharedPath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/readiness";
@@ -2363,7 +2366,7 @@ static class Pass1WiringTests
 
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
-    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    builder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
     await using var app = builder.Build();
     BedrockReadinessEndpoint.MapRoutesForTesting(
         app, identity,
@@ -2855,7 +2858,7 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
 
     var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
     builder.Services.AddRouting();
-    builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+    builder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
     await using var app = builder.Build();
     BedrockReadinessEndpoint.MapRoutesForTesting(
         app, identity,
@@ -2924,8 +2927,8 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
             throw new InvalidOperationException($"Extra JSON field must return 400. Status={extraField.Status}");
 
         var tooLarge = await PostRaw(new string(' ', 8200));
-        if (tooLarge.Status != 400)
-            throw new InvalidOperationException($"Oversized >8KiB body must return 400. Status={tooLarge.Status}");
+        if (tooLarge.Status != 413)
+            throw new InvalidOperationException($"Oversized >8KiB body must return 413. Status={tooLarge.Status}");
     }
     finally
     {
@@ -3199,31 +3202,55 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
             if (preRequalReceipt is not null || converseCalls != 0)
                 throw new InvalidOperationException($"Dispatch before requalification must fail closed. Receipt={preRequalReceipt?.Status}, calls={converseCalls}.");
 
-            // 5. Negative requalification checks: wrong prior digest & pending fence refuse.
+            // 5. Export ONLY non-secret files to the separate qualifier directory (zero SenderDirectory, bedrock-sender.json, or permit-authority.pkcs8 access).
             var qualPath = Path.Combine(fixture.SenderDirectory, "qualification.json");
+            var qualConfigCopy = Path.Combine(qualAuthDir, "configuration-copy.json");
+            var qualDerCopy = Path.Combine(qualAuthDir, "qualification.der");
+            var qualPriorCopy = Path.Combine(qualAuthDir, "prior-qualification.json");
+            var qualOutPath = Path.Combine(qualAuthDir, "requalified-qualification.json");
+            WriteMode(qualAuthDir, "configuration-copy.json", File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json")));
+            WriteMode(qualAuthDir, "qualification.der", qualPublicSpki);
+            WriteMode(qualAuthDir, "prior-qualification.json", File.ReadAllBytes(qualPath));
+
             var badPrior = BedrockGatewayRequalification.Requalify(new(
-                fixture.SenderDirectory, qualKeyPath, qualPath, qualPath,
-                new string('0', 64), nextConfigSha, TimeSpan.FromMinutes(20), UpdateReceiverSettings: true), clock);
+                qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+                new string('0', 64), nextConfigSha, SenderRoleArn,
+                StagedSessionExpiresAtUtc: now.AddMinutes(50), ValidityWindow: TimeSpan.FromMinutes(20)), clock);
             if (badPrior.Requalified)
                 throw new InvalidOperationException("Requalification with wrong prior digest must fail closed.");
 
+            var badRole = BedrockGatewayRequalification.Requalify(new(
+                qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+                fixture.InitialConfigurationSha256, nextConfigSha, ReconcilerRoleArn,
+                StagedSessionExpiresAtUtc: now.AddMinutes(50), ValidityWindow: TimeSpan.FromMinutes(20)), clock);
+            if (badRole.Requalified)
+                throw new InvalidOperationException("Requalification with mismatched ExpectedSenderRoleArn must fail closed.");
+
+            // 6. Qualifier-account step succeeds using only non-secret inputs.
+            var requal = BedrockGatewayRequalification.Requalify(new(
+                qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+                fixture.InitialConfigurationSha256, nextConfigSha, SenderRoleArn,
+                StagedSessionExpiresAtUtc: now.AddMinutes(50), ValidityWindow: TimeSpan.FromMinutes(20)), clock);
+            if (!requal.Requalified || requal.NextConfigurationSha256 != nextConfigSha ||
+                requal.NextEvidenceDigest == requal.PreviousEvidenceDigest)
+                throw new InvalidOperationException($"Qualifier requalification failed. Code={requal.FailureCode}, Msg={requal.Message}");
+
+            // Pending fence must block sender-account apply.
             var pendingPath = Path.Combine(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile);
             fixture.WritePrivateFile(fixture.SenderDirectory, BedrockCredentialActivation.PendingFile, "{}");
-            var pendingRequal = BedrockGatewayRequalification.Requalify(new(
-                fixture.SenderDirectory, qualKeyPath, qualPath, qualPath,
-                fixture.InitialConfigurationSha256, nextConfigSha, TimeSpan.FromMinutes(20), UpdateReceiverSettings: true), clock);
+            var pendingApply = BedrockGatewayRequalification.Apply(new(
+                fixture.SenderDirectory, qualOutPath, UpdateReceiverSettings: true), clock);
             File.Delete(pendingPath);
-            if (pendingRequal.Requalified)
-                throw new InvalidOperationException("Requalification with pending fence must fail closed.");
+            if (pendingApply.Applied)
+                throw new InvalidOperationException("Apply with pending fence must fail closed.");
 
-            // 6. Supported requalification succeeds and updates native-receiver.json.
-            var requal = BedrockGatewayRequalification.Requalify(new(
-                fixture.SenderDirectory, qualKeyPath, qualPath, qualPath,
-                fixture.InitialConfigurationSha256, nextConfigSha, TimeSpan.FromMinutes(20), UpdateReceiverSettings: true), clock);
-            if (!requal.Requalified || requal.NextConfigurationSha256 != nextConfigSha ||
-                requal.NextEvidenceDigest == requal.PreviousEvidenceDigest ||
-                string.IsNullOrEmpty(requal.NextReceiverSettingsSha256))
-                throw new InvalidOperationException($"Supported requalification failed. Code={requal.FailureCode}, Msg={requal.Message}");
+            // Sender-account apply succeeds and updates native-receiver.json atomically.
+            var applied = BedrockGatewayRequalification.Apply(new(
+                fixture.SenderDirectory, qualOutPath, UpdateReceiverSettings: true), clock);
+            if (!applied.Applied || applied.ActiveConfigurationSha256 != nextConfigSha ||
+                applied.NextEvidenceDigest != requal.NextEvidenceDigest ||
+                string.IsNullOrEmpty(applied.NextReceiverSettingsSha256))
+                throw new InvalidOperationException($"Sender qualification apply failed. Code={applied.FailureCode}, Msg={applied.Message}");
 
             // 7. Reload sender listener with requalified qualification.json (C_new).
             await senderApp1.StopAsync();
@@ -3493,6 +3520,335 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
             };
             response.Headers.Add("x-amzn-requestid", Guid.NewGuid().ToString("D"));
             return Task.FromResult(response);
+        }
+    }
+
+    internal static async Task MaxRequestBodySizeZeroAllowsValidPreflightStageRenewAndRejectsOversizedWith413()
+    {
+        var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        using var fixture = new BedrockFixtureDirectory(now);
+        var workspace = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        var issuers = new TestIssuer(admin, clock);
+        var identity = new ManagementIdentity(
+            new(issuers, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), clock),
+            [issuers], "management");
+
+        var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+        builder.Services.AddRouting();
+        builder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
+        await using var app = builder.Build();
+        BedrockReadinessEndpoint.MapRoutesForTesting(
+            app, identity,
+            (principal, ws) => principal == admin && ws == workspace,
+            ws => ws == workspace ? fixture.CreateValidRequest(now) : null,
+            renewalExecutor: (ws, req) => ws == workspace
+                ? BedrockCredentialActivation.Activate(req, clock)
+                : new(false, null, null, BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "Unauthorized."),
+            new BedrockSetupReadinessEvaluator(clock, _ => new RecordingAwsHandler(now)),
+            snapshotStore: null, "bedrock-fixture", _ => null,
+            _ => CryptoEvidence.VerifiedClassical, clock,
+            stageExecutor: (ws, req) => ws == workspace
+                ? BedrockCredentialActivation.Stage(req with
+                {
+                    StagingDirectory = fixture.StagingDirectory,
+                    SenderDirectory = fixture.SenderDirectory,
+                    PermitLedgerDirectory = fixture.LedgerDirectory
+                }, clock)
+                : new(false, null, null, BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "Unauthorized."),
+            renewalRequestFactory: (ws, sha) => ws == workspace
+                ? new(fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory, sha, ValidAccountId, SenderRoleArn)
+                : null);
+        await app.StartAsync();
+        try
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                BaseAddress = new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
+            };
+            var basePath = $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock";
+            async Task<int> PostRaw(string suffix, string json)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, basePath + suffix)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+                req.Headers.Authorization = new("Bearer", "admin");
+                using var res = await http.SendAsync(req);
+                return (int)res.StatusCode;
+            }
+
+            if (await PostRaw("/preflight", JsonSerializer.Serialize(new { accountId = ValidAccountId, region = ValidRegion, modelId = SupportedModelId })) != 200)
+                throw new InvalidOperationException("Valid /preflight POST must succeed under MaxRequestBodySize = 0.");
+            if (await PostRaw("/stage", JsonSerializer.Serialize(new { accessKeyId = "ASIA_LIMIT_TEST_KEY_1", secretAccessKey = "SECRET_VALUE_LIMIT_TEST_1", sessionToken = "TOKEN_VALUE_LIMIT_TEST_1", expirationUtc = now.AddHours(2) })) != 200)
+                throw new InvalidOperationException("Valid /stage POST must succeed under MaxRequestBodySize = 0.");
+            if (await PostRaw("/renew", JsonSerializer.Serialize(new { expectedConfigurationSha256 = fixture.InitialConfigurationSha256 })) != 200)
+                throw new InvalidOperationException("Valid /renew POST must succeed under MaxRequestBodySize = 0.");
+
+            if (await PostRaw("/preflight", new string(' ', 4097)) != 413)
+                throw new InvalidOperationException("Oversized /preflight POST (>4096B) must return 413.");
+            if (await PostRaw("/stage", new string(' ', 8193)) != 413)
+                throw new InvalidOperationException("Oversized /stage POST (>8192B) must return 413.");
+            if (await PostRaw("/renew", new string(' ', 1025)) != 413)
+                throw new InvalidOperationException("Oversized /renew POST (>1024B) must return 413.");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    internal static async Task SeparateQualifierRequalificationAndAtomicSenderApplyEnforceRoleAndNoPartialWrites()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+        using var fixture = new BedrockFixtureDirectory(now, localAccountingMechanism: mechanism);
+        using var qualSigner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var tlsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var qualPublicSpki = qualSigner.ExportSubjectPublicKeyInfo();
+        var qualPrivatePkcs8 = qualSigner.ExportPkcs8PrivateKey();
+
+        var qualDir = Path.Combine(fixture.Root, "separate-qualifier");
+        var workerDir = Path.Combine(fixture.Root, "separate-worker");
+        Directory.CreateDirectory(qualDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Directory.CreateDirectory(workerDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        void WriteMode(string dir, string name, byte[] data)
+        {
+            var path = Path.Combine(dir, name);
+            File.WriteAllBytes(path, data);
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        var certRequest = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=localhost", tlsKey, HashAlgorithmName.SHA256);
+        var san = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+        san.AddDnsName("localhost");
+        certRequest.CertificateExtensions.Add(san.Build());
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension(true, false, 0, true));
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509KeyUsageExtension(
+            System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.DigitalSignature |
+            System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.KeyCertSign, true));
+        certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension(
+            new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
+        using var leaf = certRequest.CreateSelfSigned(now.AddMinutes(-2), now.AddHours(2));
+        var certPin = Convert.ToHexString(SHA256.HashData(leaf.RawData));
+        var leafPem = leaf.ExportCertificatePem();
+        var leafKeyPem = tlsKey.ExportPkcs8PrivateKeyPem();
+        var dbRootPin = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(leafPem)));
+
+        var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        tcp.Start();
+        var port = ((IPEndPoint)tcp.LocalEndpoint).Port;
+        tcp.Stop();
+
+        var configBytes = File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json"));
+        var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json)!;
+        var doc = new QualifiedGateway.Document(
+            6, "dedicated-metered-v1", "bedrock-fixture", SupportedModelId, "metered",
+            $"https://localhost:{port}{DedicatedMeteredHandoff.Path}",
+            certPin, "sep-recipient", "outside", "bounded-charge-v1", true, true,
+            new string('A', 64), null, 1, PriceVersion, "USD", 0.025m, null,
+            config.Route.InputBytes, config.InputTokens, config.Route.OutputTokens, 4096,
+            now, now.AddMinutes(30), now.AddHours(1),
+            [new("direct", "v1", now, 10, 50, true), new("denial", "v1", now, 10, 50, true)],
+            TlsRootDer: leaf.RawData, Native: config.Route,
+            InstrumentPublicKey: fixture.ReconcilerPublicKeyBytes,
+            ModelRevision: SupportedModelRevision, TransportPolicy: "tls13")
+        {
+            BedrockPricing = config.Tariff,
+            DedicatedMetered = new(fixture.InitialConfigurationSha256, config.AuthorizationKeySha256, fixture.PermitAuthorityPublicKeyBytes)
+        };
+        var docPayload = JsonSerializer.SerializeToUtf8Bytes(doc, QualifiedGateway.Json);
+        var priorQualBytes = JsonSerializer.SerializeToUtf8Bytes(
+            new QualifiedGateway.Envelope(1, "ES256", docPayload,
+                qualSigner.SignData(docPayload, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+            QualifiedGateway.Json);
+        var initialGateway = QualifiedGateway.Load(priorQualBytes, qualPublicSpki, clock, credentialEpoch: null);
+
+        var handoffToken = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("sep-handoff-token")));
+        var controlToken = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("sep-control-token")));
+        var settings = new DedicatedSubscriptionNativeHost.Settings(
+            Version: 2, Port: port, Deployment: Guid.NewGuid(),
+            QualificationKeySha256: Convert.ToHexString(SHA256.HashData(qualPublicSpki)),
+            ReviewedRuntimeVersion: initialGateway.ReviewedRuntimeVersion!,
+            ListenerCertificateSha256: certPin, MinimumVerifiedAt: now,
+            DatabaseHost: "127.0.0.1", DatabasePort: 5432, Database: "confluxor_test",
+            DatabaseUsername: "confluxor_sender", DatabaseRootSha256: dbRootPin, AuthorityEpoch: Guid.NewGuid())
+        {
+            MeteredWorkspace = Guid.NewGuid(),
+            BedrockControl = new BedrockSenderControlSettings(
+                fixture.StagingDirectory, ReconcilerRoleArn, fixture.ReconcilerPublicKeyPath,
+                ReconcilerPublicKeySha256: fixture.ReconcilerPublicKeySha256)
+        };
+
+        WriteMode(fixture.SenderDirectory, "qualification.json", priorQualBytes);
+        WriteMode(fixture.SenderDirectory, "qualification.der", qualPublicSpki);
+        WriteMode(fixture.SenderDirectory, "handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes(handoffToken)));
+        WriteMode(fixture.SenderDirectory, BedrockSenderControl.ControlTokenHashFile, SHA256.HashData(Encoding.ASCII.GetBytes(controlToken)));
+        WriteMode(fixture.SenderDirectory, "listener.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(fixture.SenderDirectory, "listener.key", Encoding.ASCII.GetBytes(leafKeyPem));
+        WriteMode(fixture.SenderDirectory, "database-ca.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(fixture.SenderDirectory, "database-password", Encoding.ASCII.GetBytes("synthetic-db-password"));
+        WriteMode(fixture.SenderDirectory, "native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(settings, QualifiedGateway.Json));
+
+        // 1. Sender-routed mode with mismatched ExpectedSenderRoleArn MUST report NotReady (not Ready).
+        var workerCaPath = Path.Combine(workerDir, "ca.pem");
+        var workerTokenPath = Path.Combine(workerDir, "control.token");
+        WriteMode(workerDir, "ca.pem", Encoding.ASCII.GetBytes(leafPem));
+        WriteMode(workerDir, "control.token", Encoding.ASCII.GetBytes(controlToken));
+        using (var sel = new DedicatedSubscriptionNativeHost.Selection(fixture.SenderDirectory, clock, metered: true))
+        {
+            var loaded = sel.LoadQualification();
+            sel.RequirePrivateFiles(loaded);
+            await using var senderApp = DedicatedSubscriptionNativeHost.BuildMetered(
+                sel, (_, _, _, _, _, _, _, _) => Task.FromResult<Task<HttpResponseMessage>?>(null),
+                bedrockControlTransport: _ => new RecordingAwsHandler(now));
+            await senderApp.StartAsync();
+            try
+            {
+                const string wrongSenderRoleArn = "arn:aws:sts::123456789012:assumed-role/wrong-sender-role/session-1";
+                var mismatchedClient = new BedrockSenderControlClient(
+                    new Uri($"https://localhost:{port}/"), certPin, workerCaPath, workerTokenPath,
+                    expectedAccountId: ValidAccountId, expectedSenderRoleArn: wrongSenderRoleArn);
+                var rep = await mismatchedClient.EvaluateReadinessAsync();
+                if (rep.State != BedrockSetupState.NotReady ||
+                    !rep.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SenderRoleMissingOrDenied))
+                    throw new InvalidOperationException($"Sender-routed mismatched ExpectedSenderRoleArn must return NotReady/SenderRoleMissingOrDenied. State={rep.State}.");
+            }
+            finally
+            {
+                await senderApp.StopAsync();
+            }
+        }
+
+        // 2. Rotate sender credentials so configuration.json changes from C_old to C_new.
+        fixture.StageRenewal(now.AddMinutes(50), "ASIA_SEP_QUAL_KEY_1", "SECRET_SEP_QUAL_1", "TOKEN_SEP_QUAL_1");
+        var renewed = BedrockCredentialActivation.Activate(new(
+            fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            fixture.InitialConfigurationSha256, ValidAccountId, SenderRoleArn), clock);
+        if (!renewed.Activated || string.IsNullOrEmpty(renewed.NextConfigurationSha256))
+            throw new InvalidOperationException("Fixture renewal failed.");
+
+        // 3. Separate qualifier directory has zero sender secrets (no bedrock-sender.json or permit-authority.pkcs8).
+        var qualConfigCopy = Path.Combine(qualDir, "config-copy.json");
+        var qualDerCopy = Path.Combine(qualDir, "qualification.der");
+        var qualKeyPath = Path.Combine(qualDir, "qualification-signing.pkcs8");
+        var qualPriorCopy = Path.Combine(qualDir, "prior-qualification.json");
+        var qualOutPath = Path.Combine(qualDir, "new-qualification.json");
+        WriteMode(qualDir, "config-copy.json", File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json")));
+        WriteMode(qualDir, "qualification.der", qualPublicSpki);
+        WriteMode(qualDir, "qualification-signing.pkcs8", qualPrivatePkcs8);
+        WriteMode(qualDir, "prior-qualification.json", priorQualBytes);
+
+        // Changed sender role ARN refused by qualifier.
+        var roleRefused = BedrockGatewayRequalification.Requalify(new(
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, renewed.NextConfigurationSha256,
+            "arn:aws:sts::123456789012:assumed-role/other-role/s1",
+            now.AddMinutes(50), TimeSpan.FromMinutes(20)), clock);
+        if (roleRefused.Requalified)
+            throw new InvalidOperationException("Qualifier must refuse mismatched ExpectedSenderRoleArn.");
+
+        // Valid qualifier requalification succeeds without accessing SenderDirectory.
+        var requal = BedrockGatewayRequalification.Requalify(new(
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, renewed.NextConfigurationSha256,
+            SenderRoleArn, now.AddMinutes(50), TimeSpan.FromMinutes(20)), clock);
+        if (!requal.Requalified)
+            throw new InvalidOperationException($"Separate qualifier requalification failed: {requal.FailureCode} {requal.Message}");
+
+        // 4. Corrupt native-receiver.json (wrong ListenerCertificateSha256) and prove Apply leaves qualification.json byte-for-byte unchanged.
+        var activeQualPath = Path.Combine(fixture.SenderDirectory, "qualification.json");
+        var originalQualBytes = File.ReadAllBytes(activeQualPath);
+        WriteMode(fixture.SenderDirectory, "native-receiver.json",
+            JsonSerializer.SerializeToUtf8Bytes(settings with { ListenerCertificateSha256 = new string('0', 64) }, QualifiedGateway.Json));
+
+        var failedApplyNew = BedrockGatewayRequalification.Apply(new(
+            fixture.SenderDirectory, qualOutPath, UpdateReceiverSettings: true), clock);
+        if (failedApplyNew.Applied || !File.ReadAllBytes(activeQualPath).AsSpan().SequenceEqual(originalQualBytes))
+            throw new InvalidOperationException("Refused Apply (new file) must leave qualification.json byte-for-byte unchanged.");
+
+        // Also verify same-path input == output leaves qualification.json byte-for-byte unchanged.
+        var failedApplyInPlace = BedrockGatewayRequalification.Apply(new(
+            fixture.SenderDirectory, activeQualPath, UpdateReceiverSettings: true), clock);
+        if (failedApplyInPlace.Applied || !File.ReadAllBytes(activeQualPath).AsSpan().SequenceEqual(originalQualBytes))
+            throw new InvalidOperationException("Refused Apply (same path) must leave qualification.json byte-for-byte unchanged.");
+    }
+
+    internal static async Task ConsolePortalAllowsDirectNavigationToAdminBedrockSetupPage()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        using var tlsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var certRequest = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=127.0.0.1", tlsKey, HashAlgorithmName.SHA256);
+        var san = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+        san.AddIpAddress(IPAddress.Loopback);
+        certRequest.CertificateExtensions.Add(san.Build());
+        using var leaf = certRequest.CreateSelfSigned(now.AddMinutes(-2), now.AddHours(1));
+        var certPem = leaf.ExportCertificatePem();
+        var keyPem = tlsKey.ExportPkcs8PrivateKeyPem();
+        using var serverCert = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(certPem, keyPem);
+
+        var root = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : "/tmp", "confluxor-console-bedrock-" + Guid.NewGuid().ToString("N"));
+        var assets = Path.Combine(root, "assets");
+        Directory.CreateDirectory(assets, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            var indexHtml = "<!doctype html><html><body>bedrock-console</body></html>"u8.ToArray();
+            var indexPath = Path.Combine(root, "index.html");
+            var assetPath = Path.Combine(assets, "app-12345678.js");
+            File.WriteAllBytes(indexPath, indexHtml);
+            File.WriteAllBytes(assetPath, "console.log('ok');"u8.ToArray());
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            {
+                File.SetUnixFileMode(indexPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                File.SetUnixFileMode(assetPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
+            var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            tcp.Start();
+            var port = ((IPEndPoint)tcp.LocalEndpoint).Port;
+            tcp.Stop();
+            var origin = $"https://127.0.0.1:{port}";
+            var portal = new ConsolePortal(root, registrationPath: null, origin, configuredPublicOrigin: null);
+
+            var builder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+            builder.Services.AddRouting();
+            builder.WebHost.UseKestrel(o => o.Listen(IPAddress.Loopback, port, l => l.UseHttps(serverCert)));
+            await using var app = builder.Build();
+            portal.Map(app);
+            await app.StartAsync();
+            try
+            {
+                using var handler = new HttpClientHandler
+                {
+                    UseProxy = false,
+                    ServerCertificateCustomValidationCallback = (_, cert, _, _) => cert?.GetCertHashString() == serverCert.GetCertHashString()
+                };
+                using var client = new HttpClient(handler) { BaseAddress = new Uri(origin) };
+                var ws = Guid.NewGuid();
+                using var ok = await client.GetAsync($"/console/admin/{ws:D}/bedrock-setup");
+                var body = await ok.Content.ReadAsByteArrayAsync();
+                if (ok.StatusCode != HttpStatusCode.OK ||
+                    ok.Content.Headers.ContentType?.MediaType != "text/html" ||
+                    !body.AsSpan().SequenceEqual(indexHtml))
+                    throw new InvalidOperationException($"GET /console/admin/{{ws}}/bedrock-setup must return 200 index.html. Status={(int)ok.StatusCode}.");
+
+                using var missing = await client.GetAsync($"/console/admin/{ws:D}/nonexistent-page");
+                if (missing.StatusCode != HttpStatusCode.NotFound)
+                    throw new InvalidOperationException($"Unknown admin page must return 404. Status={(int)missing.StatusCode}.");
+            }
+            finally
+            {
+                await app.StopAsync();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
         }
     }
 }

@@ -7,15 +7,18 @@ using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Inference;
 
+/// <summary>Non-secret inputs supplied to the separate qualifier account (never touches SenderDirectory, STS credentials, or permit signing keys).</summary>
 public sealed record BedrockGatewayRequalificationRequest(
-    string SenderDirectory,
+    string ConfigurationSnapshotPath,
+    string QualificationPublicKeyPath,
     string QualificationSigningKeyPath,
     string PriorQualificationPath,
     string OutputQualificationPath,
     string ExpectedPriorConfigurationSha256,
     string ExpectedNextConfigurationSha256,
-    TimeSpan? ValidityWindow = null,
-    bool UpdateReceiverSettings = false);
+    string ExpectedSenderRoleArn,
+    DateTimeOffset? StagedSessionExpiresAtUtc = null,
+    TimeSpan? ValidityWindow = null);
 
 public sealed record BedrockGatewayRequalificationResult(
     bool Requalified,
@@ -24,13 +27,30 @@ public sealed record BedrockGatewayRequalificationResult(
     string? PreviousConfigurationSha256,
     string? NextConfigurationSha256,
     string? NextReviewedRuntimeVersion,
+    DateTimeOffset? StatusExpiresAtUtc,
+    DateTimeOffset? ExpiresAtUtc,
+    BedrockReadinessFailureCode FailureCode,
+    string? Message);
+
+/// <summary>Inputs supplied to the sender account to verify and atomically apply a qualifier-signed qualification.</summary>
+public sealed record BedrockGatewayApplyRequest(
+    string SenderDirectory,
+    string NewQualificationPath,
+    bool UpdateReceiverSettings = false);
+
+public sealed record BedrockGatewayApplyResult(
+    bool Applied,
+    string? PreviousEvidenceDigest,
+    string? NextEvidenceDigest,
+    string? ActiveConfigurationSha256,
+    string? NextReviewedRuntimeVersion,
     string? NextReceiverSettingsSha256,
     DateTimeOffset? StatusExpiresAtUtc,
     DateTimeOffset? ExpiresAtUtc,
     BedrockReadinessFailureCode FailureCode,
     string? Message);
 
-/// <summary>Re-signs a v6 dedicated-metered-v1 qualification after credential renewal without changing non-credential bindings.</summary>
+/// <summary>Two-account requalification and atomic apply for v6 dedicated-metered-v1 qualifications.</summary>
 public static class BedrockGatewayRequalification
 {
     private const int MaximumDocumentBytes = 32768;
@@ -46,6 +66,7 @@ public static class BedrockGatewayRequalification
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
+    /// <summary>Qualifier-account step: re-signs a qualification using only non-secret inputs and the qualifier's own 0600 private key.</summary>
     public static BedrockGatewayRequalificationResult Requalify(
         BedrockGatewayRequalificationRequest request, TimeProvider clock)
     {
@@ -59,11 +80,26 @@ public static class BedrockGatewayRequalification
         return RequalifyPosix(request, clock);
     }
 
+    /// <summary>Sender-account step: verifies a qualifier-signed qualification against active custody and applies it atomically with no partial writes.</summary>
+    public static BedrockGatewayApplyResult Apply(
+        BedrockGatewayApplyRequest request, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        if (OperatingSystem.IsWindows())
+            return ApplyRefused(BedrockReadinessFailureCode.UnsafeCustodyPermissions,
+                "Applying a Bedrock gateway qualification requires Linux or macOS private storage.");
+
+        return ApplyPosix(request, clock);
+    }
+
     [UnsupportedOSPlatform("windows")]
     private static BedrockGatewayRequalificationResult RequalifyPosix(
         BedrockGatewayRequalificationRequest request, TimeProvider clock)
     {
-        if (!IsNormalizedAbsolutePath(request.SenderDirectory) ||
+        if (!IsNormalizedAbsolutePath(request.ConfigurationSnapshotPath) ||
+            !IsNormalizedAbsolutePath(request.QualificationPublicKeyPath) ||
             !IsNormalizedAbsolutePath(request.QualificationSigningKeyPath) ||
             !IsNormalizedAbsolutePath(request.PriorQualificationPath) ||
             !IsNormalizedAbsolutePath(request.OutputQualificationPath))
@@ -77,6 +113,10 @@ public static class BedrockGatewayRequalification
             return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
                 "Expected prior and next configuration SHA-256 digests must be valid and distinct.");
 
+        if (BedrockSetupReadinessEvaluator.ExtractRoleName(request.ExpectedSenderRoleArn) is null)
+            return Refused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                "Expected sender role ARN must be a valid STS assumed-role ARN.");
+
         var validity = request.ValidityWindow ?? DefaultValidityWindow;
         if (validity < MinimumValidityWindow || validity > MaximumValidityWindow)
             return Refused(BedrockReadinessFailureCode.MissingCostBound,
@@ -84,28 +124,11 @@ public static class BedrockGatewayRequalification
 
         try
         {
-            using var root = PosixPrivateStorage.OpenDirectory(request.SenderDirectory, requirePrivate: true);
-            PosixPrivateStorage.RequireExclusiveAcl(root);
-
-            using var withdrawal = PosixPrivateStorage.OpenReceipt(root, "withdrawn");
-            if (withdrawal is not null)
-                return Refused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
-                    "Bedrock sender is withdrawn and refuses gateway requalification.");
-
-            using var pendingFence = PosixPrivateStorage.OpenReceipt(root, BedrockCredentialActivation.PendingFile);
-            if (pendingFence is not null)
-                return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                    "Pending Bedrock activation fence is present; finish or reconcile activation before requalification.");
-
-            if (!PosixPrivateStorage.IsSourcePathAbsent(root, "bedrock-counter.json"))
-                return Refused(BedrockReadinessFailureCode.ObsoleteCountTokensConfiguration,
-                    "Obsolete bedrock-counter.json detected in sender custody directory.");
-
-            var configBytes = DedicatedProviderSender.Read(root, "configuration.json", MaximumConfigurationBytes);
+            var configBytes = ReadTrustedRegularFile(request.ConfigurationSnapshotPath, MaximumConfigurationBytes);
             var actualConfigSha = DedicatedProviderSender.Digest(configBytes);
             if (!string.Equals(actualConfigSha, request.ExpectedNextConfigurationSha256, StringComparison.OrdinalIgnoreCase))
                 return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                    "Active sender configuration.json SHA-256 does not match the expected next configuration digest.");
+                    "Configuration snapshot SHA-256 does not match the expected next configuration digest.");
 
             var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
             if (config is null ||
@@ -114,74 +137,27 @@ public static class BedrockGatewayRequalification
                 config.Counter is not null ||
                 config.Route is not { Protocol: NativeInferenceRoute.Converse, LocalInputAccounting: not null } route ||
                 config.Tariff is null ||
-                config.Sender is null ||
-                !PersonalSenderInstallation.Allows(config, config.PersonalInstallation, request.SenderDirectory))
+                config.Sender is null)
                 return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                    "Active sender configuration.json failed Bedrock contract or UID-separation validation.");
+                    "Configuration snapshot failed Bedrock contract validation.");
 
             route.Validate();
 
-            var credBytes = DedicatedProviderSender.Read(root, "bedrock-sender.json", MaximumConfigurationBytes);
-            if (!string.Equals(DedicatedProviderSender.Digest(credBytes), config.Sender.CredentialSha256, StringComparison.OrdinalIgnoreCase))
-                return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                    "Active bedrock-sender.json digest does not match configuration.json.");
-
-            var cred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(credBytes, QualifiedGateway.Json);
-            if (cred is null)
+            if (!string.Equals(config.Sender.AssumedRoleArn, request.ExpectedSenderRoleArn, StringComparison.Ordinal) ||
+                BedrockSetupReadinessEvaluator.ExtractRoleNameForAccount(config.Sender.AssumedRoleArn, config.Tariff.Account) is null)
                 return Refused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
-                    "Active bedrock-sender.json is malformed.");
+                    "Configuration snapshot sender assumed-role ARN does not match the expected sender role for the tariff account.");
 
-            var now = clock.GetUtcNow();
-            var credFailure = BedrockCredentialActivation.ValidateStsCredential(
-                cred.AccessKeyId, cred.SecretAccessKey, cred.SessionToken, cred.Expiration, now);
-            if (credFailure is { } cf)
-                return Refused(cf.Code, cf.Message);
-
-            var authDer = DedicatedProviderSender.Read(root, "authorization.der", MaximumKeyBytes);
-            if (!TryExportCanonicalP256Spki(authDer, out var authSpki) ||
-                !string.Equals(DedicatedProviderSender.Digest(authSpki), config.AuthorizationKeySha256, StringComparison.OrdinalIgnoreCase))
-                return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                    "Sender authorization.der does not match AuthorizationKeySha256 in configuration.json.");
-
-            var permitKeyBytes = DedicatedProviderSender.Read(root, "permit-authority.pkcs8", MaximumKeyBytes);
-            try
-            {
-                using var permitSigner = ECDsa.Create();
-                permitSigner.ImportPkcs8PrivateKey(permitKeyBytes, out var consumed);
-                if (consumed != permitKeyBytes.Length ||
-                    permitSigner.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7" ||
-                    !string.Equals(DedicatedProviderSender.Digest(permitSigner.ExportSubjectPublicKeyInfo()),
-                        config.AuthorizationKeySha256, StringComparison.OrdinalIgnoreCase))
-                    return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                        "Sender permit-authority.pkcs8 does not match AuthorizationKeySha256 in configuration.json.");
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(permitKeyBytes);
-            }
-
-            var qualificationDer = DedicatedProviderSender.Read(root, "qualification.der", MaximumKeyBytes);
-            if (!TryExportCanonicalP256Spki(qualificationDer, out var qualSpki))
+            var qualDerBytes = ReadTrustedRegularFile(request.QualificationPublicKeyPath, MaximumKeyBytes);
+            if (!TryExportCanonicalP256Spki(qualDerBytes, out var qualSpki))
                 return Refused(BedrockReadinessFailureCode.ReconcilerCustodyInvalid,
-                    "Sender qualification.der is not a valid P-256 ES256 public key.");
+                    "Qualification public key is not a valid P-256 ES256 public key.");
 
-            if (CryptographicOperations.FixedTimeEquals(qualSpki, authSpki))
+            if (string.Equals(DedicatedProviderSender.Digest(qualSpki), config.AuthorizationKeySha256, StringComparison.OrdinalIgnoreCase))
                 return Refused(BedrockReadinessFailureCode.ReconcilerKeySharesPermitAuthority,
                     "Qualification signing key must be distinct from the permit authority key.");
 
-            byte[] priorBytes;
-            using (var priorStream = PosixPrivateStorage.OpenDeploymentFile(request.PriorQualificationPath))
-            {
-                if (priorStream.Length is < 1 or > MaximumDocumentBytes)
-                    return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                        "Prior qualification file size is invalid.");
-                priorBytes = new byte[(int)priorStream.Length];
-                priorStream.ReadExactly(priorBytes);
-                if (priorStream.ReadByte() != -1)
-                    return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                        "Prior qualification file changed while reading.");
-            }
-
+            var priorBytes = ReadTrustedRegularFile(request.PriorQualificationPath, MaximumDocumentBytes);
             QualifiedGateway priorGateway;
             try
             {
@@ -209,16 +185,11 @@ public static class BedrockGatewayRequalification
                 return Refused(BedrockReadinessFailureCode.ReconcilerKeySharesPermitAuthority,
                     "Qualification signing key must be distinct from the reconciler instrument key.");
 
-            if (config.Route != priorDoc.Native ||
-                config.Tariff != priorDoc.BedrockPricing ||
-                !string.Equals(config.AuthorizationKeySha256, priorMetered.AuthorityKeySha256, StringComparison.OrdinalIgnoreCase) ||
-                config.InputTokens != priorDoc.InputTokens ||
-                !string.Equals(config.PriceVersion, priorDoc.PriceVersion, StringComparison.Ordinal) ||
-                !string.Equals(config.TransportPolicy, priorDoc.TransportPolicy, StringComparison.Ordinal) ||
-                !string.Equals(config.ModelRevision, priorDoc.ModelRevision, StringComparison.Ordinal))
+            if (!NonCredentialBindingsMatch(config, priorDoc, priorMetered))
                 return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                    "Active configuration changed non-credential bindings relative to the prior qualification.");
+                    "Configuration snapshot changed non-credential bindings relative to the prior qualification.");
 
+            var now = clock.GetUtcNow();
             if (now < priorDoc.VerifiedAt)
                 return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
                     "Clock precedes the prior qualification timestamp.");
@@ -228,13 +199,12 @@ public static class BedrockGatewayRequalification
                 return Refused(BedrockReadinessFailureCode.SessionExpired,
                     "Prior qualification envelope has expired; full re-assessment is required.");
 
-            var candidateStatusExpiry = now + validity;
             var nextStatusExpiresAt = Min(
-                candidateStatusExpiry,
+                now + validity,
                 nextExpiresAt,
                 config.Tariff.ExpiresAt,
                 route.LocalInputAccounting.ExpiresAt,
-                cred.Expiration!.Value);
+                request.StagedSessionExpiresAtUtc ?? DateTimeOffset.MaxValue);
 
             if (nextStatusExpiresAt < now.Add(MinimumValidityWindow))
                 return Refused(BedrockReadinessFailureCode.SessionExpired,
@@ -262,7 +232,7 @@ public static class BedrockGatewayRequalification
                         signer.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7" ||
                         !CryptographicOperations.FixedTimeEquals(signer.ExportSubjectPublicKeyInfo(), qualSpki))
                         return Refused(BedrockReadinessFailureCode.ReconcilerCustodyInvalid,
-                            "Qualification signing private key does not match sender qualification.der.");
+                            "Qualification signing private key does not match the qualification public key.");
 
                     var nextPayload = JsonSerializer.SerializeToUtf8Bytes(nextDoc, QualifiedGateway.Json);
                     var signature = signer.SignData(nextPayload, HashAlgorithmName.SHA256,
@@ -289,44 +259,9 @@ public static class BedrockGatewayRequalification
 
             var outputParent = Path.GetDirectoryName(request.OutputQualificationPath)!;
             var outputName = Path.GetFileName(request.OutputQualificationPath);
-            if (string.Equals(outputParent, request.SenderDirectory, StringComparison.Ordinal))
-            {
-                PosixPrivateStorage.PublishReceipt(root, outputName, nextEnvelopeBytes);
-                PosixPrivateStorage.Sync(root);
-            }
-            else
-            {
-                using var outDir = PosixPrivateStorage.OpenDirectory(outputParent, requirePrivate: false);
-                PosixPrivateStorage.PublishReceipt(outDir, outputName, nextEnvelopeBytes);
-                PosixPrivateStorage.Sync(outDir);
-            }
-
-            string? nextReceiverSettingsSha = null;
-            if (request.UpdateReceiverSettings)
-            {
-                var settingsBytes = DedicatedProviderSender.Read(root, "native-receiver.json", 8192);
-                var settings = JsonSerializer.Deserialize<DedicatedSubscriptionNativeHost.Settings>(
-                    settingsBytes, QualifiedGateway.Json);
-                if (settings is null ||
-                    settings.Version != 2 ||
-                    settings.MeteredWorkspace is null ||
-                    !string.Equals(settings.QualificationKeySha256, DedicatedProviderSender.Digest(qualSpki),
-                        StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(settings.ListenerCertificateSha256, nextDoc.CertificateSha256,
-                        StringComparison.OrdinalIgnoreCase))
-                    return Refused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
-                        "Sender native-receiver.json does not match the requalified v2 metered gateway.");
-
-                var nextSettings = settings with
-                {
-                    ReviewedRuntimeVersion = nextGateway.ReviewedRuntimeVersion!,
-                    MinimumVerifiedAt = nextGateway.VerifiedAt
-                };
-                var nextSettingsBytes = JsonSerializer.SerializeToUtf8Bytes(nextSettings, QualifiedGateway.Json);
-                PosixPrivateStorage.PublishReceipt(root, "native-receiver.json", nextSettingsBytes);
-                PosixPrivateStorage.Sync(root);
-                nextReceiverSettingsSha = DedicatedProviderSender.Digest(nextSettingsBytes);
-            }
+            using var outDir = PosixPrivateStorage.OpenDirectory(outputParent, requirePrivate: false);
+            PosixPrivateStorage.PublishReceipt(outDir, outputName, nextEnvelopeBytes);
+            PosixPrivateStorage.Sync(outDir);
 
             return new BedrockGatewayRequalificationResult(
                 Requalified: true,
@@ -335,7 +270,6 @@ public static class BedrockGatewayRequalification
                 PreviousConfigurationSha256: request.ExpectedPriorConfigurationSha256.ToUpperInvariant(),
                 NextConfigurationSha256: actualConfigSha,
                 NextReviewedRuntimeVersion: nextGateway.ReviewedRuntimeVersion,
-                NextReceiverSettingsSha256: nextReceiverSettingsSha,
                 StatusExpiresAtUtc: nextGateway.StatusExpiresAt,
                 ExpiresAtUtc: nextGateway.ExpiresAt,
                 FailureCode: BedrockReadinessFailureCode.None,
@@ -349,6 +283,182 @@ public static class BedrockGatewayRequalification
         }
     }
 
+    [UnsupportedOSPlatform("windows")]
+    private static BedrockGatewayApplyResult ApplyPosix(
+        BedrockGatewayApplyRequest request, TimeProvider clock)
+    {
+        if (!IsNormalizedAbsolutePath(request.SenderDirectory) ||
+            !IsNormalizedAbsolutePath(request.NewQualificationPath))
+            return ApplyRefused(BedrockReadinessFailureCode.UnsafeCustodyPermissions,
+                "Sender directory and new qualification path must be normalized absolute paths.");
+
+        try
+        {
+            using var root = PosixPrivateStorage.OpenDirectory(request.SenderDirectory, requirePrivate: true);
+            PosixPrivateStorage.RequireExclusiveAcl(root);
+
+            using var withdrawal = PosixPrivateStorage.OpenReceipt(root, "withdrawn");
+            if (withdrawal is not null)
+                return ApplyRefused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                    "Bedrock sender is withdrawn and refuses qualification updates.");
+
+            using var pendingFence = PosixPrivateStorage.OpenReceipt(root, BedrockCredentialActivation.PendingFile);
+            if (pendingFence is not null)
+                return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "Pending Bedrock activation fence is present; finish or reconcile activation before applying a qualification.");
+
+            if (!PosixPrivateStorage.IsSourcePathAbsent(root, "bedrock-counter.json"))
+                return ApplyRefused(BedrockReadinessFailureCode.ObsoleteCountTokensConfiguration,
+                    "Obsolete bedrock-counter.json detected in sender custody directory.");
+
+            var configBytes = DedicatedProviderSender.Read(root, "configuration.json", MaximumConfigurationBytes);
+            var activeConfigSha = DedicatedProviderSender.Digest(configBytes);
+            var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json);
+            if (config is null ||
+                config.Version != 1 ||
+                !config.RequireCommittedHandoff ||
+                config.Counter is not null ||
+                config.Route is not { Protocol: NativeInferenceRoute.Converse, LocalInputAccounting: not null } route ||
+                config.Tariff is null ||
+                config.Sender is null ||
+                !PersonalSenderInstallation.Allows(config, config.PersonalInstallation, request.SenderDirectory))
+                return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "Active sender configuration.json failed Bedrock contract or UID-separation validation.");
+
+            route.Validate();
+
+            var credBytes = DedicatedProviderSender.Read(root, "bedrock-sender.json", MaximumConfigurationBytes);
+            if (!string.Equals(DedicatedProviderSender.Digest(credBytes), config.Sender.CredentialSha256, StringComparison.OrdinalIgnoreCase))
+                return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "Active bedrock-sender.json digest does not match configuration.json.");
+
+            var cred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(credBytes, QualifiedGateway.Json);
+            if (cred is null)
+                return ApplyRefused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
+                    "Active bedrock-sender.json is malformed.");
+
+            var now = clock.GetUtcNow();
+            var credFailure = BedrockCredentialActivation.ValidateStsCredential(
+                cred.AccessKeyId, cred.SecretAccessKey, cred.SessionToken, cred.Expiration, now);
+            if (credFailure is { } cf)
+                return ApplyRefused(cf.Code, cf.Message);
+
+            var authDer = DedicatedProviderSender.Read(root, "authorization.der", MaximumKeyBytes);
+            if (!TryExportCanonicalP256Spki(authDer, out var authSpki) ||
+                !string.Equals(DedicatedProviderSender.Digest(authSpki), config.AuthorizationKeySha256, StringComparison.OrdinalIgnoreCase))
+                return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "Sender authorization.der does not match AuthorizationKeySha256 in configuration.json.");
+
+            var permitKeyBytes = DedicatedProviderSender.Read(root, "permit-authority.pkcs8", MaximumKeyBytes);
+            try
+            {
+                using var permitSigner = ECDsa.Create();
+                permitSigner.ImportPkcs8PrivateKey(permitKeyBytes, out var consumed);
+                if (consumed != permitKeyBytes.Length ||
+                    permitSigner.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7" ||
+                    !string.Equals(DedicatedProviderSender.Digest(permitSigner.ExportSubjectPublicKeyInfo()),
+                        config.AuthorizationKeySha256, StringComparison.OrdinalIgnoreCase))
+                    return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                        "Sender permit-authority.pkcs8 does not match AuthorizationKeySha256 in configuration.json.");
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(permitKeyBytes);
+            }
+
+            var qualDerBytes = DedicatedProviderSender.Read(root, "qualification.der", MaximumKeyBytes);
+            if (!TryExportCanonicalP256Spki(qualDerBytes, out var qualSpki))
+                return ApplyRefused(BedrockReadinessFailureCode.ReconcilerCustodyInvalid,
+                    "Sender qualification.der is not a valid P-256 ES256 public key.");
+
+            var newQualBytes = ReadTrustedRegularFile(request.NewQualificationPath, MaximumDocumentBytes);
+            QualifiedGateway newGateway;
+            try
+            {
+                newGateway = QualifiedGateway.Load(newQualBytes, qualSpki, clock, credentialEpoch: null);
+            }
+            catch (InvalidDataException)
+            {
+                return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "New qualification failed signature or contract validation.");
+            }
+
+            var newDoc = newGateway.Evidence;
+            if (newDoc.Version != 6 ||
+                !string.Equals(newDoc.Contract, "dedicated-metered-v1", StringComparison.Ordinal) ||
+                newDoc.DedicatedMetered is not { } newMetered ||
+                !string.Equals(newMetered.ConfigurationSha256, activeConfigSha, StringComparison.OrdinalIgnoreCase) ||
+                !NonCredentialBindingsMatch(config, newDoc, newMetered))
+                return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "New qualification does not match active sender configuration.json.");
+
+            string? previousDigest = null;
+            using (var existingQualReceipt = PosixPrivateStorage.OpenReceipt(root, "qualification.json"))
+            {
+                if (existingQualReceipt is not null)
+                {
+                    var existingBytes = DedicatedProviderSender.Read(root, "qualification.json", MaximumDocumentBytes);
+                    var existingGateway = QualifiedGateway.Load(existingBytes, qualSpki, clock, credentialEpoch: null,
+                        retainExpiredMetadata: true);
+                    previousDigest = existingGateway.EvidenceDigest;
+                    if (newGateway.VerifiedAt < existingGateway.VerifiedAt)
+                        return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                            "Refusing qualification rollback behind the currently installed VerifiedAt timestamp.");
+                }
+            }
+
+            // Prepare and validate native-receiver.json BEFORE publishing qualification.json so failures leave zero partial writes.
+            byte[]? nextSettingsBytes = null;
+            string? nextReceiverSettingsSha = null;
+            if (request.UpdateReceiverSettings)
+            {
+                var settingsBytes = DedicatedProviderSender.Read(root, "native-receiver.json", 8192);
+                var settings = JsonSerializer.Deserialize<DedicatedSubscriptionNativeHost.Settings>(
+                    settingsBytes, QualifiedGateway.Json);
+                if (settings is null ||
+                    settings.Version != 2 ||
+                    settings.MeteredWorkspace is null ||
+                    !string.Equals(settings.QualificationKeySha256, DedicatedProviderSender.Digest(qualSpki),
+                        StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(settings.ListenerCertificateSha256, newDoc.CertificateSha256,
+                        StringComparison.OrdinalIgnoreCase))
+                    return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                        "Sender native-receiver.json does not match the new v2 metered gateway qualification.");
+
+                var nextSettings = settings with
+                {
+                    ReviewedRuntimeVersion = newGateway.ReviewedRuntimeVersion!,
+                    MinimumVerifiedAt = newGateway.VerifiedAt
+                };
+                nextSettingsBytes = JsonSerializer.SerializeToUtf8Bytes(nextSettings, QualifiedGateway.Json);
+                nextReceiverSettingsSha = DedicatedProviderSender.Digest(nextSettingsBytes);
+            }
+
+            PosixPrivateStorage.PublishReceipt(root, "qualification.json", newQualBytes);
+            if (nextSettingsBytes is not null)
+                PosixPrivateStorage.PublishReceipt(root, "native-receiver.json", nextSettingsBytes);
+            PosixPrivateStorage.Sync(root);
+
+            return new BedrockGatewayApplyResult(
+                Applied: true,
+                PreviousEvidenceDigest: previousDigest,
+                NextEvidenceDigest: newGateway.EvidenceDigest,
+                ActiveConfigurationSha256: activeConfigSha,
+                NextReviewedRuntimeVersion: newGateway.ReviewedRuntimeVersion,
+                NextReceiverSettingsSha256: nextReceiverSettingsSha,
+                StatusExpiresAtUtc: newGateway.StatusExpiresAt,
+                ExpiresAtUtc: newGateway.ExpiresAt,
+                FailureCode: BedrockReadinessFailureCode.None,
+                Message: "Bedrock gateway qualification verified and applied atomically.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+            InvalidOperationException or JsonException or CryptographicException or ArgumentException)
+        {
+            return ApplyRefused(BedrockReadinessFailureCode.UnsafeCustodyPermissions,
+                "Bedrock gateway qualification apply was refused.");
+        }
+    }
+
     internal static int Run(string[] args)
     {
         if (OperatingSystem.IsWindows())
@@ -357,24 +467,27 @@ public static class BedrockGatewayRequalification
             return 2;
         }
 
-        if (args.Length < 6)
+        if (args.Length < 8)
         {
-            Console.Error.WriteLine("Usage: provider-requalify-bedrock-gateway SENDER_DIR SIGNING_KEY_PKCS8 PRIOR_QUAL_JSON OUTPUT_QUAL_JSON EXPECTED_PRIOR_CONFIG_SHA256 EXPECTED_NEXT_CONFIG_SHA256 [--validity-seconds N] [--update-receiver-settings]");
+            Console.Error.WriteLine("Usage: provider-requalify-bedrock-gateway CONFIG_COPY QUAL_DER SIGNING_KEY_PKCS8 PRIOR_QUAL_JSON OUTPUT_QUAL_JSON EXPECTED_PRIOR_CONFIG_SHA256 EXPECTED_NEXT_CONFIG_SHA256 EXPECTED_SENDER_ROLE_ARN [--validity-seconds N] [--sts-expires-at ISO8601]");
             return 2;
         }
 
         TimeSpan? validity = null;
-        bool updateReceiverSettings = false;
-        for (int i = 6; i < args.Length; i++)
+        DateTimeOffset? stsExpiresAt = null;
+        for (int i = 8; i < args.Length; i++)
         {
-            if (args[i] == "--update-receiver-settings")
-            {
-                updateReceiverSettings = true;
-            }
-            else if (args[i] == "--validity-seconds" && i + 1 < args.Length &&
-                     int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
+            if (args[i] == "--validity-seconds" && i + 1 < args.Length &&
+                int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
             {
                 validity = TimeSpan.FromSeconds(seconds);
+                i++;
+            }
+            else if (args[i] == "--sts-expires-at" && i + 1 < args.Length &&
+                     DateTimeOffset.TryParse(args[i + 1], CultureInfo.InvariantCulture,
+                         DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsedExpiry))
+            {
+                stsExpiresAt = parsedExpiry;
                 i++;
             }
             else
@@ -385,17 +498,53 @@ public static class BedrockGatewayRequalification
         }
 
         var result = Requalify(new BedrockGatewayRequalificationRequest(
-            SenderDirectory: args[0],
-            QualificationSigningKeyPath: args[1],
-            PriorQualificationPath: args[2],
-            OutputQualificationPath: args[3],
-            ExpectedPriorConfigurationSha256: args[4],
-            ExpectedNextConfigurationSha256: args[5],
-            ValidityWindow: validity,
-            UpdateReceiverSettings: updateReceiverSettings), TimeProvider.System);
+            ConfigurationSnapshotPath: args[0],
+            QualificationPublicKeyPath: args[1],
+            QualificationSigningKeyPath: args[2],
+            PriorQualificationPath: args[3],
+            OutputQualificationPath: args[4],
+            ExpectedPriorConfigurationSha256: args[5],
+            ExpectedNextConfigurationSha256: args[6],
+            ExpectedSenderRoleArn: args[7],
+            StagedSessionExpiresAtUtc: stsExpiresAt,
+            ValidityWindow: validity), TimeProvider.System);
 
         Console.WriteLine(JsonSerializer.Serialize(result, CliJsonOptions));
         return result.Requalified ? 0 : 1;
+    }
+
+    internal static int RunApplyCli(string[] args)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Console.Error.WriteLine("Applying a Bedrock gateway qualification requires supported POSIX storage.");
+            return 2;
+        }
+
+        if (args.Length is < 2 or > 3)
+        {
+            Console.Error.WriteLine("Usage: provider-apply-bedrock-qualification SENDER_DIR NEW_QUAL_JSON [--update-receiver-settings]");
+            return 2;
+        }
+
+        bool updateReceiverSettings = false;
+        if (args.Length == 3)
+        {
+            if (args[2] != "--update-receiver-settings")
+            {
+                Console.Error.WriteLine("Unsupported qualification apply option.");
+                return 2;
+            }
+            updateReceiverSettings = true;
+        }
+
+        var result = Apply(new BedrockGatewayApplyRequest(
+            SenderDirectory: args[0],
+            NewQualificationPath: args[1],
+            UpdateReceiverSettings: updateReceiverSettings), TimeProvider.System);
+
+        Console.WriteLine(JsonSerializer.Serialize(result, CliJsonOptions));
+        return result.Applied ? 0 : 1;
     }
 
     internal static int RunStageCli(string senderDir, string stagingDir, string ledgerDir)
@@ -474,6 +623,39 @@ public static class BedrockGatewayRequalification
         return result.Activated ? 0 : 1;
     }
 
+    private static bool NonCredentialBindingsMatch(
+        DedicatedProviderSender.Configuration config,
+        QualifiedGateway.Document doc,
+        QualifiedGateway.DedicatedMeteredQualification metered) =>
+        config.Route == doc.Native &&
+        config.Tariff == doc.BedrockPricing &&
+        string.Equals(config.AuthorizationKeySha256, metered.AuthorityKeySha256, StringComparison.OrdinalIgnoreCase) &&
+        config.InputTokens == doc.InputTokens &&
+        string.Equals(config.PriceVersion, doc.PriceVersion, StringComparison.Ordinal) &&
+        string.Equals(config.TransportPolicy, doc.TransportPolicy, StringComparison.Ordinal) &&
+        string.Equals(config.ModelRevision, doc.ModelRevision, StringComparison.Ordinal);
+
+    private static byte[] ReadTrustedRegularFile(string path, int maximum)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists || file.LinkTarget is not null ||
+            (file.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new InvalidDataException("Required input file is missing or symlinked.");
+        for (var d = file.Directory; d is not null; d = d.Parent)
+        {
+            if (d.LinkTarget is not null || (d.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("Required input file has a symlinked ancestor directory.");
+        }
+        using var stream = File.OpenRead(path);
+        if (stream.Length is < 1 || stream.Length > maximum)
+            throw new InvalidDataException("Required input file size is invalid.");
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1)
+            throw new InvalidDataException("Required input file changed while reading.");
+        return bytes;
+    }
+
     private static bool TryExportCanonicalP256Spki(byte[] der, out byte[] spki)
     {
         spki = [];
@@ -512,5 +694,8 @@ public static class BedrockGatewayRequalification
         value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
 
     private static BedrockGatewayRequalificationResult Refused(BedrockReadinessFailureCode code, string message) =>
-        new(false, null, null, null, null, null, null, null, null, code, message);
+        new(false, null, null, null, null, null, null, null, code, message);
+
+    private static BedrockGatewayApplyResult ApplyRefused(BedrockReadinessFailureCode code, string message) =>
+        new(false, null, null, null, null, null, null, null, code, message);
 }

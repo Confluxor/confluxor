@@ -1275,7 +1275,7 @@ public sealed class BedrockSetupReadinessEvaluator
                 "Active sender configuration.json SHA-256 differs from the pinned qualified gateway configuration digest.",
                 new(BedrockActionScope.ScopedAdminRenewal,
                     "Re-qualify the signed gateway qualification for the rotated sender configuration.json.",
-                    "Run `Confluxor.Worker provider-requalify-bedrock-gateway` with the offline qualification signing key, update database enrollment/receiver pins, and reload the receiver and Worker.",
+                    "Run `Confluxor.Worker provider-requalify-bedrock-gateway` under the separate qualifier account using only non-secret inputs, then run `Confluxor.Worker provider-apply-bedrock-qualification` under the sender account, update database enrollment/receiver pins, and reload the receiver and Worker.",
                     RequiresMfaOrReauth: false,
                     MutatesAwsIam: false));
         }

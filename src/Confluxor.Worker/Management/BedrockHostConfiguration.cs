@@ -400,7 +400,8 @@ public sealed class BedrockHostConfiguration
 
         return new BedrockSenderControlClient(
             SenderControlEndpoint, SenderControlCertificateSha256,
-            SenderControlRootCaPath, SenderControlTokenPath, transportFactoryOverride);
+            SenderControlRootCaPath, SenderControlTokenPath, transportFactoryOverride,
+            ExpectedAccountId, ExpectedSenderRoleArn);
     }
 
     public void ValidateAgainstGateway(QualifiedGateway? gateway)

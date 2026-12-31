@@ -889,7 +889,7 @@
   },
   {
     "id": "v1-008-bedrock-setup-backend",
-    "count": 49,
+    "count": 52,
     "mode": "dotnet",
     "platform": "posix64",
     "project": "tests/independent/bedrock-setup/BedrockSetupReadiness.csproj",

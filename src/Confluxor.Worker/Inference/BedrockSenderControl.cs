@@ -40,12 +40,14 @@ public static class BedrockSenderControl
     internal sealed record ControlReadinessRequest(
         string? ExpectedAccountId = null,
         string? ExpectedRegion = null,
-        string? ExpectedModelId = null);
+        string? ExpectedModelId = null,
+        string? ExpectedSenderRoleArn = null);
 
     internal sealed record ControlPreflightRequest(
         string AccountId,
         string Region,
-        string ModelId);
+        string ModelId,
+        string? ExpectedSenderRoleArn = null);
 
     internal sealed record ControlStageRequest(
         string AccessKeyId,
@@ -168,6 +170,7 @@ internal sealed class BedrockSenderControlAuthority(
         string? overrideAccount = null;
         string? overrideRegion = null;
         string? overrideModel = null;
+        string? overrideSenderRoleArn = null;
 
         if (preflight)
         {
@@ -181,6 +184,7 @@ internal sealed class BedrockSenderControlAuthority(
             overrideAccount = body.AccountId;
             overrideRegion = body.Region;
             overrideModel = body.ModelId;
+            overrideSenderRoleArn = body.ExpectedSenderRoleArn;
         }
         else
         {
@@ -191,6 +195,7 @@ internal sealed class BedrockSenderControlAuthority(
             overrideAccount = body.ExpectedAccountId;
             overrideRegion = body.ExpectedRegion;
             overrideModel = body.ExpectedModelId;
+            overrideSenderRoleArn = body.ExpectedSenderRoleArn;
         }
 
         // Read metadata without failing on configuration.json drift so /readiness surfaces requalification state.
@@ -202,10 +207,14 @@ internal sealed class BedrockSenderControlAuthority(
                 ? cn
                 : null;
 
-        var expectedAccount = overrideAccount ?? config?.Tariff?.Account ?? qualifiedMeta?.Evidence.BedrockPricing?.Account ?? string.Empty;
-        var expectedRegion = overrideRegion ?? native?.Region ?? string.Empty;
-        var expectedModelId = overrideModel ?? native?.Model ?? string.Empty;
-        var expectedSenderRoleArn = config?.Sender?.AssumedRoleArn ?? string.Empty;
+        var expectedAccount = !string.IsNullOrWhiteSpace(overrideAccount)
+            ? overrideAccount
+            : config?.Tariff?.Account ?? qualifiedMeta?.Evidence.BedrockPricing?.Account ?? string.Empty;
+        var expectedRegion = !string.IsNullOrWhiteSpace(overrideRegion) ? overrideRegion : native?.Region ?? string.Empty;
+        var expectedModelId = !string.IsNullOrWhiteSpace(overrideModel) ? overrideModel : native?.Model ?? string.Empty;
+        var expectedSenderRoleArn = !string.IsNullOrWhiteSpace(overrideSenderRoleArn)
+            ? overrideSenderRoleArn
+            : config?.Sender?.AssumedRoleArn ?? string.Empty;
 
         BedrockTariffInput? tariff = null;
         var srcTariff = config?.Tariff ?? qualifiedMeta?.Evidence.BedrockPricing;
@@ -367,6 +376,8 @@ public sealed class BedrockSenderControlClient
     private readonly string certificateSha256;
     private readonly string rootCaPath;
     private readonly string tokenPath;
+    private readonly string? defaultExpectedAccountId;
+    private readonly string? defaultExpectedSenderRoleArn;
     private readonly Func<HttpMessageHandler>? transportFactoryOverride;
 
     public BedrockSenderControlClient(
@@ -374,7 +385,9 @@ public sealed class BedrockSenderControlClient
         string certificateSha256,
         string rootCaPath,
         string tokenPath,
-        Func<HttpMessageHandler>? transportFactoryOverride = null)
+        Func<HttpMessageHandler>? transportFactoryOverride = null,
+        string? expectedAccountId = null,
+        string? expectedSenderRoleArn = null)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         if (endpoint.Scheme != Uri.UriSchemeHttps ||
@@ -396,16 +409,22 @@ public sealed class BedrockSenderControlClient
         this.rootCaPath = rootCaPath;
         this.tokenPath = tokenPath;
         this.transportFactoryOverride = transportFactoryOverride;
+        defaultExpectedAccountId = expectedAccountId;
+        defaultExpectedSenderRoleArn = expectedSenderRoleArn;
     }
 
     public async Task<BedrockReadinessReport> EvaluateReadinessAsync(
         string? expectedAccountId = null,
         string? expectedRegion = null,
         string? expectedModelId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? expectedSenderRoleArn = null)
     {
         var payload = new BedrockSenderControl.ControlReadinessRequest(
-            expectedAccountId, expectedRegion, expectedModelId);
+            expectedAccountId ?? defaultExpectedAccountId,
+            expectedRegion,
+            expectedModelId,
+            expectedSenderRoleArn ?? defaultExpectedSenderRoleArn);
         var (status, body) = await SendAsync(
             BedrockSenderControl.ReadinessPath, payload, BedrockSenderControl.MaxReadinessResponseBytes, cancellationToken)
             .ConfigureAwait(false);
@@ -416,9 +435,11 @@ public sealed class BedrockSenderControlClient
     }
 
     public async Task<BedrockReadinessReport> EvaluatePreflightAsync(
-        string accountId, string region, string modelId, CancellationToken cancellationToken = default)
+        string accountId, string region, string modelId, CancellationToken cancellationToken = default,
+        string? expectedSenderRoleArn = null)
     {
-        var payload = new BedrockSenderControl.ControlPreflightRequest(accountId, region, modelId);
+        var payload = new BedrockSenderControl.ControlPreflightRequest(
+            accountId, region, modelId, expectedSenderRoleArn ?? defaultExpectedSenderRoleArn);
         var (status, body) = await SendAsync(
             BedrockSenderControl.PreflightPath, payload, BedrockSenderControl.MaxReadinessResponseBytes, cancellationToken)
             .ConfigureAwait(false);

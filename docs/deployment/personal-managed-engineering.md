@@ -465,11 +465,13 @@ Configure `bedrock-setup.json` in sender-routed mode
 `senderControlRootCaPath`, `senderControlTokenPath`) so the Worker delegates
 readiness, preflight, staging, and renewal to the metered receiver over
 loopback TLS 1.3 using the dedicated control bearer (`control-token.sha256`).
-After renewal changes `configuration.json`, run
-`Confluxor.Worker provider-requalify-bedrock-gateway` with the offline
-qualification signing key and `--update-receiver-settings`, update the
-`personalSenders.metered` pin in `selection.json` and database enrollment, and
-restart the stopped profile.
+After renewal changes `configuration.json`, export the non-secret
+`configuration.json` copy to the separate qualifier account and run
+`Confluxor.Worker provider-requalify-bedrock-gateway`, then run
+`Confluxor.Worker provider-apply-bedrock-qualification --update-receiver-settings`
+under the sender account (validating `native-receiver.json` before overwriting
+`qualification.json`), update the `personalSenders.metered` pin in
+`selection.json` and database enrollment, and restart the stopped profile.
 
 After draining an existing deployment through its normal controls, stop and
 start only this named profile. Record the previous approved selection and

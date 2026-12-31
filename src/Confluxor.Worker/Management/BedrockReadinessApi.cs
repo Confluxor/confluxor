@@ -612,6 +612,7 @@ public sealed partial class BedrockReadinessEndpoint
 
         async Task<IResult> HandlePreflight(HttpContext context, Guid workspace)
         {
+            CloseHttp1OnRefusal(context);
             context.Response.Headers.CacheControl = "no-store";
             var request = context.Request;
             if (workspace == Guid.Empty || request.Query.Count != 0)
@@ -620,8 +621,13 @@ public sealed partial class BedrockReadinessEndpoint
             var auth = Authorize(context, workspace, allowPersonalRead: true);
             if (auth.ErrorStatus is { } status) return Results.StatusCode(status);
 
-            var (ok, _, body) = await ReadBoundedJsonAsync<PreflightHttpBody>(
+            var limitStatus = ApplyPerRequestBodyLimit(context, MaxPreflightBodyBytes);
+            if (limitStatus is { } ls) return Results.StatusCode(ls);
+
+            var (ok, tooLarge, body) = await ReadBoundedJsonAsync<PreflightHttpBody>(
                 request, MaxPreflightBodyBytes, context.RequestAborted).ConfigureAwait(false);
+            if (tooLarge)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             if (!ok || body is null ||
                 string.IsNullOrWhiteSpace(body.AccountId) ||
                 string.IsNullOrWhiteSpace(body.Region) ||
@@ -722,6 +728,7 @@ public sealed partial class BedrockReadinessEndpoint
 
         async Task<IResult> HandleStage(HttpContext context, Guid workspace)
         {
+            CloseHttp1OnRefusal(context);
             context.Response.Headers.CacheControl = "no-store";
             var request = context.Request;
             if (workspace == Guid.Empty || request.Query.Count != 0)
@@ -730,8 +737,13 @@ public sealed partial class BedrockReadinessEndpoint
             var auth = Authorize(context, workspace, allowPersonalRead: false);
             if (auth.ErrorStatus is { } status) return Results.StatusCode(status);
 
-            var (ok, _, body) = await ReadBoundedJsonAsync<StageHttpBody>(
+            var limitStatus = ApplyPerRequestBodyLimit(context, MaxStageBodyBytes);
+            if (limitStatus is { } ls) return Results.StatusCode(ls);
+
+            var (ok, tooLarge, body) = await ReadBoundedJsonAsync<StageHttpBody>(
                 request, MaxStageBodyBytes, context.RequestAborted).ConfigureAwait(false);
+            if (tooLarge)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             if (!ok || body is null)
                 return Results.BadRequest();
 
@@ -781,6 +793,7 @@ public sealed partial class BedrockReadinessEndpoint
 
         async Task<IResult> HandleRenew(HttpContext context, Guid workspace)
         {
+            CloseHttp1OnRefusal(context);
             context.Response.Headers.CacheControl = "no-store";
             var request = context.Request;
             if (workspace == Guid.Empty || request.Query.Count != 0)
@@ -789,8 +802,13 @@ public sealed partial class BedrockReadinessEndpoint
             var auth = Authorize(context, workspace, allowPersonalRead: false);
             if (auth.ErrorStatus is { } status) return Results.StatusCode(status);
 
-            var (ok, _, body) = await ReadBoundedJsonAsync<RenewHttpBody>(
+            var limitStatus = ApplyPerRequestBodyLimit(context, MaxRenewBodyBytes);
+            if (limitStatus is { } ls) return Results.StatusCode(ls);
+
+            var (ok, tooLarge, body) = await ReadBoundedJsonAsync<RenewHttpBody>(
                 request, MaxRenewBodyBytes, context.RequestAborted).ConfigureAwait(false);
+            if (tooLarge)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             if (!ok || body is null || string.IsNullOrWhiteSpace(body.ExpectedConfigurationSha256) ||
                 body.ExpectedConfigurationSha256.Length != 64 ||
                 !body.ExpectedConfigurationSha256.All(char.IsAsciiHexDigit))
@@ -1035,13 +1053,52 @@ public sealed partial class BedrockReadinessEndpoint
             DeliverCheckedResponseAsync(actor, projection, payload, current, (_, ct) => begin(ct), token);
     }
 
+    private static void CloseHttp1OnRefusal(HttpContext context)
+    {
+        if (context.Request.Protocol.StartsWith("HTTP/1.", StringComparison.Ordinal))
+        {
+            context.Response.OnStarting(() =>
+            {
+                if (context.Response.StatusCode >= 400 &&
+                    context.Features.Get<IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize == 0)
+                    context.Response.Headers.Connection = "close";
+                return Task.CompletedTask;
+            });
+        }
+    }
+
+    private static int? ApplyPerRequestBodyLimit(HttpContext context, int maxBytes)
+    {
+        var request = context.Request;
+        if (request.Headers.ContainsKey("Content-Encoding"))
+            return StatusCodes.Status400BadRequest;
+        if (request.ContentLength is > 0 && request.ContentLength > maxBytes)
+            return StatusCodes.Status413PayloadTooLarge;
+        var feature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (feature is not null)
+        {
+            if (feature.IsReadOnly)
+                return feature.MaxRequestBodySize == 0 ? StatusCodes.Status503ServiceUnavailable : null;
+            feature.MaxRequestBodySize = maxBytes;
+        }
+        return null;
+    }
+
     private static async Task<(bool Ok, bool TooLarge, T? Value)> ReadBoundedJsonAsync<T>(
         HttpRequest request, int maxBytes, CancellationToken ct)
     {
         if (request.ContentLength is > 0 && request.ContentLength > maxBytes)
             return (false, true, default);
         var buffer = new byte[maxBytes + 1];
-        var read = await request.Body.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false);
+        int read;
+        try
+        {
+            read = await request.Body.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false);
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return (false, true, default);
+        }
         if (read == 0 || read > maxBytes)
             return (false, read > maxBytes, default);
         try

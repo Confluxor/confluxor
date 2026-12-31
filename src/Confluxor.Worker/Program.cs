@@ -68,6 +68,9 @@ if (args is ["provider-activate-subscription-sender", var activationDirectory, v
 if (args.Length > 0 && args[0] == "provider-requalify-bedrock-gateway")
     return Confluxor.Worker.Inference.BedrockGatewayRequalification.Run(args[1..]);
 
+if (args.Length > 0 && args[0] == "provider-apply-bedrock-qualification")
+    return Confluxor.Worker.Inference.BedrockGatewayRequalification.RunApplyCli(args[1..]);
+
 if (args is ["provider-stage-bedrock-sender", var bedrockStageSenderDir, var bedrockStagingDir, var bedrockStageLedgerDir])
     return Confluxor.Worker.Inference.BedrockGatewayRequalification.RunStageCli(
         bedrockStageSenderDir, bedrockStagingDir, bedrockStageLedgerDir);

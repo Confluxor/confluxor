@@ -435,14 +435,26 @@ Renewing `bedrock-sender.json` rewrites `configuration.json`, so the existing
 v6 `dedicated-metered-v1` qualification pin fails closed until requalified.
 Readiness surfaces the drift (`currentConfigurationSha256 !=
 qualifiedConfigurationSha256`) while `/v1/dedicated-metered` refuses dispatch.
-Run `Confluxor.Worker provider-requalify-bedrock-gateway` with the offline
-qualification signing key to re-sign the qualification for the rotated
-`configuration.json` (preserving all non-credential bindings and never
-extending envelope, tariff, local-accounting, or STS expiry), optionally pass
-`--update-receiver-settings`, update database enrollment/selection pins, and
-reload the receiver and Worker. Sender-side CLI staging and activation are also
-available via `provider-stage-bedrock-sender` and
-`provider-activate-bedrock-sender`.
+In sender-routed mode, the Worker forwards its configured `expectedAccountId`
+and `expectedSenderRoleArn` on readiness and preflight checks so role drift
+reports `NotReady`. Requalify using the two-account flow (qualifier signing key
+never resides on the sender or Worker account):
+
+1. Export the non-secret `configuration.json` snapshot, `qualification.der`, and
+   prior `qualification.json` to the separate qualifier account. Run
+   `Confluxor.Worker provider-requalify-bedrock-gateway` with the qualifier's
+   `0600` private signing key and the expected sender role ARN (preserving all
+   non-credential bindings and never extending envelope, tariff,
+   local-accounting, or STS expiry).
+2. Transfer the newly signed qualification JSON to the sender account and run
+   `Confluxor.Worker provider-apply-bedrock-qualification` (optionally with
+   `--update-receiver-settings`). `native-receiver.json` is fully validated
+   before `qualification.json` is published, preventing partial writes on
+   refusal.
+3. Update database enrollment/selection pins and reload the receiver and Worker.
+
+Sender-side CLI staging and activation remain available via
+`provider-stage-bedrock-sender` and `provider-activate-bedrock-sender`.
 
 The dedicated personal subscription sender requests identity encoding together
 with the event-stream media type. A missing encoding or one explicit identity
