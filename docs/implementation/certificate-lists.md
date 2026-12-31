@@ -1,6 +1,6 @@
 # Stored certificate revocation lists (Refs #55)
 
-The library accepts a caller-supplied download function. No runtime uses it yet.
+The library accepts a caller-supplied download function. Only the [credential guard](personal-credential-guard.md#known-limit-certificate-revocation) reads the stored lists, off by default. No runtime refreshes them yet.
 It adds no network client, scheduler, trust anchor or change to connection policy.
 
 For each certificate below the root, refresh visits the HTTP addresses accepted

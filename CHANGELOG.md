@@ -1,5 +1,7 @@
 # Changelog
 
+- The personal credential guard can check the issuers' revocation lists itself (Issue #46). With the new optional setting `revocationListDirectory` it reads the stored lists from that folder and checks them with the same code as the Worker's ChatGPT sign-in. It is off by default, and the guard downloads nothing. The program that stores the lists and the installer's setting are separate work, so the guard still cannot reach the real OpenAI. Tested offline on Linux with made-up issuers, not on macOS. [Details](docs/implementation/personal-credential-guard.md#known-limit-certificate-revocation)
+
 - The personal ChatGPT sender under its own account can start inside the network limit that the installer will give it (Issue #55). Its check for links in the paths of its HTTPS library and certificate lists asked .NET for file attributes. .NET then asked macOS for the account's groups, which the limit refuses, and the sender ended. The check now asks only whether an entry is a link, and refuses the same paths as before. A test in a virtual Mac found this. [Details](docs/implementation/personal-sender.md)
 
 - The personal ChatGPT sender under its own account starts again after a power failure or a crash (Issue #55). It removes its own leftover socket, but only while it holds a lock on its private folder and when nothing answers there. The other senders behave as before. [Details](docs/implementation/personal-sender.md)
