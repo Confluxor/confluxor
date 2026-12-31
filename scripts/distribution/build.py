@@ -19,6 +19,9 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mac_app
+
 ROOT = Path(__file__).resolve().parents[2]
 RIDS = ("osx-arm64", "osx-x64", "linux-arm64", "linux-x64", "win-arm64", "win-x64")
 NOTICE_NAMES = ("LICENSE", "LICENSE-BASE.txt", "NOTICE", "COPYRIGHT", "THIRD-PARTY-NOTICES.md")
@@ -79,7 +82,7 @@ def regular_files(directory):
 
 def bundle_mode(path):
     if path.name in {"confluxor", "Confluxor.Worker", "ConfluxorHost", "DatabaseOperations",
-                     "local-identity-signer", "local-portal", "Confluxor.SubscriptionIngress"}:
+                     "local-identity-signer", "local-portal", "Confluxor", "Confluxor.SubscriptionIngress"}:
         return 0o755
     if path.suffix in {".sh", ".command"} and (os.name == "nt" or path.stat().st_mode & stat.S_IXUSR):
         return 0o755
@@ -426,6 +429,7 @@ def build(args):
                          "-module-cache-path", str(scratch / "swift-module-cache"),
                          str(source / "deploy/distribution/native" / swift_source), "-o", str(runtime / executable)],
                         source, env)
+                mac_app.build(source, runtime, scratch / "app", args.version, env)
 
             if portal:
                 shutil.copytree(portal, runtime / "console")

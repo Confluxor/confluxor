@@ -219,9 +219,11 @@ internal sealed partial class LocalDirectorySourceCapture
                 var name = Path.GetFileName(path);
                 var valid = prefix == "pack"
                     ? name.StartsWith("pack-", StringComparison.Ordinal) && name.LastIndexOf('.') is var dot && dot > 5 &&
-                        name[dot..] is ".idx" or ".pack" && (Hex(name[5..dot], 40) || Hex(name[5..dot], 64))
+                        name[dot..] is ".idx" or ".pack" or ".rev" && (Hex(name[5..dot], 40) || Hex(name[5..dot], 64))
                     : Hex(name, 38) || Hex(name, 62);
                 if (!valid) throw new InvalidDataException("Unsupported Git object storage entry.");
+                // Git rebuilds a reverse index from its pack index, so it is not captured.
+                if (prefix == "pack" && name.EndsWith(".rev", StringComparison.Ordinal)) continue;
                 using var gitObject = PosixPrivateStorage.OpenSourceFile(root, $".git/objects/{prefix}/{name}");
                 var length = gitObject.Length;
                 if (length <= 0 || length > MaxGitObjects - total) throw new InvalidDataException("Git object capture exceeds its byte bound.");
