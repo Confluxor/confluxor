@@ -28,6 +28,9 @@ internal sealed class PersonalSenderStart
             ? new(service, route, clock) : throw new InvalidDataException("The personal sender's installed files do not match.");
     }
 
+    internal PersonalGuardedRoute Guard(Func<Func<Socket, Uri, HttpMessageHandler>> prepare) =>
+        new(Service, Route.Trust.Binding, Proofs.Verifier, new PersonalGuardClient(Service), prepare);
+
     /// <summary>Only the offline checks name another client.</summary>
     internal PersonalGuardedRoute Guard(Func<Socket, Uri, HttpMessageHandler> transport, PersonalGuardClient? guard = null) =>
         new(Service, Route.Trust.Binding, Proofs.Verifier, guard ?? new PersonalGuardClient(Service), transport);
