@@ -430,6 +430,27 @@ await Check("a withdrawal during a failing reactivation's rollback still wins an
         }
     return Task.CompletedTask;
 });
+await Check("a failing reactivation that cannot switch a service off again reports it and is never enough for a second run", () =>
+{
+    foreach (var (first, then, report) in new[]
+    {
+        ($"bootstrap system /Library/LaunchDaemons/{Sender}.plist", "disable system/" + Sender, $"macOS may start {Sender} again after a restart."),
+        ("print system/" + Sender, "bootout system/" + Sender, $"{Sender} may still be running.") // It runs, although macOS did not say so at first.
+    })
+    {
+        var f = Withdrawn();
+        f.Broken = first;
+        f.Before = command => { if (command == then) f.Broken = then; };
+        var result = f.Stop().Reactivate();
+        Require(!result.Done && result.Problems.Contains(report) && result.Problems[^1] == "Run withdraw again." && f.Marked, $"{then}: {string.Join('|', result.Problems)}");
+        (f.Broken, f.Before) = (null, null);
+        f.Clock.Now += TimeSpan.FromHours(1);
+        f.Commands.Clear();
+        Require(!f.Stop().Reactivate().Done && f.Commands.Count == 0, then + ": reactivated");
+        f.Withdraws();
+    }
+    return Task.CompletedTask;
+});
 await Check("a second withdrawal that cannot write its note does not leave the first one's time", () =>
 {
     var f = Withdrawn();

@@ -52,7 +52,8 @@ sudo Confluxor.CredentialGuard reactivate GUARD_SETTINGS SENDER_SETTINGS
 - The session at OpenAI ends only when the guard starts again, and only if OpenAI answers within a few seconds. Without a connection it can stay open there, although this Mac no longer has the sign-in. To end it at once, the owner signs out before the stop, or ends the session on OpenAI's own page.
 - Uncertain calls can be settled only after the reactivation, because the Host asks the sender for the outcome.
 - It covers only the sender with its own account. In today's form the owner's account has the sender's folder, so every program of the owner could undo a stop.
-- A reactivation can hang and go on later. If `withdraw` answered that it is not complete, always run it again: a withdrawal that could write neither the file nor the note leaves nothing that the reactivation could notice. If the reactivation had already finished its last check, it can still answer `Reactivated.` although both services are off. If a reactivation is killed with `SIGKILL` while `launchctl` is running, that child process does not hold the lock and may still finish, though `withdrawn` stays in place and the sender still refuses every call.
+- A reactivation can hang and go on later. If `withdraw` answered that it is not complete, always run it again: a withdrawal that could write neither the file nor the note leaves nothing that the reactivation could notice. If the reactivation had already finished its last check, it can still answer `Reactivated.` although both services are off.
+- If a reactivation is killed with `SIGKILL` while `launchctl` runs, that `launchctl` does not hold the lock and may still finish. While `withdrawn` is there, the sender refuses every call. If the guard was already starting, `withdrawn` is gone and both services can run, as after a complete reactivation: no call can start until the owner has signed in and confirmed again. A `withdraw` that runs meanwhile can say `Withdrawn.` although macOS starts one of the services again after a restart. The sender still refuses every call, and running `withdraw` again switches both off.
 - "Ended" means that macOS no longer has the service loaded. The command does not look for a program that somebody started in another way.
 - Removing the installation also ends a withdrawal. A new installation has a new guard key and no sign-in. An installation that fails and undoes itself does not end a withdrawal.
 - `withdraw-subscription-authority` in the Host is something else: it switches off the row in the database, and does not change.
@@ -72,7 +73,7 @@ sudo Confluxor.CredentialGuard reactivate GUARD_SETTINGS SENDER_SETTINGS
 python3 -I -B tests/independent/emergency-stop/test_emergency_stop.py
 ```
 
-39 checks, less than a minute. They are written for macOS and Linux and have only run on macOS so far. Real: the files, the guard's sign-in and the lock on its folder. Stand-ins: macOS's service control and OpenAI. One account plays all of them.
+40 checks, less than a minute. They are written for macOS and Linux and have only run on macOS so far. Real: the files, the guard's sign-in and the lock on its folder. Stand-ins: macOS's service control and OpenAI. One account plays all of them.
 
 ```bash
 python3 -I -B tests/independent/emergency-stop/test_stop_path.py --library BRIDGE --library-sha256 HEX --openssl OPENSSL --openssl-sha256 HEX
