@@ -50,6 +50,8 @@ Without the settings, the existing rules apply: one account in the owner's home 
 7. Use up the one-use permit. Immediately before this, the withdrawal, the proof and the deadline are checked again. The proof must also last 15 more seconds, or until the permit's deadline if that is sooner. Otherwise the start was too slow, and the reason is `proof-ends-soon`.
 8. Send over the open connection.
 
+After step 2, the guarded sender takes a turn for the work until it finishes recording the result. A second request for that work, even with another dispatch, gets `UnknownProviderOutcome` and leaves the permit alone. An outcome read returns a saved result first. Otherwise it takes the same turn before fencing unused work, or returns 404 if the turn is busy. The turn is local to one sender. Only the shared ledger decides which call can send.
+
 **If a personal Build call ends anywhere from step 3 up to the one-use permit:** nothing was sent. This covers refusals, a withdrawal, the deadline, a database error and any other failure. The sender closes the connection, records the work permit as "not sent" with the existing fence, and logs only the dispatch and a fixed reason. As with today's refusals before a send, that work can never be sent later. A retry needs new work.
 
 **After the permit is used up**, a failure stays uncertain, as today, and the call is never repeated.

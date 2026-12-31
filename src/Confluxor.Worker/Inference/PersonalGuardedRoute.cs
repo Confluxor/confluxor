@@ -19,6 +19,29 @@ internal sealed class PersonalGuardedRoute(PersonalSenderService service, Sender
 
     internal PersonalSenderService Service => service;
 
+    // Keep a local refusal or outcome read from fencing a call before it reaches the ledger.
+    private readonly HashSet<Guid> running = [];
+
+    internal IDisposable? TakeTurn(Guid work)
+    {
+        lock (running) return running.Add(work) ? new Turn(running, work) : null;
+    }
+
+    private sealed class Turn(HashSet<Guid> running, Guid work) : IDisposable
+    {
+        private bool released;
+
+        public void Dispose()
+        {
+            lock (running)
+            {
+                if (released) return;
+                running.Remove(work);
+                released = true;
+            }
+        }
+    }
+
     /// <summary>The proof that the Worker sent beside the permit, or null unless there is exactly one of an allowed size.</summary>
     internal static byte[]? ReadProof(IHeaderDictionary headers) =>
         headers.TryGetValue(ProofHeader, out var values) && values is [{ Length: > 0 and <= SenderProof.MaximumEnvelopeBytes } proof] &&

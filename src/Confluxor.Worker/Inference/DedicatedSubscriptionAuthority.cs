@@ -91,6 +91,8 @@ internal sealed class DedicatedSubscriptionAuthority(
         // Host reconciles only an uncertain dispatch. A personal Build permit that no send ever claimed
         // is fenced here, so it is provably not sent and can never be sent later.
         if (gateway.PersonalBuildBudget is null || !binding.PersonalProviderManagedSubscription) return null;
+        using var turn = Guarded?.TakeTurn(binding.Job);
+        if (Guarded is not null && turn is null) return null;
         var fence = ExclusiveProviderDispatch.UnclaimedFenceDigest(binding);
         if (ExclusiveProviderDispatch.FenceUnclaimedSubscription(configuration, binding, fence, fence, limit) is not { } fenced)
             return null;
@@ -170,6 +172,12 @@ internal sealed class DedicatedSubscriptionAuthority(
         var sender = new DedicatedProviderSender(directory, gateway.Clock, FixtureTransport ?? CreateTransport, PinnedPersonalTransport);
         DedicatedSubscriptionHandoff.Receipt? notSent = null;
         var permitDigest = DedicatedProviderSender.Digest(exactBody);
+        using var turn = Guarded?.TakeTurn(scope.WorkId);
+        if (Guarded is not null && turn is null)
+        {
+            Report(scope.Dispatch, "launch", "already-running");
+            return new(scope.Dispatch, permitDigest, ExecutionStatus.UnknownProviderOutcome, null, null);
+        }
         var journalLimit = PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes;
         ExecutionResult result;
         try

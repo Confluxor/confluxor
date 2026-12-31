@@ -64,12 +64,55 @@ internal static class SendingChecks
             var again = await f.Receive();
             Require(again?.Status != ExecutionStatus.Succeeded && again?.NotSent != true && f.Sent == 1, "a second send or a false 'not sent'");
         });
+        foreach (var stage in new[] { "token", "connect", "scheduler" })
+            await Case($"duplicates and an outcome read leave the first call alone at {stage}", async f =>
+            {
+                var first = await WhileHeld(f, stage, async () =>
+                {
+                    var duplicate = await f.Receive();
+                    var badProof = await f.Receive("{}"u8.ToArray());
+                    var outcome = await f.Outcome();
+                    Unknown(f, duplicate);
+                    Unknown(f, badProof);
+                    Require(outcome is (404, null) && !Directory.Exists(f.Claim), "outcome read fenced a running call");
+                });
+                Is(first, ExecutionStatus.Succeeded);
+                Require(f.Sent == 1 && await f.Outcome() is (200, { Status: ExecutionStatus.Succeeded, NotSent: false }),
+                    "missing successful outcome");
+            });
+        await Case("a different dispatch for the same work leaves the first call alone", async f =>
+        {
+            var first = await WhileHeld(f, "scheduler", async () =>
+            {
+                f.NewDispatch();
+                Unknown(f, await f.Receive());
+                Require(!Directory.Exists(f.Claim), "the other dispatch claimed the work");
+            });
+            Is(first, ExecutionStatus.Succeeded);
+            Require(f.Sent == 1, "expected one send");
+        });
+        await Case("after a duplicate the guard can still refuse the first call as not sent", async f =>
+        {
+            var first = await WhileHeld(f, "token", async () =>
+            {
+                Unknown(f, await f.Receive());
+                Require(!Directory.Exists(f.Claim), "duplicate claimed the work");
+            }, refuse: true);
+            Require(first is { NotSent: true } && f.Sent == 0 && await f.Outcome() is (200, { NotSent: true }),
+                "missing guard refusal");
+        });
+        await Case("an outcome read fences work that never started", async f =>
+        {
+            Require(await f.Outcome() is (200, { NotSent: true }) && Directory.Exists(f.Claim), "unused permit not fenced");
+            Require(await f.Receive() is { Status: not ExecutionStatus.Succeeded } && f.Sent == 0, "sent after the fence");
+        });
+
         foreach (var apart in new[] { false, true })
             await Case(apart ? "the same dispatch at the same moment in two senders that share only the permit ledger is sent exactly once"
-                : "the same dispatch twice at the same moment is never sent twice, and never called unsent when it was sent", async f =>
+                : "the same dispatch twice at the same moment is sent exactly once", async f =>
             {
-                // With a shared proof checker the second request usually stops early and records the work as not sent. Then the first
-                // one sends nothing either. Apart, both wait for each other just before the claim, so that only the claim can decide.
+                // In one sender only the first request should reach the claim. In two senders both wait just
+                // before the claim so that only the shared ledger can decide.
                 // Many rounds, because a claim that looks first and creates afterwards fails only now and then.
                 using var together = new Barrier(2);
                 if (apart) f.OnScheduler = () => Require(together.SignalAndWait(TimeSpan.FromSeconds(10)), "only one request came as far as the claim");
@@ -78,7 +121,7 @@ internal static class SendingChecks
                     var both = await Task.WhenAll(Task.Run(() => f.Receive(apart: apart)), Task.Run(() => f.Receive(apart: apart)));
                     var after = f.Steps.Count(step => step == "send");
                     var (sent, answers, unsent) = (after - before, both.Count(receipt => receipt?.Status == ExecutionStatus.Succeeded), both.Count(receipt => receipt?.NotSent == true));
-                    Require((sent, answers, unsent) is (1, 1, 0) || !apart && (sent, answers, unsent) is (0, 0, 1),
+                    Require((sent, answers, unsent) is (1, 1, 0),
                         $"round {round}: sent {sent} times, {answers} answers, {unsent} times called unsent");
                     before = after;
                     f.NewDispatch(newWork: true);
@@ -429,6 +472,39 @@ internal static class SendingChecks
 
     [DllImport("libc")] private static extern nint write(int file, byte[] bytes, nint count);
 
+    private static void Unknown(Fixture f, DedicatedSubscriptionHandoff.Receipt? receipt) =>
+        Require(receipt is { Status: ExecutionStatus.UnknownProviderOutcome, NotSent: false, Text: null, Usage: null } &&
+            receipt.Dispatch == f.Permit.Scope.Dispatch && receipt.PermitSha256 == DedicatedProviderSender.Digest(f.PermitBytes),
+            $"expected unknown for this permit, got {receipt?.Status}, NotSent={receipt?.NotSent}");
+
+    private static async Task<DedicatedSubscriptionHandoff.Receipt?> WhileHeld(Fixture f, string stage, Func<Task> during, bool refuse = false)
+    {
+        var timeout = TimeSpan.FromSeconds(10);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        void Hold()
+        {
+            if (reached.TrySetResult()) Require(release.Wait(timeout), "first call was never released");
+        }
+        if (stage == "token") f.OnToken = () => { Hold(); return refuse ? Refuse("busy") : null; };
+        else if (stage == "connect") f.OnConnect = () => { Hold(); return Done; };
+        else f.OnScheduler = Hold;
+
+        var first = Task.Run(() => f.Receive());
+        DedicatedSubscriptionHandoff.Receipt? receipt;
+        try
+        {
+            await reached.Task.WaitAsync(timeout);
+            await during().WaitAsync(timeout);
+        }
+        finally
+        {
+            release.Set();
+            receipt = await first.WaitAsync(timeout);
+        }
+        return receipt;
+    }
+
     private const string Done = """{"version":1}""";
     private static string Refuse(string reason) => $$"""{"version":1,"refused":"{{reason}}"}""";
     private static string Hex(char value) => new(value, 64);
@@ -583,6 +659,18 @@ internal static class SendingChecks
             finally { Console.SetError(log); log.Write(own.ToString()); }
             Require(receipt is { NotSent: true } && Sent == 0, "not provably unsent: " + receipt);
             Require(reason is null || own.ToString().Contains($"stage={stage} reason={reason}\n", StringComparison.Ordinal), own.ToString());
+        }
+
+        internal async Task<(int Status, DedicatedSubscriptionHandoff.Receipt? Receipt)> Outcome()
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Scheme = "https";
+            context.Request.ContentType = DedicatedSubscriptionHandoff.OutcomeMediaType;
+            context.Request.Headers.Authorization = "Bearer " + Handoff;
+            context.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(Permit.DispatchBinding, QualifiedGateway.Json));
+            var result = await Authority().HandleAsync(context);
+            return result is IValueHttpResult { Value: DedicatedSubscriptionHandoff.Outcome outcome }
+                ? (200, outcome.Receipt) : ((result as IStatusCodeHttpResult)?.StatusCode ?? 0, null);
         }
 
         internal async Task<(int Status, long Read)> Post(string[] proofs)
