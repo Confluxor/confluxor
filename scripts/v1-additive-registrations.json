@@ -853,6 +853,75 @@
     ]
   },
   {
+    "id": "v1-onboarding-practice-check",
+    "count": 39,
+    "mode": "dotnet",
+    "platform": "darwin-arm64",
+    "tools": ["git", "docker"],
+    "project": "tests/independent/onboarding/PracticeCheck/PracticeCheck.csproj"
+  },
+  {
+    "id": "v1-onboarding-local-portal-setup",
+    "count": 1,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "command": ["tests/independent/onboarding/local_portal_setup_check.py"]
+  },
+  {
+    "id": "v1-macos-portal-menu",
+    "count": 1,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "tools": ["swiftc", "openssl"],
+    "command": ["tests/independent/native-portal/portal_menu_check.py"]
+  },
+  {
+    "id": "v1-macos-app",
+    "count": 6,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "tools": ["swiftc", "iconutil", "pkgbuild", "productbuild", "pkgutil"],
+    "command": ["tests/independent/native-portal/mac_app_check.py"]
+  },
+  {
+    "id": "v1-43-macos-uninstaller-contract",
+    "count": 6,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/macos_lifecycle_check.py", "-v"]
+  },
+  {
+    "id": "v1-43-macos-lifecycle-behaviour",
+    "count": 15,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/macos_lifecycle_behaviour_check.py", "-v"]
+  },
+  {
+    "id": "v1-51-macos-guide",
+    "count": 7,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/macos_guide_check.py", "-v"]
+  },
+  {
+    "id": "v1-45-provider-logout",
+    "count": 24,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/provider-logout/ProviderLogoutChecks/ProviderLogoutChecks.csproj",
+    "terminal": "Provider local sign-out: 24 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-provider-sign-in",
+    "count": 85,
+    "mode": "dotnet",
+    "project": "tests/independent/provider-sign-in/ProviderSignIn.csproj",
+    "runOnly": true,
+    "platform": "posix64",
+    "terminal": "Provider sign-in checks: 85 passed, 0 failed, 0 skipped."
+  },
+  {
     "id": "v1-005-oauth-revocation-lists",
     "count": 63,
     "mode": "dotnet",
