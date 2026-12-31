@@ -10,6 +10,11 @@
 
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
+- Repair local verification: the portal browser suite signs in again against its synthetic
+  server, its visual references and one locator match the current screens, and the portable
+  .NET suites that declare their own sources and projects build again.
+  On narrow screens the reporting window's filter list now fills its row, so the apply button
+  no longer wraps when the browser measures that list a few pixels wider.
 - Refuse a Build of an imported issue whose text is over 8,192 UTF-8 bytes when the Build is
   requested. No run is created, and the CLI and portal say to shorten or split the issue.
   Previously the request was accepted and a later step failed without naming the length.
