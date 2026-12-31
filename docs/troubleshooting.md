@@ -2,6 +2,29 @@
 
 For current Build configuration, review findings, bounded revision and recovery semantics, see [current Build lifecycle](architecture/build-lifecycle-current.md). A GitHub repository transfer can invalidate exact pinned repository names and branch policies even if a legacy URL redirects. Verify the numeric repository ID, the canonical `Confluxor/confluxor` name, selected branch/commit, enrolled identity and independently approved source/publication selection; do not bypass signature, source revision or credential checks. Private checkpoint and governance commands still contain historical identifiers and require a separately authorized tooling migration.
 
+## Codex adapter tests fail with `Codex app-server exited` or `AuthenticationUnavailable` on macOS
+
+Cause: .NET is installed outside `/usr/local/share/dotnet`, for example by Homebrew. The test
+fixtures start the test executable with an empty environment, so `DOTNET_ROOT` is lost and the
+executable exits with code 131 before running.
+
+Remedy: use the official .NET installer, or check the suite as a self-contained build:
+
+```sh
+dotnet publish tests/Confluxor.Providers.Codex.Tests/Confluxor.Providers.Codex.Tests.csproj -r osx-arm64 --self-contained true -c Debug -o /private/tmp/codex-tests
+/private/tmp/codex-tests/Confluxor.Providers.Codex.Tests
+```
+
+## Practice setup reports `The check command failed`
+
+The portal keeps what was entered and shows the end of the command's output. The command is
+tried under the same limits as a Build: a copy of the captured files only, no network, an
+unprivileged user, a read-only system and 30 seconds. A command that writes outside the
+working directory, needs the network, or needs tools missing from the image fails here.
+
+Remedy: use a command that only reads and writes inside the working directory, or name a
+container image that already holds the tools. Nothing was written to the chosen folder.
+
 ## `candidate approve` answers `interactive-approval-required`
 
 A one-shot command never offers the approval prompt. Open the interactive shell with
@@ -65,6 +88,17 @@ without a dispatch, then call `POST …/continue/recovery` without `uncertain`, 
 that attempt. See [Continuing a run whose grant lapsed between
 stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 To avoid the trigger, do not start a manual synchronization while a stage is being sent.
+
+## A Build request is refused because the issue text is too long
+
+The CLI reports `issue-text-too-long`, and the portal shows the same explanation. Cause:
+the imported issue's description is over 8,192 UTF-8 bytes. Accented letters and emoji use
+more than one byte each.
+The API answers 409 with `InputLimitExceeded`. No run was created and nothing was sent.
+
+Remedy: shorten the issue or split it into smaller issues, synchronize the source, then
+request the Build again with the new task revision. Repeating the same request cannot succeed.
+A request from the GitHub label trigger is refused too, with a 409 that does not name the length.
 
 ## A Build run is Blocked with InputLimitExceeded
 

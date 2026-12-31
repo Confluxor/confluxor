@@ -37,6 +37,37 @@ targets and live-provider routes retain their own qualification gates.
    project can indicate absent membership or a mismatched account. Verify
    those with the administrator before changing anything.
 
+## Try a practice run in the personal portal
+
+In a named profile that was prepared for offline rehearsal and has no
+engineering setup yet, the native portal offers a practice run once a
+workspace and project exist. It needs Docker, the check image and the Confluxor
+command line client (on macOS, the `confluxor-cli` package).
+
+With the macOS runtime package, prepare and open such a profile from Terminal,
+using a name of your choice:
+
+```sh
+/Applications/Confluxor/host/ConfluxorHost local --profile practice prepare --rehearsal
+/Applications/Confluxor/host/ConfluxorHost local --profile practice start --engineering-setup
+/Applications/Confluxor/host/ConfluxorHost local --profile practice portal
+```
+
+1. Choose **Set up a practice run** for the built-in sample repository, or
+   **Use my own folder** and choose your project folder in the macOS panel.
+2. For your own folder, pick up to 32 files under `src` that may receive
+   proposals, and enter the check command. Setup tries it once under the same
+   limits as a Build: a copy of the captured files in a container without
+   network access, as an unprivileged user, on a read-only system, for at most
+   30 seconds. In a Git repository the files must be committed.
+3. Confirm in the macOS dialog. The service restarts and the window reopens.
+4. Open **Projects**, then **Project intent from a prompt**. Record, capture
+   source and execute, then read the review.
+
+The practice run uses no provider. It accepts any wording and returns a fixed
+change: for your own folder, one comment line in a proposed copy of one file.
+It does not write into your folder. It does not connect a real provider.
+
 ## Review the first task
 
 Use a short approved prompt file for a direct task, or use the ID and

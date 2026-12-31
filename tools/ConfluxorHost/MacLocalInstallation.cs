@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -10,6 +11,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Confluxor.Persistence.PostgreSql;
 using Confluxor.Core.Scheduling;
@@ -17,7 +19,7 @@ using System.Text.Json.Serialization;
 
 namespace Confluxor.Host;
 
-internal sealed class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
+internal sealed partial class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
 {
     private const string Launchctl = "/bin/launchctl";
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -92,6 +94,18 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             try
             {
                 await installation.Run(arguments, interrupted.Token);
+                string[]? practiceStart = null;
+                Func<CancellationToken, Task>? afterStart = null;
+                installation.TakePracticeRestart(ref practiceStart, ref afterStart);
+                if (practiceStart is not null && afterStart is not null)
+                {
+                    // The window has closed, so the installation lock is free for an ordinary restart.
+                    Console.WriteLine("Restarting with the practice setup. If it does not start, run local start --engineering-setup.");
+                    await installation.Run(["stop"], interrupted.Token);
+                    await installation.Run(practiceStart, interrupted.Token);
+                    await afterStart(interrupted.Token);
+                    await installation.Run(["portal"], interrupted.Token);
+                }
                 return 0;
             }
             finally
@@ -406,7 +420,14 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
                 throw new LocalSetupException("Start Confluxor using your macOS account before opening the personal portal.");
             await WaitForWorker(workerPort, token);
             VerifyPrivateFile(FilePath("management-ca.pem"), 32768);
-            await OpenLocalPortal(workerPort, token);
+            while (true)
+            {
+                await OpenLocalPortal(workerPort, configuration?.Rehearsal == true, token);
+                Task<bool>? setup = null;
+                ComposeRequestedPractice(deployment, token, ref setup);
+                // A setup that failed reopens the window, which shows the reason.
+                if (setup is null || !await setup) break;
+            }
             return;
         }
         if (arguments[0] == "stop")
@@ -746,7 +767,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         new FileInfo(path) is { Exists: true, LinkTarget: null } &&
         (File.GetUnixFileMode(path) & UnixFileMode.UserExecute) != 0;
 
-    private async Task OpenLocalPortal(int port, CancellationToken token)
+    private async Task OpenLocalPortal(int port, bool rehearsal, CancellationToken token)
     {
         var start = new ProcessStartInfo(Portal) { UseShellExecute = false };
         start.Environment.Clear();
@@ -755,8 +776,12 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         start.ArgumentList.Add(FilePath("management-ca.pem"));
         if (profileName is not null)
             start.ArgumentList.Add(profileName);
+        var answers = false;
+        AddPracticeArguments(rehearsal, start.ArgumentList, ref answers);
+        start.RedirectStandardOutput = answers;
         using var process = System.Diagnostics.Process.Start(start)
             ?? throw new LocalSetupException("The Confluxor local portal could not open.");
+        var output = answers ? process.StandardOutput.ReadToEndAsync(token) : null;
         try
         {
             await process.WaitForExitAsync(token);
@@ -768,7 +793,14 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
         }
         if (process.ExitCode != 0)
             throw new LocalSetupException("The Confluxor local portal refused the selected loopback service.");
+        if (output is not null) TakePracticeAnswer(await output);
     }
+
+    // MacLocalPractice.cs implements these. A build without that file offers no practice run.
+    partial void AddPracticeArguments(bool rehearsal, Collection<string> arguments, ref bool answers);
+    partial void TakePracticeAnswer(string output);
+    partial void ComposeRequestedPractice(Guid deployment, CancellationToken token, ref Task<bool>? setup);
+    partial void TakePracticeRestart(ref string[]? start, ref Func<CancellationToken, Task>? afterStart);
 
     [SupportedOSPlatform("macos")]
     private void EnsureLocalAccount()
