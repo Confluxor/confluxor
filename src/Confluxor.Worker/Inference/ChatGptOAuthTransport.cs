@@ -45,9 +45,9 @@ internal static class ChatGptOAuthTransport
             hash is not { Length: 64 } || !hash.All(char.IsAsciiHexDigit))
             throw new InvalidOperationException("OAuth trust inputs require exact paths and SHA-256 pins.");
         for (var directory = new DirectoryInfo(Path.GetDirectoryName(path)!); directory is not null; directory = directory.Parent)
-            if (!directory.Exists || (directory.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (!directory.Exists || HybridCurlTransport.IsLink(directory))
                 throw new InvalidOperationException("The OAuth trust path is not canonical.");
-        if ((File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
+        if (HybridCurlTransport.IsLink(new FileInfo(path)) || Directory.Exists(path))
             throw new InvalidOperationException("The OAuth trust input must be a regular file.");
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (input.Length <= 0 || input.Length > maximumBytes)

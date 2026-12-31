@@ -7,6 +7,8 @@ using Confluxor.Worker.Management;
 if (OperatingSystem.IsWindows() || PosixPrivateStorage.User == 0)
     throw new InvalidOperationException("Run as a non-root macOS or Linux user.");
 
+if (RestartChecks.Inside(args) is { } inside) return inside;
+
 // A short real path: macOS links /tmp, and a private socket's name may use at most 104 bytes.
 var fixture = Directory.CreateDirectory(Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : "/tmp",
     "ps-" + Guid.NewGuid().ToString("N")[..8]), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
@@ -19,6 +21,7 @@ try
     if (args is [] or ["worker"]) await WorkerChecks.Run(checks);
     if (args is [] or ["start"]) await StartChecks.Run(checks);
     if (args is [] or ["launch"]) await LaunchChecks.Run(checks);
+    if (args is [] or ["restart"]) await RestartChecks.Run(checks);
     Console.WriteLine($"Personal sender: {checks.Passed} passed, {checks.Failed} failed, {checks.Skipped} skipped.");
     return checks.Failed == 0 && checks.Passed > 0 ? 0 : 1;
 }

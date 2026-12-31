@@ -2,6 +2,7 @@ using Confluxor.Core;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -567,9 +568,28 @@ internal static class DedicatedSubscriptionNativeHost
 
         internal void RequireUnusedSocket()
         {
+            if (guarded is not null) RemoveLeftoverSocket();
             if (socketDirectory is null || !CurrentSocketDirectory() ||
                 !PosixPrivateStorage.IsSourcePathAbsent(socketDirectory, "receiver.sock"))
                 throw Refused();
+        }
+
+        // A power failure or a killed sender leaves its socket behind, and macOS starts the service again. The lock on the
+        // private folder lasts until this program ends, however it ends. So the old socket has no owner, and in addition
+        // nothing may answer there. Only the sender under its own account does this. The others still refuse any old file.
+        private void RemoveLeftoverSocket()
+        {
+            if (socketDirectory is null || !CurrentSocketDirectory() || !PosixPrivateStorage.TryLock(socketDirectory)) throw Refused();
+            if (!File.Exists(MacSocket)) return;
+            using var probe = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            try { probe.Connect(new UnixDomainSocketEndPoint(MacSocket)); }
+            catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionRefused)
+            {
+                PosixPrivateStorage.RemoveReceipt(socketDirectory, "receiver.sock");
+                return;
+            }
+            catch (SocketException) { }
+            throw Refused();
         }
 
         private bool CurrentSocketDirectory()

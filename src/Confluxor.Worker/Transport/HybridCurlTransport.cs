@@ -47,6 +47,11 @@ internal sealed class HybridCurlTransport
 
     internal static HybridCurlTransport RequireConfigured() => Configured.Value;
 
+    /// <summary>Whether an entry is a link. Outside Windows this must not read the entry's attributes: .NET then asks macOS for
+    /// the account's groups, and the personal sender's network limit closes that service.</summary>
+    internal static bool IsLink(FileSystemInfo entry) =>
+        OperatingSystem.IsWindows() ? entry.Exists && (entry.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Device)) != 0 : entry.LinkTarget is not null;
+
     internal static HybridCurlTransport Load(string? path, string? digest)
     {
         if (path is null || !Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
@@ -54,11 +59,10 @@ internal sealed class HybridCurlTransport
             throw new InvalidOperationException("Strict HTTPS requires an operator-pinned native transport.");
 
         for (var ancestor = new DirectoryInfo(Path.GetDirectoryName(path)!); ancestor is not null; ancestor = ancestor.Parent)
-            if (!ancestor.Exists || (ancestor.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (!ancestor.Exists || IsLink(ancestor))
                 throw new InvalidOperationException("The native HTTPS installation must use a canonical path.");
 
-        var attributes = File.GetAttributes(path);
-        if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
+        if (IsLink(new FileInfo(path)) || Directory.Exists(path))
             throw new InvalidOperationException("The native HTTPS library must be a regular file.");
         using var library = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (library.Length is <= 0 or > 64 * 1024 * 1024 ||
