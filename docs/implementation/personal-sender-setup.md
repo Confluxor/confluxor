@@ -4,6 +4,7 @@ Status: parts 1 and 2 of 4 are built ([issue #55](https://github.com/Confluxor/c
 
 - **Part 1** passed all 16 checks as an administrator in a virtual Mac with macOS 27.3.1 on 30 and 31 December 2026: real accounts and services, 80 setups and removals killed at different moments, two real restarts, and a withdrawal by the emergency stop. It has never run on a real Mac.
 - **Part 2** passed as an administrator in the same virtual Mac on 31 December 2026, with stand-ins for OpenAI, the browser and Touch ID: the sign-in, the confirmation, `finish`, the running sender, its start after a kill and after a hard power-off, the sign-out, the emergency stop, a hostile program with the sender's account that puts links in the place of its files, and `finish` killed at 25 different moments. Removals stop there while nobody answers [macOS's question](../troubleshooting.md#the-chatgpt-removal-does-not-continue), and work when they are repeated. It has never run on a real Mac.
+- **Part 3** has begun. The Mac Host reader checks the installer's [public route](personal-sender.md#the-workers-public-route), calculates its lasting identity and prepares the two Worker settings. Only the offline checks compile the reader so far, and all 43 Host route checks and 35 sender settings checks passed on macOS with the changes based on `4ce2b140`.
 - **A real sign-in is not possible yet**, because the guard still refuses the real OpenAI, see [known limit](personal-credential-guard.md#known-limit-certificate-revocation).
 
 | Part | What it adds |
