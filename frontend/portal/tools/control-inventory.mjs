@@ -23,6 +23,7 @@ const bindings = {
   FundingCeiling:['platform.finance-ceiling'], PersonalBuildCapacity:['platform.installation-finance'],
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
+  InstallationMaintenance:['platform.managed-configuration-lifecycle'], MaintenanceActions:['platform.managed-configuration-lifecycle'],
   ProfileActions:['platform.telemetry-profiles'],
   EngineeringRouting:['platform.engineering-routing','platform.engineering-execution'], RoutingActions:['platform.engineering-routing','platform.engineering-execution'],
   RecoveryReceiptLookup:['platform.recovery-receipt'],
