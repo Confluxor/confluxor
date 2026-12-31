@@ -449,7 +449,11 @@ public static class ManagementHost
                 localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
                     (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
                     engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null,
-                    personalProfileDirectory: nativeEngineering is null && !personalCatalogueRehearsal ? null : localIdentityDirectory);
+                    personalProfileDirectory: nativeEngineering is null && !personalCatalogueRehearsal ? null : localIdentityDirectory,
+                    isolatedPractice: IsolatedPractice(rehearsalDatabase, operationConfiguration.PublicationEnabled,
+                        publisherSelected: publicationFile is not null || rehearsalPublisher is not null,
+                        remoteSources: remoteSourcePolicies is not null, workSources: sourceProfile is not null,
+                        issueTrigger: Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_FILE") is not null));
             }
             var provisioningFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_FILE");
             var provisioningPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_SHA256");
@@ -1162,6 +1166,11 @@ public static class ManagementHost
         if (questions is not null)
             questions.Map(app, context => Transport(context), identity);
     }
+
+    // The practice containment exception needs test storage and no route to publish, fetch or receive outside work.
+    internal static bool IsolatedPractice(bool rehearsalDatabase, bool publicationEnabled, bool publisherSelected,
+        bool remoteSources, bool workSources, bool issueTrigger) =>
+        rehearsalDatabase && !publicationEnabled && !publisherSelected && !remoteSources && !workSources && !issueTrigger;
 
     internal static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService, CredentialEpochFence? epoch, bool rehearsalTls = false)
     {

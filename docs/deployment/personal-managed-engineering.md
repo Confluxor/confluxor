@@ -494,7 +494,9 @@ selection="$engineering/selection.json"
    `run execute-intent OPERATION` in the local CLI. Use the run identifier
    returned by the intent. Investigate an unavailable route or unknown
    effect through the existing evidence and reconciliation paths before
-   attempting another dispatch.
+   attempting another dispatch. An issue whose text is over 8,192 UTF-8 bytes
+   is refused here, before a run exists. Shorten or split it, sync the source
+   and request the Build again.
 3. Review the generated diff, protected checks and independent outcome for
    the exact candidate. Obtain the draft manifest in the portal or with
    `candidate manifest TASK RUN`. Use the interactive approval flow to

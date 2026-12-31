@@ -594,7 +594,8 @@ test('member usage stays anchored to the selected principal and UTC interval', a
   await activity.getByLabel('Until, exclusive (UTC)').fill('2026-12-08');
   await activity.getByRole('button',{name:'Apply range'}).click();
   await expect(activity).toContainText('2026-12-01T00:00:00Z');
-  await expect(activity.getByText('Analyze',{exact:true})).toBeVisible();
+  await expect(activity.getByRole('region',{name:'Task outcomes by execution mode'})
+    .getByRole('cell',{name:'Analyze',exact:true})).toBeVisible();
   const expectedPath='/api/v1/workspaces/'+W+'/members/'+USER+'/activity';
   expect((await state(request)).calls.some((record: {path:string;query?:{fromUtc:string}}) =>
     record.path === expectedPath && record.query?.fromUtc === '2026-12-01T00:00:00Z')).toBe(true);

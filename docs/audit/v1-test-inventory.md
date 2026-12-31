@@ -430,5 +430,10 @@ with seeded uncertainty, checks independent occupancy and consumption
 classification, and proves that the reason 17 predicate advances without
 accepting 18. `v08-imported-build-successor-safety` retains the original
 race, restart and hold assertions and additionally requires a losing
-successor's exact reason-17 audit record. `v1-engineering-custody` tests the
+successor's exact reason-17 audit record. `v08-imported-issue-isolation` (3)
+and `v08-imported-issue-text-limit` (2) cover Issue #56: a second issue, a synced late
+edit, altered code and an issue text over the limit. `v08-imported-issue-unsynced-edit` (7)
+and `v08-imported-issue-read-authority` (2) cover an issue edited on GitHub without a sync, an
+unavailable source, and who may cause that one-issue read. `v1-draft-issue-reference` (16)
+checks the issue reference in the draft text. `v1-engineering-custody` tests the
 new repository-only scope and the unchanged default refusal.

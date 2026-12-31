@@ -1091,6 +1091,15 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 : """{"message":"The issue could not be checked on GitHub, so Confluxor stopped. Please try again."}""");
             return new(code == 409 ? "issue-changed" : "issue-unavailable", code, guidance.RootElement.Clone());
         }
+        if (code == 409 && method == HttpMethod.Post && path.EndsWith("/engineering/intents", StringComparison.Ordinal) &&
+            response.Headers.TryGetValues("X-Confluxor-Engineering", out var refusal) &&
+            refusal.SequenceEqual(["issue-text-too-long"], StringComparer.Ordinal))
+        {
+            using var guidance = JsonDocument.Parse("""
+                {"message":"This issue's text is over the 8,192-byte build limit. Shorten or split the issue, sync it, then request the build again."}
+                """);
+            return new("issue-text-too-long", code, guidance.RootElement.Clone());
+        }
         if (code is < 200 or >= 300) return new(code switch
         { 401 => "sign-in-required", 403 => "denied", 404 => "not-found-or-denied", 409 => "conflict", _ => "unavailable" }, code, null);
         if (response.Content.Headers.ContentLength > maximumResponse) throw new IOException("Response size.");

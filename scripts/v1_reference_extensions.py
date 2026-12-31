@@ -12,6 +12,7 @@ V08 = "tests/independent/v08"
 EXPORT_TLS = "tests/independent/engineering/test_cli_export_tls.py"
 CLI_HELP = "tests/independent/cli-help/test_cli_help.py"
 INGRESS_WINDOW = "tests/independent/native-ingress/test_connection_window.py"
+ISSUE_REFERENCE = "tests/independent/publication/test_t05_issue_reference.py"
 # Registered manual checks. They need an input that no disposable fixture may supply,
 # so each names that input instead of being an unattended suite.
 STOPPED_PILOT = "Requires an authorized stopped pilot whose private history holds the exact run shape"
@@ -60,6 +61,10 @@ JOURNEYS = {
     "held_computation_record": (("HeldComputationRecord",), 1),
     "held_review_export": (("HeldReviewExport", "HeldRevisionExport"), 2),
     "imported_build_successor_safety": (("ImportedBuildSuccessorSafety",), 1),
+    "imported_issue_isolation": (("ImportedIssueIsolation",), 3),
+    "imported_issue_read_authority": (("ImportedIssueReadAuthority",), 2),
+    "imported_issue_text_limit": (("ImportedIssueTextLimit",), 2),
+    "imported_issue_unsynced_edit": (("ImportedIssueUnsyncedEdit",), 7),
     "imported_reviewed_build": (("ImportedReviewedBuild",), 1),
     "legacy_review_installed_journey": (("LegacyReviewInstalledJourney", "PersonalLegacyReviewInstalledJourney",
                                          "PersonalNativeUnsentReviewInstalledJourney",
@@ -98,7 +103,7 @@ JOURNEYS = {
 }
 NATIVE_DATABASE = {"imported_reviewed_build", "remote_candidate_export"}
 STAGE_CONTRACT = "qualified_imported_stage"
-PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
+PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, ISSUE_REFERENCE, *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
 
 
 def inventory(suite, python):
@@ -123,6 +128,8 @@ def inventory(suite, python):
     yield suite("v1-native-ingress-window", python + [INGRESS_WINDOW, "."],
                 {"checks": r"PASS: ingress connection window bound is 41\.\.910 s; (7) cases"},
                 "local integration", ("xcrun",))
+    yield suite("v1-draft-issue-reference", python + [ISSUE_REFERENCE],
+                {"checks": r"Issue reference checks: (16) passed, 0 failed\."}, "offline", ("dotnet",))
     yield suite(PERSONAL_CATALOGUE, python + ["scripts/platform/v1-reference-probe.py", PERSONAL_CATALOGUE],
                 {"checks": r"Personal catalogue: (60) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet",))

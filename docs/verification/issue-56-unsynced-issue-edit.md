@@ -94,6 +94,35 @@ Four v06 suites first stopped because the local browser helper was missing. They
 The synthetic GitHub in `remote_scm_fixture.py` compares the draft text with a fixed pattern.
 Its pattern now also accepts the optional `Refs #<number>` line. This is a protected test change.
 
+## With `dev` after the issue text limit, 31 December 2026
+
+Local checks on the reference Mac, on the merge with `dev` `7e681bc0`, which contains the issue text
+limit. The same fixtures were used: no live inference, no real GitHub effect and no spending. The three new
+test files are now registered, and the first four rows ran through `scripts/verify-v02.py --cumulative --only`.
+
+| Check | Result |
+|---|---|
+| `v08-registration-contract`, before the registration | Failed: it named the three new files |
+| `v08-registration-contract`, after it, and `v1-draft-issue-reference` | Passed, the second with 16 cases |
+| `v08-imported-issue-unsynced-edit` and `v08-imported-issue-read-authority` | 7 and 2 passed, 0 failed, 0 skipped |
+| `v08-imported-issue-isolation` and `v08-imported-issue-text-limit` | 3 and 2 passed, 0 failed, 0 skipped |
+| Changed issue, at approval and at publication | Refused with 409 `issue-changed`, no draft |
+| Unavailable source, at approval and at publication | Refused with 503 `issue-unavailable`, and a later retry works |
+| `DurableNativeDraftRecovery`, `DurableDraftEffectRefusal`, `TypedNativeOpenFindings` | 8 and 1 passed |
+| GitHub label journey and `RemoteSourceDelivery` | 1 and 2 passed |
+| The five v06 PostgreSQL suites | 6 passed, 0 failed |
+| `frontend-v061-static` | 939 cases passed |
+| WorkSources, Management and Workflows test projects, `scripts/verify.sh` | Passed |
+
+The rows for a changed issue and an unavailable source are cases inside
+`v08-imported-issue-unsynced-edit`. Later `dev` commits up to `ed326731` change macOS
+packaging and its guides, and add ChatGPT sign-out and portal sign-in. After merging them, only the quick checks were repeated.
+There `frontend-v061-static` sometimes failed while other checks ran beside it, and passed on
+repeats. In the run whose output was kept, the failing test was `installation-trust.unit.tsx:75`, which this change does
+not touch. Run on its own under load it failed 6 of 200 times on unchanged `dev` and 4 of 200 times here.
+On `dev` `ed326731` all 980 portal cases pass here, but the last step of `frontend-v061-static` fails because
+the portal is over its 150,000-byte transfer budget: 151,276 bytes here and 151,119 on unchanged `dev`.
+
 ## Not run
 
 - `T05DraftPublisherChecks` passes its publication scenarios, then stops at its Git part
@@ -105,6 +134,3 @@ Its pattern now also accepts the optional `Refs #<number>` line. This is a prote
 - An edit in the moment between the last check and the pull request is not noticed.
 - Jira and synthetic sources still rely on their last sync.
 - Drafts from Jira and synthetic sources, and from typed prompts, have no issue reference.
-- `test_t05_issue_reference.py` is not registered in the cumulative runner yet.
-- The two new test files import `test_imported_issue_isolation.py`, which arrives with the issue
-  text limit branch. They are not registered in the cumulative runner yet.
