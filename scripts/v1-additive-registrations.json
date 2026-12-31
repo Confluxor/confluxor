@@ -903,5 +903,13 @@
     "mode": "python",
     "platform": "posix64",
     "command": ["tests/independent/distribution/macos_guide_check.py", "-v"]
+  },
+  {
+    "id": "v1-45-provider-logout",
+    "count": 24,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/provider-logout/ProviderLogoutChecks/ProviderLogoutChecks.csproj",
+    "terminal": "Provider local sign-out: 24 passed, 0 failed, 0 skipped."
   }
 ]
