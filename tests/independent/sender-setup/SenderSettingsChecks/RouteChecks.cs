@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Confluxor.CertificateLists;
 using Confluxor.Core;
 using Confluxor.SenderSetup;
 using Confluxor.Worker.Inference;
@@ -24,7 +25,7 @@ internal sealed class RouteChecks(string fixture, Action<string, bool> check)
     {
         var at = new SetupLayout(Path.Combine(fixture, $"{++folders}"));
         const UnixFileMode open = (UnixFileMode)0b111_101_101, closed = (UnixFileMode)0b111_000_000;
-        foreach (var folder in new[] { at.Library, at.Base, at.Root, at.Programs, at.SenderPrograms, at.Settings, at.GuardSocketFolder }) Directory.CreateDirectory(folder, open);
+        foreach (var folder in new[] { at.Library, at.Base, at.Root, at.Programs, at.SenderPrograms, at.Settings, at.GuardSocketFolder, at.Lists }) Directory.CreateDirectory(folder, open);
         foreach (var folder in new[] { at.SenderHome, Path.Combine(at.SenderHome, "transport"), at.SenderSocketFolder, at.SenderLedger }) Directory.CreateDirectory(folder, closed);
         File.Copy("/usr/bin/true", at.TlsHelper);
         File.SetUnixFileMode(at.TlsHelper, open);
@@ -32,7 +33,7 @@ internal sealed class RouteChecks(string fixture, Action<string, bool> check)
         using var guardKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var ledger = PosixPrivateStorage.OpenDirectory(at.SenderLedger);
         var files = SenderFiles.Make(new(at, request, me, Hash, PosixPrivateStorage.Identity(ledger), guardKey.ExportSubjectPublicKeyInfo(), Hash, Hash,
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(at.TlsHelper))), Hash, Authority("database"), [1], [2], [3], DateTimeOffset.UtcNow));
+            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(at.TlsHelper))), Hash, Authority("database"), [1], [2], DateTimeOffset.UtcNow));
         foreach (var (name, contents) in files.Private) Put(Path.Combine(at.SenderHome, name), contents, 0b110_000_000);
         Put(at.Route, files.Route, 0b110_100_100);
         Put(at.SenderSettings, SetupFiles.SenderSettings(at, request, me, me + 2), 0b110_100_100);
@@ -108,10 +109,15 @@ internal sealed class RouteChecks(string fixture, Action<string, bool> check)
         made.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(made.PublicKey, false));
         using var authority = made.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2));
         var list = new CertificateRevocationListBuilder().Build(authority, 1, DateTimeOffset.UtcNow.AddDays(1), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        byte[] bridge = File.ReadAllBytes(library), revocations = Encoding.ASCII.GetBytes(PemEncoding.WriteString("X509 CRL", list) + "\n");
+        var bridge = File.ReadAllBytes(library);
+        // The refresh program's own code saves the list, and the sender's own code reads it.
+        var lists = new PersonalRevocationLists(at.Lists, authority.SubjectName.RawData, TimeProvider.System, me);
+        check("the sender refuses a call without a list", Reads(lists) is null);
+        new StoredCertificateLists(at.Lists).Save(new("http://lists.example/root.crl"), list, CancellationToken.None);
+        check("the sender reads a list that the refresh program has saved", Reads(lists) == PemEncoding.WriteString("X509 CRL", list) + "\n");
         using var ledger = PosixPrivateStorage.OpenDirectory(at.SenderLedger);
         files = SenderFiles.Make(new(at, request, me, Hash, PosixPrivateStorage.Identity(ledger), guardKey.ExportSubjectPublicKeyInfo(), Hash, Hash,
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(at.TlsHelper))), Hash, Authority("database"), bridge, authority.RawData, revocations, DateTimeOffset.UtcNow));
+            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(at.TlsHelper))), Hash, Authority("database"), bridge, authority.RawData, DateTimeOffset.UtcNow));
         foreach (var (name, contents) in files.Private.Append((at.Route, files.Route)))
         {
             File.Delete(Path.Combine(at.SenderHome, name));
@@ -120,6 +126,12 @@ internal sealed class RouteChecks(string fixture, Action<string, bool> check)
         check("the sender's own check command accepts everything", await DedicatedSubscriptionNativeHost.RunGuardedAsync(at.SenderSettings, at.Route, files.SettingsSha256, files.TransportSha256, checkOnly: true, me) == 0);
         if (OperatingSystem.IsMacOS()) check("the same command accepts everything inside the network limit", NetworkLimitChecks.Starts(at, request, files));
         check("the check command refuses another selection of the HTTPS library", await DedicatedSubscriptionNativeHost.RunGuardedAsync(at.SenderSettings, at.Route, files.SettingsSha256, Hash, checkOnly: true, me) == 1);
+    }
+
+    private static string? Reads(PersonalRevocationLists lists)
+    {
+        try { return Encoding.ASCII.GetString(lists.Read()); }
+        catch (PersonalGuardRefusal) { return null; }
     }
 
     private static void Edit(string path, Action<JsonNode> change)

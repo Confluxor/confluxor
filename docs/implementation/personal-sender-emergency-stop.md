@@ -62,6 +62,7 @@ sudo Confluxor.CredentialGuard reactivate GUARD_SETTINGS SENDER_SETTINGS
 
 - The services must be named `org.confluxor.credential-guard` and `org.confluxor.personal-sender`, with files of the same names in `/Library/LaunchDaemons`. `InstalledServices.cs` in the guard's source holds the names, the paths and the call to launchctl, and depends only on `PosixPrivateStorage.cs`, so that the installer can compile the same files.
 - Every command that starts or stops the services takes the lock `/Library/Confluxor/chatgpt.lock` with `InstalledServices.TryLock`, before its first check and until it ends. The installer creates the folder, which only root may change, and never deletes the lock file. Only `withdraw` goes on without the lock, and then says that it is not complete.
+- The refresh of the certificate lists, `org.confluxor.certificate-lists`, goes on after a withdrawal. It has no sign-in and sends no call, and the guard needs current lists to end the session at OpenAI.
 - An update must keep `withdrawn` and the guard's note, and must not enable or start a disabled service.
 - The guard's program must belong to root, because an administrator runs it. Every account must be able to read it.
 - It should give the administrator a short command with the paths filled in.

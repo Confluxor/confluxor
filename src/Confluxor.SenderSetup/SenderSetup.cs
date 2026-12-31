@@ -16,7 +16,10 @@ internal sealed record SetupRecord(int Version, string Purpose, Guid Id, SetupRe
     internal const string ExpectedPurpose = "confluxor-chatgpt-setup-v1";
     internal const string Installing = "installing", GuardReady = "guard-ready", Finishing = "finishing", Ready = "ready", Removing = "removing";
 
-    internal bool Valid => Version == 1 && Purpose == ExpectedPurpose && Id != Guid.Empty &&
+    /// <summary>Version 1 had one fixed certificate list. It can only be removed.</summary>
+    internal const int Current = 2;
+
+    internal bool Valid => Version is 1 or Current && Purpose == ExpectedPurpose && Id != Guid.Empty &&
         SenderUserId is >= SetupLayout.FirstId and <= SetupLayout.LastId && GuardUserId is >= SetupLayout.FirstId and <= SetupLayout.LastId &&
         SenderUserId != GuardUserId && State is Installing or GuardReady or Finishing or Ready or Removing;
 }
@@ -26,7 +29,7 @@ internal sealed record SetupRecord(int Version, string Purpose, Guid Id, SetupRe
 /// change and removed after the last one. So whatever stops the setup, removing it again leaves nothing behind.
 /// </summary>
 [UnsupportedOSPlatform("windows")]
-internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint installer = 0, TimeSpan? patience = null, string? self = null)
+internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint installer = 0, TimeSpan? patience = null, string? self = null, MacTool? patient = null)
 {
     // The sender's network limit was tested on these versions of macOS.
     private static readonly int[] TestedVersions = [27];
@@ -41,6 +44,7 @@ internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint inst
 
     private readonly MacAccounts accounts = new(run);
     private readonly TimeSpan patience = patience ?? TimeSpan.FromSeconds(30);
+    private readonly MacTool patient = patient ?? run;
 
     /// <summary>Notes for the administrator that are not errors.</summary>
     internal List<string> Notes { get; } = [];
@@ -53,14 +57,16 @@ internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint inst
         CheckPackage();
         using var alone = Alone();
         var (sender, guard) = CheckMac(request);
-        var record = new SetupRecord(1, SetupRecord.ExpectedPurpose, Guid.NewGuid(), request, sender, guard, SetupRecord.Installing);
+        var record = new SetupRecord(SetupRecord.Current, SetupRecord.ExpectedPurpose, Guid.NewGuid(), request, sender, guard, SetupRecord.Installing);
         try
         {
             Save(record, first: true);
             accounts.Create(SetupLayout.SenderAccount, sender, record.Id);
             accounts.Create(SetupLayout.GuardAccount, guard, record.Id);
             LayOut(request, sender, guard);
+            FetchFirstLists();
             StartGuard();
+            StartLists();
             Save(record with { State = SetupRecord.GuardReady });
         }
         catch (Exception error) when (Expected(error))
@@ -129,6 +135,7 @@ internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint inst
         foreach (var service in SetupLayout.Services)
             lines.Add($"{service}: " + (InstalledServices.IsLoaded(Service, service) ? "loaded" : InstalledServices.IsGone(Service, service) ? "not loaded" : "unknown") +
                 (SwitchedOff(service) == true ? ", switched off by an administrator" : ""));
+        if (record.State is not (SetupRecord.Installing or SetupRecord.Removing)) lines.Add(ListsStatus(record));
         return lines;
     }
 
@@ -185,7 +192,8 @@ internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint inst
         {
             InstalledFolder.Copy(at.Package, to: null, installer);
             foreach (var program in new[] { Path.Combine("guard", SetupLayout.GuardProgramName), Path.Combine("sender", SetupLayout.SenderProgramName),
-                Path.Combine("sender", SetupLayout.TlsHelperName), Path.Combine("sender", SetupLayout.OwnerHelperName) })
+                Path.Combine("sender", SetupLayout.TlsHelperName), Path.Combine("sender", SetupLayout.OwnerHelperName),
+                Path.Combine(SetupLayout.ListsFolderName, SetupLayout.ListsProgramName) })
                 if (!InstalledFolder.Runs(Path.Combine(at.Package, program))) throw new IOException();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -197,9 +205,11 @@ internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint inst
         foreach (var folder in new[] { at.Root, at.Programs, at.Settings, at.Lists, at.Logs }) InstalledFolder.Create(folder, InstalledFolder.Open);
         InstalledFolder.Copy(Path.Combine(at.Package, "guard"), at.GuardPrograms, installer);
         InstalledFolder.Copy(Path.Combine(at.Package, "sender"), at.SenderPrograms, installer);
+        InstalledFolder.Copy(Path.Combine(at.Package, SetupLayout.ListsFolderName), at.ListsPrograms, installer);
         InstalledFolder.Write(at.GuardSettings, SetupFiles.GuardSettings(at, request, sender, guard, SetupFiles.NoRoute));
         InstalledFolder.Write(at.SenderSettings, SetupFiles.SenderSettings(at, request, sender, guard));
         InstalledFolder.Write(at.NetworkLimit, SetupFiles.NetworkLimit(at, request));
+        InstalledFolder.Write(at.ListsLimit, SetupFiles.ListsLimit(at));
 
         foreach (var (owner, folders) in new[] { (sender, new[] { at.SenderHome, at.SenderSocketFolder, at.SenderTemporary, at.SenderLedger }),
             (guard, new[] { at.GuardHome, at.GuardSignIn, at.GuardKey, at.GuardTemporary }) })
@@ -211,6 +221,7 @@ internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint inst
         GiveTo(guard, at.GuardSocketFolder);
         InstalledFolder.Write(at.GuardLog, default, InstalledFolder.PrivateFile);
         GiveTo(guard, at.GuardLog);
+        InstalledFolder.Write(at.ListsLog, default, InstalledFolder.PrivateFile);
         // An old copy of the proof counter or the permit ledger must never come back.
         if (run("/usr/bin/tmutil", "addexclusion", at.Root).Code != 0)
             Notes.Add($"Time Machine was not told to leave out {at.Root}. Never restore that folder from a backup.");
@@ -271,7 +282,9 @@ internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint inst
                 throw;
             }
         }
+        using var noRefresh = NoRefresh();
         Save(record with { State = SetupRecord.Removing });
+        CloseLists();
         foreach (var service in SetupLayout.Services) InstalledFolder.Delete(at.ServiceFile(service));
 
         foreach (var (name, id) in numbers)

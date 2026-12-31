@@ -8,7 +8,7 @@ internal static class MacTools
 {
     internal static (int Code, string Output) Run(string program, params string[] arguments) => Run(TimeSpan.FromMinutes(2), program, arguments);
 
-    /// <summary>For the owner's helper, which waits for Touch ID. The guard ends the question after three minutes.</summary>
+    /// <summary>For the owner's helper, which waits for Touch ID, and for a refresh of the certificate lists. Each ends by itself after three minutes.</summary>
     internal static (int Code, string Output) Ask(string program, params string[] arguments) => Run(TimeSpan.FromMinutes(4), program, arguments);
 
     private static (int Code, string Output) Run(TimeSpan limit, string program, string[] arguments)

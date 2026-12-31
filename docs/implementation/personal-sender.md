@@ -64,7 +64,7 @@ Not built here: renewing a call's proof, and stopping a running call when its pr
 
 ### Refreshed certificate lists
 
-Only the guarded sender accepts version 2 of the pinned `transport/selection.json`. It keeps `librarySha256` and `rootSha256` and replaces `revocationsSha256` with `revocationLists`, the plain absolute path of a folder. Version 1 still reads the pinned `revocations.pem` once. The installer still writes version 1. Nothing writes version 2 or refreshes the folder regularly yet.
+Only the guarded sender accepts version 2 of the pinned `transport/selection.json`. It keeps `librarySha256` and `rootSha256` and replaces `revocationsSha256` with `revocationLists`, the plain absolute path of a folder. Version 1 still reads the pinned `revocations.pem` once. The [setup](personal-sender-setup.md#the-certificate-lists) writes version 2 and lets macOS refresh the folder.
 
 Version 2 checks the selection at startup, so the sender can answer questions about earlier calls even with an empty folder. After accepting a proof and before asking for a token, it reads root-owned DER files named with 64 lowercase hex digits and `.crl`. Each file may hold up to 8 MiB. It keeps lists from `thisUpdate` inclusive to `nextUpdate` exclusive and gives that call up to 64 lists and 8 MiB of PEM. An unsafe or damaged file, an unreadable folder, an oversized bundle or no current list from the pinned root leaves the work recorded as “not sent”.
 
