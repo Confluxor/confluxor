@@ -16,6 +16,15 @@ else
     exit 2
 fi
 
+# Without search permission, both setup paths would appear to be absent.
+library=/Library/Confluxor
+if [[ ( -e $library && ! -x $library ) ||
+      -e $library/chatgpt-setup.json || -L $library/chatgpt-setup.json ||
+      -e $library/ChatGPT || -L $library/ChatGPT ]]; then
+    printf 'Nothing was changed. Remove the ChatGPT setup first with sudo sender-setup uninstall.\n' >&2
+    exit 1
+fi
+
 printf 'Confluxor uninstaller\n\n'
 printf 'This stops Confluxor services and removes %s.\n' "$root"
 printf 'Your local database and private state are kept in ~/.confluxor-local.\n'
