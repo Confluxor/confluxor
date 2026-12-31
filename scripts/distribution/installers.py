@@ -163,6 +163,84 @@ def write_xml(root, destination):
     ET.ElementTree(root).write(destination, encoding="utf-8", xml_declaration=True)
 
 
+def macos_runtime_preinstall():
+    # Runs before the runtime package replaces files. A Worker still loaded from
+    # the old files would keep serving the previous version, so stop it first and
+    # refuse to install over a service that cannot be stopped.
+    return """#!/bin/bash
+set -u
+installed=/Applications/Confluxor
+host="$installed/host/ConfluxorHost"
+user="$(/usr/bin/stat -f%Su /dev/console 2>/dev/null || true)"
+if [[ -z $user || $user == root || ! -x $host ]]; then exit 0; fi
+uid="$(/usr/bin/id -u "$user")"
+as_user() { /bin/launchctl asuser "$uid" "$@"; }
+stop_profile() {
+    local command=("$host" local stop)
+    [[ $1 == default ]] || command=("$host" local --profile "$1" stop)
+    as_user /usr/bin/sudo -H -u "$user" "${command[@]}"
+}
+# The label of a job gives its profile.
+profile_of() {
+    local name="${1#org.confluxor.local.}"
+    name="${name%.*}"
+    if [[ $1 == org.confluxor.local.named.* ]]; then printf '%s\\n' "${name#named.}"; else printf 'default\\n'; fi
+}
+# A loaded job ends its line in the listing. An entry for a disabled job does not.
+still_listed() {
+    /usr/bin/awk -v label="$1" '$NF == label { found = 1 } END { exit !found }' <<<"$2"
+}
+# The loaded jobs of this installation's profiles. A profile belongs to another
+# installation when its Worker or a sender runs from somewhere else. The database
+# does not run from an installation, so the Worker's launch file beside its own tells
+# which one it belongs to. Without that file it counts as this one.
+installed_jobs() {
+    local listing label details record loaded="" foreign=" "
+    listing="$(as_user /bin/launchctl print "gui/$uid")" || return 1
+    while IFS= read -r label; do
+        [[ -n $label ]] || continue
+        if ! details="$(as_user /bin/launchctl print "gui/$uid/$label" 2>/dev/null)"; then
+            # A job that ended since the listing is gone. One still listed may be running.
+            listing="$(as_user /bin/launchctl print "gui/$uid")" || return 1
+            ! still_listed "$label" "$listing" || return 1
+            continue
+        fi
+        loaded="$loaded$label"$'\\n'
+        if [[ $label == *.postgres ]]; then
+            record="$(/usr/bin/sed -n 's/^[[:space:]]*path = //p' <<<"$details")"
+            record="${record%.postgres.plist}.management.plist"
+            [[ ! -f $record ]] || /usr/bin/grep -qF "<string>$installed/" "$record" || foreign="$foreign$(profile_of "$label") "
+        else
+            /usr/bin/grep -qF "program = $installed/" <<<"$details" || foreign="$foreign$(profile_of "$label") "
+        fi
+    done < <(/usr/bin/grep -oE 'org\\.confluxor\\.local(\\.named\\.[^[:space:]]+)?\\.(management|postgres|sender-metered|sender-subscription)' <<<"$listing" | /usr/bin/sort -u)
+    while IFS= read -r label; do
+        [[ -z $label || $foreign == *" $(profile_of "$label") "* ]] || printf '%s\\n' "$label"
+    done <<<"$loaded"
+}
+unreadable() {
+    printf 'Could not read the running services. Nothing was replaced.\\n' >&2
+    exit 1
+}
+jobs="$(installed_jobs)" || unreadable
+[[ -n $jobs ]] || exit 0
+printf 'Stopping the running Confluxor service before installing the update.\\n'
+profiles="$(while IFS= read -r label; do profile_of "$label"; done <<<"$jobs" | /usr/bin/sort -u)"
+while IFS= read -r name; do
+    if ! stop_profile "$name"; then
+        printf 'Confluxor could not be stopped. Run local stop from Terminal, then install again. Nothing was replaced.\\n' >&2
+        exit 1
+    fi
+done <<<"$profiles"
+jobs="$(installed_jobs)" || unreadable
+if [[ -n $jobs ]]; then
+    printf 'Confluxor services are still loaded. Nothing was replaced.\\n' >&2
+    exit 1
+fi
+exit 0
+"""
+
+
 def build_macos(source, product, version, arch, work, output):
     name, _ = PRODUCTS[product]
     root = work / "root"
@@ -176,6 +254,14 @@ def build_macos(source, product, version, arch, work, output):
     normalize_unix_modes(root)
     identifier = f"{APPLE_PACKAGE_PREFIX}.{product}"
     component = work / f"{product}.pkg"
+    arguments = []
+    if product == "runtime":
+        scripts = work / "scripts"
+        scripts.mkdir()
+        preinstall = scripts / "preinstall"
+        preinstall.write_text(macos_runtime_preinstall(), encoding="ascii")
+        preinstall.chmod(0o755)
+        arguments = ["--scripts", scripts]
     fixed = []
     if list(root.rglob("*.app")):
         # pkgbuild lets Installer update a bundle wherever the user moved it; the runtime must stay together.
@@ -189,7 +275,7 @@ def build_macos(source, product, version, arch, work, output):
         plist.write_bytes(plistlib.dumps(components))
         fixed = ["--component-plist", plist]
     run("pkgbuild", *fixed, "--root", root, "--identifier", identifier, "--version", version,
-        "--ownership", "recommended", "--install-location", "/", component,
+        "--ownership", "recommended", "--install-location", "/", *arguments, component,
         env={**os.environ, "COPYFILE_DISABLE": "1"})
 
     distribution = ET.Element("installer-gui-script", minSpecVersion="2")

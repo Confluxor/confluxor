@@ -882,5 +882,19 @@
     "platform": "darwin-arm64",
     "tools": ["swiftc", "iconutil", "pkgbuild", "productbuild", "pkgutil"],
     "command": ["tests/independent/native-portal/mac_app_check.py"]
+  },
+  {
+    "id": "v1-43-macos-uninstaller-contract",
+    "count": 6,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/macos_lifecycle_check.py", "-v"]
+  },
+  {
+    "id": "v1-43-macos-lifecycle-behaviour",
+    "count": 15,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/macos_lifecycle_behaviour_check.py", "-v"]
   }
 ]
