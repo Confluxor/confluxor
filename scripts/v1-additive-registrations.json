@@ -908,7 +908,7 @@
   },
   {
     "id": "v1-007-model-json-fence",
-    "count": 16,
+    "count": 19,
     "mode": "dotnet",
     "project": "tests/independent/model-json-fence/ModelJsonFence.csproj",
     "terminal": "Model JSON fence checks: {count} passed, 0 failed, 0 skipped."

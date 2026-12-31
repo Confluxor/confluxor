@@ -126,7 +126,8 @@ public sealed partial class EngineeringWorkflowService
             candidate = start.Candidate;
             rejectedDiffs.Add(start.DiffDigest);
             authorInput["previousEdits"] = DescribeEdits(EngineeringBuild.EncodeDiff(tree.BaseFiles, candidate.CandidateFiles).ChangedFiles);
-            authorInput["review"] = JsonNode.Parse(start.Review);
+            if (!ModelJsonResponse.TryNormalize(start.Review, out var normalizedStartReview)) return Unavailable();
+            authorInput["review"] = JsonNode.Parse(normalizedStartReview);
             if (RevisedBuildCandidate.Describe(start.Unapplied) is { } omitted) authorInput["unappliedEdits"] = omitted;
             StateReviewHistory(authorInput, history, BuildReviewHistory.AuthorNotice);
         }
@@ -269,7 +270,11 @@ public sealed partial class EngineeringWorkflowService
             reviewRole = BuildStageRole.ReviewRevision(round);
             authorInput["previousEdits"] = edits.DeepClone();
             // An overridden answer about an unchanged candidate keeps the review whose findings are still open.
-            if (!(overridden && unchanged)) authorInput["review"] = JsonNode.Parse(reviewer.Response);
+            if (!(overridden && unchanged))
+            {
+                if (!ModelJsonResponse.TryNormalize(reviewer.Response, out var normalizedReview)) return Unavailable();
+                authorInput["review"] = JsonNode.Parse(normalizedReview);
+            }
             authorInput.Remove("unappliedEdits");
             if (RevisedBuildCandidate.Describe(unapplied) is { } omitted) authorInput["unappliedEdits"] = omitted;
             if (OperatorReviewEvidence() is { } revisionEvidence) authorInput["operatorEvidence"] = revisionEvidence;
