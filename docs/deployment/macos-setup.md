@@ -98,11 +98,11 @@ Expect `state claimed` and a `workspace` identifier. Check it:
 confluxor local workspace list
 ```
 
-In the portal, choose **5. Open the personal portal** in Local Setup while Confluxor is running.
+For the default installation, open **Confluxor** from Applications. If the installation is stopped, the app asks before starting it. For a named profile, use Local Setup with that profile and choose **5. Open the personal portal** while Confluxor is running.
 
 ## Upgrade
 
-An installed upgrade does not stop a running installation by itself. First stop the default installation and every named profile you started:
+The runtime installer stops this installation’s services for the user at the console before replacing files. It refuses to continue if it cannot stop them or verify a listed service. Stop Confluxor in every other logged-in macOS account first. To stop the default installation and a named profile manually, run the following commands in the relevant account. Replace `trial` with the profile name.
 
 ```bash
 /Applications/Confluxor/host/ConfluxorHost local stop
@@ -113,12 +113,7 @@ Then install the newer package and start again. Your data is kept. To go back, s
 
 ## Remove
 
-Stop the default installation and every named profile as above. There is no uninstaller yet, so remove the program and its package receipts yourself:
-
-```bash
-sudo rm -rf /Applications/Confluxor
-sudo pkgutil --forget io.github.mmeshref.confluxor.runtime
-```
+Stop Confluxor in every other logged-in macOS account first. From the account running this installation, open `/Applications/Confluxor/uninstall-confluxor.command` and confirm removal. The uninstaller stops this installation’s services, removes the runtime and attempts to forget the `io.github.mmeshref.confluxor.runtime` receipt. It keeps local data. If it cannot verify that the services have stopped, check local status and resolve the problem before retrying.
 
 For the command line client:
 
@@ -141,11 +136,12 @@ Your data stays in `~/.confluxor-local` and `~/.confluxor-local-profiles`. Insta
 
 ## What this guide does not cover
 
-- Opening Confluxor from Applications or Spotlight, and an uninstaller: not available yet.
 - Creating a project, connecting a provider, funding, limits and the first engineering task: these depend on open release work ([issue 51](https://github.com/Confluxor/confluxor/issues/51)).
 - Homebrew and hosted installations.
 
 ## What was checked
+
+The runs below predate the app launcher and runtime uninstaller. They do not verify those additions.
 
 On 28 December 2026, at source revision `0d69ded2`, on macOS 27.2.1 (Apple Silicon), with a locally built unsigned build and a new named profile:
 
