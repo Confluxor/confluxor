@@ -5,21 +5,21 @@ using System.Xml.Linq;
 
 namespace Confluxor.SenderSetup;
 
-/// <summary>The contents of the files that the setup writes. None of them holds a secret.</summary>
+/// <summary>The contents of the settings and service files. None of them holds a secret.</summary>
 internal static class SetupFiles
 {
     /// <summary>No real route has this hash, so the guard can sign in and sign a proof, but no call can use that proof.</summary>
     internal static readonly string NoRoute = new('0', 64);
-    private const string Destination = "https://api.openai.com/v1/responses";
+    internal const string Destination = "https://api.openai.com/v1/responses";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
-    internal static byte[] GuardSettings(SetupLayout at, SetupRequest request, uint sender, uint guard) => JsonSerializer.SerializeToUtf8Bytes(new
+    internal static byte[] GuardSettings(SetupLayout at, SetupRequest request, uint sender, uint guard, string route) => JsonSerializer.SerializeToUtf8Bytes(new
     {
         Version = 1, request.OwnerUserId, SenderUserId = sender, GuardUserId = guard,
         SocketDirectory = at.GuardSocketFolder, SignInDirectory = at.GuardSignIn, request.OwnerApprovalKey, ProofKeyDirectory = at.GuardKey,
         Proof = new
         {
-            request.Deployment, request.Profile, request.Provider, request.Model, RouteSha256 = NoRoute, Destination,
+            request.Deployment, request.Profile, request.Provider, request.Model, RouteSha256 = route, Destination,
             SenderDirectory = at.SenderPrograms, TlsHelperFile = at.TlsHelper, NetworkLimitFile = at.NetworkLimit
         }
     }, Json);

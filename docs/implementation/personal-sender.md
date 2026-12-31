@@ -1,6 +1,6 @@
 # Personal sender under its own account
 
-Status: building blocks only ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Nothing installs the two files that switch them on, nothing asks the guard for proofs yet, and today's personal and managed senders work as before. The hidden accounts are still to be proven on an isolated test Mac.
+Status: building blocks only ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Only the [setup program](personal-sender-setup.md) writes the two files that switch them on, and no package contains it yet. Nothing asks the guard for proofs yet, and today's personal and managed senders work as before. The hidden accounts and the running sender were proven in a virtual Mac, without a ChatGPT call.
 
 On a personal Mac, the sender will run under its own hidden account. The owner (with the Worker), the sender and the [guard](https://github.com/Confluxor/confluxor/issues/55) are then three different accounts.
 

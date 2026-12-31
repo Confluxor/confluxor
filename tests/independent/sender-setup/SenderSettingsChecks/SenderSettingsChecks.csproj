@@ -9,7 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../../../src/Confluxor.SenderSetup/SetupFiles.cs;../../../../src/Confluxor.SenderSetup/SetupLayout.cs;../../../../src/Confluxor.SenderSetup/SetupRequest.cs" LinkBase="Setup" />
+    <Compile Include="../../../../src/Confluxor.SenderSetup/SetupFiles.cs;../../../../src/Confluxor.SenderSetup/SetupLayout.cs;../../../../src/Confluxor.SenderSetup/SetupRequest.cs;../../../../src/Confluxor.SenderSetup/SenderFiles.cs" LinkBase="Setup" />
     <Compile Include="../../../../src/Confluxor.CredentialGuard/InstalledServices.cs" LinkBase="Setup" />
     <ProjectReference Include="../../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
   </ItemGroup>

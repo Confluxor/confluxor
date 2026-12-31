@@ -25,7 +25,8 @@ class SenderSetup(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="ss-", dir="/tmp") as folder:
             fixture = Path(folder).resolve()
             checks, guard, probe = fixture / "checks", fixture / "guard", fixture / "probe"
-            parts = [["simulated"], ["setup-interrupted"], ["removal-interrupted"]]
+            parts = [["simulated"], ["setup-interrupted"], ["removal-interrupted"], ["finish"],
+                     *([f"{then}-{stop}"] for then in ("finish", "removal") for stop in ("failure", "power-failure-before", "power-failure-after"))]
             self.build(CHECKS, checks)
             if sys.platform == "darwin":
                 self.build(GUARD, guard)

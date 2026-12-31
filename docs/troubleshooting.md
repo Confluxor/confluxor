@@ -1398,3 +1398,24 @@ and `sender-setup status` says that the setup or the removal did not finish.
 **Resolution.** Run `sudo sender-setup uninstall`, more than once if needed,
 and then install again. Do not delete the record by hand, because it names the
 accounts to remove. See [the setup](implementation/personal-sender-setup.md).
+
+## Finishing the ChatGPT setup says that the guard gave no proof
+
+**Symptom.** `sudo sender-setup finish` stops with "The guard gave no proof".
+
+**Cause.** Nobody has signed in or confirmed the sign-in, the confirmation is
+older than 30 days, or OpenAI does not offer the model to this account.
+
+**Resolution.** Run `sender-setup sign-in --key FILE` and then
+`sender-setup confirm --key FILE`, both without `sudo`, and finish again. See
+[the first sign-in](implementation/personal-sender-setup.md#the-first-sign-in).
+
+## The ChatGPT removal does not continue
+
+**Symptom.** `sudo sender-setup uninstall` stands still, or stops because
+macOS refused a change to its accounts.
+
+**Cause.** macOS asks whether Terminal may administer the computer. The
+question can be behind another window, and macOS can ask it at every removal.
+
+**Resolution.** Choose Allow, and run the removal again if it has stopped.

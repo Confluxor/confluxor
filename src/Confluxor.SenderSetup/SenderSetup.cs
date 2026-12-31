@@ -10,15 +10,15 @@ using Confluxor.Worker.Management;
 namespace Confluxor.SenderSetup;
 
 /// <summary>What was set up, or is being set up or removed. It holds nothing secret.</summary>
-internal sealed record SetupRecord(int Version, string Purpose, Guid Id, Guid Deployment, string Profile, uint OwnerUserId,
+internal sealed record SetupRecord(int Version, string Purpose, Guid Id, SetupRequest Request,
     uint SenderUserId, uint GuardUserId, string State)
 {
     internal const string ExpectedPurpose = "confluxor-chatgpt-setup-v1";
-    internal const string Installing = "installing", GuardReady = "guard-ready", Removing = "removing";
+    internal const string Installing = "installing", GuardReady = "guard-ready", Finishing = "finishing", Ready = "ready", Removing = "removing";
 
-    internal bool Valid => Version == 1 && Purpose == ExpectedPurpose && Id != Guid.Empty && Deployment != Guid.Empty &&
+    internal bool Valid => Version == 1 && Purpose == ExpectedPurpose && Id != Guid.Empty &&
         SenderUserId is >= SetupLayout.FirstId and <= SetupLayout.LastId && GuardUserId is >= SetupLayout.FirstId and <= SetupLayout.LastId &&
-        SenderUserId != GuardUserId && State is Installing or GuardReady or Removing;
+        SenderUserId != GuardUserId && State is Installing or GuardReady or Finishing or Ready or Removing;
 }
 
 /// <summary>
@@ -26,7 +26,7 @@ internal sealed record SetupRecord(int Version, string Purpose, Guid Id, Guid De
 /// change and removed after the last one. So whatever stops the setup, removing it again leaves nothing behind.
 /// </summary>
 [UnsupportedOSPlatform("windows")]
-internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 0, TimeSpan? patience = null)
+internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint installer = 0, TimeSpan? patience = null, string? self = null)
 {
     // The sender's network limit was tested on these versions of macOS.
     private static readonly int[] TestedVersions = [27];
@@ -53,8 +53,7 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
         CheckPackage();
         using var alone = Alone();
         var (sender, guard) = CheckMac(request);
-        var record = new SetupRecord(1, SetupRecord.ExpectedPurpose, Guid.NewGuid(), request.Deployment, request.Profile,
-            request.OwnerUserId, sender, guard, SetupRecord.Installing);
+        var record = new SetupRecord(1, SetupRecord.ExpectedPurpose, Guid.NewGuid(), request, sender, guard, SetupRecord.Installing);
         try
         {
             Save(record, first: true);
@@ -95,12 +94,22 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
 
     private void RequireSignedOut()
     {
-        if (InstalledFolder.Exists(Path.Combine(at.GuardSignIn, "chatgpt.json")) || InstalledFolder.Exists(Path.Combine(at.GuardSignIn, "chatgpt-signing-out.json")))
-            throw new SetupException("ChatGPT is still signed in. " + SignOutFirst);
+        bool Has(string file) => InstalledFolder.Exists(Path.Combine(at.GuardSignIn, file));
+        if (Has("chatgpt.json"))
+            throw new SetupException("ChatGPT is still signed in. " + (SwitchedOff(InstalledServices.Guard) == true ? GuardIsOff : SignOutFirst));
+        if (!Has("chatgpt-signing-out.json")) return;
+        // A started sign-out leaves this note until OpenAI has answered. The emergency stop leaves it too, even when nobody ever
+        // signed in. The guard writes the account's file before it gives out the first sign-in link.
+        throw new SetupException(Has(AccountFile) ? "Signing out of ChatGPT has not finished, so the session may still be open. " +
+            (SwitchedOff(InstalledServices.Guard) == true ? GuardIsOff : SignOutFirst)
+            : "A stop has left a note about signing out. Nobody has signed in here, so no session can be open. Run: " + LeaveSession);
     }
 
-    private const string SignOutFirst = "Sign out first. Restart the Mac before that if the guard does not run. If signing out is not possible, " +
-        "disconnect Confluxor in ChatGPT's settings and run: sudo sender-setup uninstall --session-stays-open";
+    private const string AccountFile = "chatgpt-account.json", LeaveSession = "sudo sender-setup uninstall --session-stays-open",
+        EndItYourself = "disconnect Confluxor in ChatGPT's settings and run: " + LeaveSession,
+        SignOutFirst = "Sign out first, without sudo: sender-setup sign-out. Restart the Mac before that if the guard does not run. " +
+            "If signing out is not possible, " + EndItYourself,
+        GuardIsOff = "The guard is switched off, so it cannot sign out. To end the session, " + EndItYourself;
 
     /// <summary>One line for each fact. It changes nothing and needs no administrator.</summary>
     internal IReadOnlyList<string> Status()
@@ -110,7 +119,9 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
         {
             record.State switch
             {
-                SetupRecord.GuardReady => $"The guard is set up for profile {record.Profile}. The sender is not set up yet, so no ChatGPT call can start.",
+                SetupRecord.GuardReady => $"The guard is set up for profile {record.Request.Profile}. The sender is not set up yet, so no ChatGPT call can start.",
+                SetupRecord.Finishing => "Finishing the setup stopped in the middle. Run finish again, or uninstall.",
+                SetupRecord.Ready => $"The guard and the sender are set up for profile {record.Request.Profile}. The Worker is not connected yet, so no ChatGPT call can start.",
                 SetupRecord.Removing => "Removing the setup did not finish. Run uninstall again.",
                 _ => "The setup did not finish. Run uninstall, then install again."
             }
@@ -174,7 +185,7 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
         {
             InstalledFolder.Copy(at.Package, to: null, installer);
             foreach (var program in new[] { Path.Combine("guard", SetupLayout.GuardProgramName), Path.Combine("sender", SetupLayout.SenderProgramName),
-                Path.Combine("sender", SetupLayout.TlsHelperName) })
+                Path.Combine("sender", SetupLayout.TlsHelperName), Path.Combine("sender", SetupLayout.OwnerHelperName) })
                 if (!InstalledFolder.Runs(Path.Combine(at.Package, program))) throw new IOException();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -186,7 +197,7 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
         foreach (var folder in new[] { at.Root, at.Programs, at.Settings, at.Lists, at.Logs }) InstalledFolder.Create(folder, InstalledFolder.Open);
         InstalledFolder.Copy(Path.Combine(at.Package, "guard"), at.GuardPrograms, installer);
         InstalledFolder.Copy(Path.Combine(at.Package, "sender"), at.SenderPrograms, installer);
-        InstalledFolder.Write(at.GuardSettings, SetupFiles.GuardSettings(at, request, sender, guard));
+        InstalledFolder.Write(at.GuardSettings, SetupFiles.GuardSettings(at, request, sender, guard, SetupFiles.NoRoute));
         InstalledFolder.Write(at.SenderSettings, SetupFiles.SenderSettings(at, request, sender, guard));
         InstalledFolder.Write(at.NetworkLimit, SetupFiles.NetworkLimit(at, request));
 
@@ -205,9 +216,10 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
             Notes.Add($"Time Machine was not told to leave out {at.Root}. Never restore that folder from a backup.");
     }
 
+    // Call this only where no other account can enter. -h is a second protection: a link itself is given away, not what it names.
     private void GiveTo(uint account, string folder)
     {
-        if (run("/usr/sbin/chown", FormattableString.Invariant($"{account}:{account}"), folder).Code != 0)
+        if (run("/usr/sbin/chown", "-h", FormattableString.Invariant($"{account}:{account}"), folder).Code != 0)
             throw new SetupException("A folder could not be given to its account.");
     }
 
@@ -216,6 +228,12 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
         var file = at.ServiceFile(InstalledServices.Guard);
         InstalledFolder.Write(file, SetupFiles.Service(InstalledServices.Guard, SetupLayout.GuardAccount, at.GuardHome, at.GuardTemporary, at.GuardLog,
             at.GuardProgram, "serve", at.GuardSettings));
+        RunGuard();
+    }
+
+    private void RunGuard()
+    {
+        var file = at.ServiceFile(InstalledServices.Guard);
         if (Service(["bootstrap", "system", file]) != 0) throw new SetupException("macOS did not start the guard.");
         // The guard makes its key at the first start, and opens its socket last.
         if (!Wait(() => InstalledFolder.Exists(at.GuardSocket) && InstalledFolder.Exists(Path.Combine(at.GuardKey, "proof-key.pub"))) ||
@@ -263,7 +281,7 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
             if (!Wait(() => Stopped(id))) throw new SetupException($"A program of {name} does not stop. Restart the Mac and run uninstall again.");
             RemoveUserFolders(name, id);
         }
-        if (InstalledFolder.Exists(Path.Combine(at.GuardSignIn, "chatgpt-account.json")))
+        if (InstalledFolder.Exists(Path.Combine(at.GuardSignIn, AccountFile)))
             Notes.Add("ChatGPT was signed in here. If ChatGPT's settings still list Confluxor, disconnect it there.");
         // An account can lock its own files, and then not even root can remove them. Nobody runs as these accounts now.
         if (Directory.Exists(at.Root)) run("/usr/bin/chflags", "-R", "-P", "nouchg,nouappnd", at.Root);
@@ -327,21 +345,30 @@ internal sealed class SenderSetup(SetupLayout at, MacTool run, uint installer = 
         if (!InstalledFolder.Exists(at.Record)) return null;
         try
         {
-            return JsonSerializer.Deserialize<SetupRecord>(PosixPrivateStorage.ReadInstallerFile(at.Record, MaximumRecordBytes, installer), Json)
-                is { Valid: true } record ? record : throw new IOException();
+            var record = JsonSerializer.Deserialize<SetupRecord>(PosixPrivateStorage.ReadInstallerFile(at.Record, MaximumRecordBytes, installer), Json);
+            if (record is not { Valid: true }) throw new IOException();
+            record.Request.Check();
+            return record;
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or SetupException)
         { throw new SetupException($"{at.Record} cannot be used, so nothing was changed."); }
     }
 
     private void Save(SetupRecord record, bool first = false)
     {
-        InstalledFolder.Delete(at.StagedRecord); // Only root can write in this folder, and only one command runs.
-        InstalledFolder.Write(at.StagedRecord, JsonSerializer.SerializeToUtf8Bytes(record, Json));
+        Replace(at.Record, JsonSerializer.SerializeToUtf8Bytes(record, Json), first);
+    }
+
+    // Whoever reads the file sees the old contents or the new ones, also after a sudden stop.
+    private static void Replace(string file, byte[] contents, bool first = false)
+    {
+        var staged = file + ".new";
+        InstalledFolder.Delete(staged); // Only root can write in these folders, and only one command runs.
+        InstalledFolder.Write(staged, contents);
         InstalledFolder.Changing?.Invoke();
-        File.Move(at.StagedRecord, at.Record, overwrite: !first);
+        File.Move(staged, file, overwrite: !first);
         InstalledFolder.Changing?.Invoke();
-        InstalledFolder.Sync(at.Record);
+        InstalledFolder.Sync(file);
     }
 
     private int Service(string[] command) => run(Launchctl, command).Code;

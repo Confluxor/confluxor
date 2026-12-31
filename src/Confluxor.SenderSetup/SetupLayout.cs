@@ -10,7 +10,7 @@ internal sealed record SetupLayout(string Library = "/Library")
 {
     internal const string GuardAccount = "_confluxorguard", SenderAccount = "_confluxorsender";
     internal const string GuardProgramName = "Confluxor.CredentialGuard", SenderProgramName = "Confluxor.Worker",
-        TlsHelperName = "Confluxor.SubscriptionIngress";
+        TlsHelperName = "Confluxor.SubscriptionIngress", OwnerHelperName = "local-identity-signer";
     internal const int FirstId = 450, LastId = 499; // macOS keeps these for service accounts.
 
     /// <summary>Services that this setup owns. A later one, such as the certificate lists, is added here.</summary>
@@ -19,6 +19,8 @@ internal sealed record SetupLayout(string Library = "/Library")
     internal string Base => Path.Combine(Library, "Confluxor");
     /// <summary>What the Mac package put there. The setup copies it, so that updating the app changes nothing here.</summary>
     internal string Package => Path.Combine(Base, "package");
+    /// <summary>The native HTTPS library, OpenAI's root certificate and the revocation list.</summary>
+    internal string PackagedTransport => Path.Combine(Package, "transport");
     internal string Root => Path.Combine(Base, "ChatGPT");
     /// <summary>Written first and removed last, so that an interrupted setup can always be undone.</summary>
     internal string Record => Path.Combine(Base, "chatgpt-setup.json");
@@ -34,11 +36,14 @@ internal sealed record SetupLayout(string Library = "/Library")
     internal string GuardProgram => Path.Combine(GuardPrograms, GuardProgramName);
     internal string SenderProgram => Path.Combine(SenderPrograms, SenderProgramName);
     internal string TlsHelper => Path.Combine(SenderPrograms, TlsHelperName);
+    internal string OwnerHelper => Path.Combine(SenderPrograms, OwnerHelperName);
 
     internal string Settings => Path.Combine(Root, "settings");
     internal string GuardSettings => Path.Combine(Settings, "guard.json");
     internal string SenderSettings => Path.Combine(Settings, "service.json");
     internal string NetworkLimit => Path.Combine(Settings, "sender.sb");
+    /// <summary>The sender's public description. The Worker reads it too, because it cannot read the sender's own folder.</summary>
+    internal string Route => Path.Combine(Settings, "route.json");
     /// <summary>Reserved for the certificate lists. Only root can change it.</summary>
     internal string Lists => Path.Combine(Root, "lists");
 
@@ -48,13 +53,24 @@ internal sealed record SetupLayout(string Library = "/Library")
     internal string GuardTemporary => Path.Combine(GuardHome, "tmp");
     /// <summary>macOS opens this file for the guard, perhaps as root. The guard may write it, but not put a link in its place.</summary>
     internal string GuardLog => Path.Combine(Logs, "guard.log");
+    internal string SenderLog => Path.Combine(Logs, "sender.log");
     internal string Logs => Path.Combine(Root, "logs");
     internal string GuardSocketFolder => Path.Combine(Root, "guard-exit");
     internal string GuardSocket => Path.Combine(GuardSocketFolder, "guard.sock");
 
+    /// <summary>What the next part of the installer gives to the Worker. Only root can enter it.</summary>
+    internal string Handover => Path.Combine(Root, "handover");
+    internal string HandoffToken => Path.Combine(Handover, "handoff-token");
+
     internal string SenderHome => Path.Combine(Root, "sender");
+    /// <summary>Only root can enter it. The sender's files are made and given away here, because the sender can put a link in the
+    /// place of any entry of its own folder. It exists only during <c>finish</c>.</summary>
+    internal string StagedSender => Path.Combine(Root, "sender.new");
     /// <summary>Not in the sender's own folder, because the sender refuses that. Root owns the folder above.</summary>
     internal string SenderLedger => Path.Combine(Root, "sender-ledger");
+    /// <summary>The emergency stop leaves this mark. The setup never removes it, except with everything else.</summary>
+    internal string Withdrawn => Path.Combine(SenderHome, "withdrawn");
     internal string SenderSocketFolder => Path.Combine(SenderHome, "socket");
+    internal string SenderSocket => Path.Combine(SenderSocketFolder, "receiver.sock");
     internal string SenderTemporary => Path.Combine(SenderHome, "tmp");
 }

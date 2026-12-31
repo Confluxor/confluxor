@@ -2,13 +2,15 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Confluxor.CredentialGuard;
 using Confluxor.SenderSetup;
+using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
 using System.Xml.Linq;
 
-// Usage: FIXTURE simulated|setup-interrupted|removal-interrupted, or FIXTURE real-macos GUARD-FOLDER PROBE. The parts do not depend on each other.
+// Usage: FIXTURE simulated|setup-interrupted|removal-interrupted|finish, or FIXTURE finish|removal-failure|power-failure-before|power-failure-after (a stop in the middle of the finish, and then a new finish or a removal), or FIXTURE real-macos GUARD-FOLDER PROBE. The parts do not depend on each other.
 var fixture = args[0];
 int passed = 0, failed = 0, folders = 0;
 using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -18,6 +20,8 @@ var deployment = Guid.NewGuid();
 int senderPort = FreePort(), databasePort = FreePort();
 string[] arguments = ["--deployment", deployment.ToString("D"), "--profile", "chatgpt", "--provider", "chatgpt-direct", "--model", "model-1",
     "--approval-key", approvalKey, "--sender-port", $"{senderPort}", "--database-port", $"{databasePort}"];
+var databaseCa = Path.Combine(fixture, "database-ca.pem");
+File.WriteAllText(databaseCa, Certificate(authority: true));
 var request = Try(() => SetupRequest.Parse(arguments, PretendMac.Owner));
 
 switch (args[1])
@@ -25,7 +29,11 @@ switch (args[1])
     case "simulated": Values(); Installed(); Refusals(); Strangers(); Removal(); OneAtATime(); break;
     case "setup-interrupted": SetupInterruptions(); break;
     case "removal-interrupted": RemovalInterruptions(); break;
-    case "real-macos": RealTools(); RealGuard(args[2]); RealNetworkLimit(args[3]); break;
+    case "finish": Finished(); FinishRefusals(); HostileSender(); HostileFiles(); FinishedRemoval(); break;
+    case "finish-failure" or "finish-power-failure-before" or "finish-power-failure-after" or "removal-failure" or "removal-power-failure-before" or "removal-power-failure-after":
+        FinishInterruptions(args[1][(args[1].IndexOf('-') + 1)..].Replace('-', ' '), remove: args[1].StartsWith("removal", StringComparison.Ordinal));
+        break;
+    case "real-macos": RealTools(); RealGuard(args[2]); RealNetworkLimit(args[3]); RealNetworkTrial(); break;
     default: throw new ArgumentException("Unknown part.");
 }
 Console.WriteLine($"Sender setup, {args[1]}: {passed} passed, {failed} failed.");
@@ -120,6 +128,8 @@ void Refusals()
         ("a loaded service", mac => mac.Loaded.Add("system/" + InstalledServices.Sender)),
         ("a service that was switched off", mac => mac.Off.Add(InstalledServices.Guard)),
         ("a package without the TLS helper", mac => File.Delete(Path.Combine(mac.At.Package, "sender", SetupLayout.TlsHelperName))),
+        ("a package without the owner's approval helper", mac => File.Delete(Path.Combine(mac.At.Package, "sender", SetupLayout.OwnerHelperName))),
+        ("an approval helper that cannot start", mac => File.SetUnixFileMode(Path.Combine(mac.At.Package, "sender", SetupLayout.OwnerHelperName), PretendMac.Mode("644"))),
         ("a guard that cannot run", mac => File.SetUnixFileMode(Path.Combine(mac.At.Package, "guard", SetupLayout.GuardProgramName), PretendMac.Mode("644"))),
         ("a package that others can change", mac => File.SetUnixFileMode(mac.At.Package, PretendMac.Mode("777"))),
         ("an account with our name", mac => mac.Accounts["/Users/" + SetupLayout.GuardAccount] = new() { ["UniqueID"] = "300" }),
@@ -250,7 +260,7 @@ void Strangers()
     {
         ("a personal account's number", text => text.Replace("\"guardUserId\": 498", "\"guardUserId\": 501", StringComparison.Ordinal)),
         ("one number twice", text => text.Replace("\"guardUserId\": 498", "\"guardUserId\": 499", StringComparison.Ordinal)),
-        ("an unknown state", text => text.Replace("guard-ready", "ready", StringComparison.Ordinal)),
+        ("an unknown state", text => text.Replace("guard-ready", "other", StringComparison.Ordinal)),
         ("an unknown field", text => text.Replace("\"version\"", "\"more\": 1,\n  \"version\"", StringComparison.Ordinal))
     })
     {
@@ -361,11 +371,27 @@ void Removal()
         using var mac = NewMac();
         var before = mac.Picture();
         Works("a setup for the sign-in's check", () => mac.Setup().Install(request!));
-        if (Directory.Exists(mac.At.GuardSignIn)) File.WriteAllText(Path.Combine(mac.At.GuardSignIn, file), "");
+        if (Directory.Exists(mac.At.GuardSignIn))
+        {
+            File.WriteAllText(Path.Combine(mac.At.GuardSignIn, file), "");
+            File.WriteAllText(Path.Combine(mac.At.GuardSignIn, "chatgpt-account.json"), "{}"); // The guard writes it before the first sign-in begins.
+        }
         var signedIn = mac.Picture();
         Check($"the removal refuses while {file} is there", Refused(() => mac.Setup().Uninstall(), "Sign out first") && mac.Picture() == signedIn);
         Works("the owner may still remove it", () => mac.Setup().Uninstall(leaveSession: true));
         Check("nothing of the sign-in is left", Same(mac, before));
+    }
+    using (var mac = NewMac())
+    {
+        Works("a setup for the emergency stop's wording", () => mac.Setup().Install(request!));
+        File.WriteAllText(Path.Combine(mac.At.GuardSignIn, "chatgpt-signing-out.json"), "{}"); // The emergency stop always writes it.
+        var before = mac.Picture();
+        Check("after a stop without any sign-in, the removal does not say that somebody is signed in",
+            Refused(() => mac.Setup().Uninstall(), "Nobody has signed in") && !Refused(() => mac.Setup().Uninstall(), "still signed in") &&
+            Refused(() => mac.Setup().Uninstall(), "--session-stays-open") && mac.Picture() == before);
+        File.WriteAllText(Path.Combine(mac.At.GuardSignIn, "chatgpt-account.json"), "{}");
+        Check("after a stop with an earlier sign-in, it says that the session may still be open",
+            Refused(() => mac.Setup().Uninstall(), "may still be open") && !Refused(() => mac.Setup().Uninstall(), "still signed in"));
     }
     using (var mac = NewMac())
     {
@@ -414,7 +440,7 @@ void Removal()
         };
         Check("the owner hears that the guard did not start again after a late sign-in", Refused(() => mac.Setup().Uninstall(), "did not start again") &&
             mac.Loaded.Count == 0 && Text(Json(mac.At.Record), "state") == "guard-ready");
-        Check("the next removal says what to do when the guard does not run", Refused(() => mac.Setup().Uninstall(), "Restart the Mac"));
+        Check("the next removal says what to do when the guard does not run", Refused(() => mac.Setup().Uninstall(), "switched off, so it cannot sign out"));
         Works("the owner can still remove the setup", () => mac.Setup().Uninstall(leaveSession: true));
     }
     foreach (var signedInOnce in new[] { true, false })
@@ -466,6 +492,276 @@ void Removal()
         if (Directory.Exists(mac.At.SenderTemporary)) Directory.CreateSymbolicLink(Path.Combine(mac.At.SenderTemporary, "link"), mac.Home);
         Works("a removal with a link in an account's folder", () => mac.Setup().Uninstall());
         Check("the removal never follows a link", !Directory.Exists(mac.At.Root) && File.Exists(outside));
+    }
+}
+
+// A setup up to the running guard. The owner's sign-in and confirmation are the guard's, so a proof stands for both.
+PretendMac Guarded()
+{
+    var mac = NewMac();
+    Works("a setup for the first sign-in", () => mac.Setup().Install(request!));
+    mac.Commands.Clear();
+    return mac;
+}
+void Finish(PretendMac mac) => mac.Setup().Finish(databaseCa);
+string RouteOf(PretendMac mac) => File.Exists(mac.At.GuardSettings) ? Text(Json(mac.At.GuardSettings).GetProperty("proof"), "routeSha256") ?? "" : "";
+string[] SenderFilesOf(PretendMac mac) => Directory.Exists(mac.At.SenderHome) ? [.. Directory.EnumerateFiles(mac.At.SenderHome, "*", SearchOption.AllDirectories)
+    .Select(file => Path.GetRelativePath(mac.At.SenderHome, file)).Order(StringComparer.Ordinal)] : [];
+
+void Finished()
+{
+    using var mac = Guarded();
+    var at = mac.At;
+    var seen = "";
+    mac.SenderChecks = () => seen = $"{RouteOf(mac) != SetupFiles.NoRoute} {mac.Loaded.Contains("system/" + InstalledServices.Guard)} {File.Exists(at.ServiceFile(InstalledServices.Sender))}";
+    var setup = mac.Setup();
+    Works("the first sign-in is finished", () => setup.Finish(databaseCa));
+    Check("the setup keeps the lock during every command of the finish", mac.Commands.Count > 10 && mac.Unlocked == 0);
+    Check("the record says that everything is ready", Text(Json(at.Record), "state") == "ready");
+    Check("the status says that the Worker is still missing", mac.Setup().Status() is [var line, var one, var two] && line.Contains("Worker is not connected", StringComparison.Ordinal) &&
+        one.EndsWith(": loaded", StringComparison.Ordinal) && two.EndsWith(": loaded", StringComparison.Ordinal));
+    var route = Json(at.Route);
+    Check("the route is public and only the administrator changes it", ModeOf(at.Route) == "644" && !mac.Owners.ContainsKey(at.Route));
+    Check("the route names the account of the proof", route.ValueKind == JsonValueKind.Object && Text(route.GetProperty("sender"), "subscriptionGrantBindingSha256") == PretendMac.Account &&
+        Text(route.GetProperty("sender"), "senderUid") == "499" && Text(route.GetProperty("sender"), "workerUid") == "501" && Text(route, "port") == $"{senderPort}");
+    Check("the guard now signs for the real route", RouteOf(mac) is { Length: 64 } real && real != SetupFiles.NoRoute && real.All(char.IsAsciiHexDigitUpper) && ModeOf(at.GuardSettings) == "644");
+    string[] expected = ["authorization.der", "configuration.json", "database-ca.pem", "database-password", "handoff-token.sha256", "listener-password", "listener.p12",
+        "listener.pem", "native-receiver.json", "permit-authority.pkcs8", "socket/receiver.sock", "transport/bridge.dylib", "transport/revocations.pem", "transport/root.der", "transport/selection.json"];
+    Check("the sender has exactly its files", SenderFilesOf(mac).SequenceEqual(expected));
+    Check("every file of the sender is private to it", expected.Where(name => name != "socket/receiver.sock").All(name => ModeOf(Path.Combine(at.SenderHome, name)) == "600" &&
+        mac.Owners.GetValueOrDefault(Path.Combine(at.StagedSender, name)) == "499:499"));
+    Check("the sender's HTTPS files are in a folder of its own", ModeOf(Path.Combine(at.SenderHome, "transport")) == "700" && mac.Owners.GetValueOrDefault(Path.Combine(at.StagedSender, "transport")) == "499:499");
+    Check("root gave the files away in a folder that only root can enter, which is gone again", !Path.Exists(at.StagedSender) && !mac.Owners.ContainsKey(at.StagedSender) &&
+        mac.Commands.Where(ran => ran.StartsWith("/usr/sbin/chown", StringComparison.Ordinal)).All(ran => ran.StartsWith("/usr/sbin/chown -h ", StringComparison.Ordinal) &&
+            !ran.Contains(at.SenderHome + "/", StringComparison.Ordinal) || ran.EndsWith(at.SenderSocketFolder, StringComparison.Ordinal) || ran.EndsWith(at.SenderTemporary, StringComparison.Ordinal)));
+    Folder(mac, at.Handover, "700", null);
+    var token = File.Exists(Path.Combine(at.Handover, "handoff-token")) ? File.ReadAllBytes(Path.Combine(at.Handover, "handoff-token")) : [];
+    Check("the Worker's token waits for the next part, for the administrator only", token.Length == 64 && ModeOf(Path.Combine(at.Handover, "handoff-token")) == "600" &&
+        Text(route, "handoffTokenSha256") == Convert.ToHexString(SHA256.HashData(token)));
+    Check("no secret is in a public file", token.Length == 64 && !File.ReadAllText(at.Route).Contains(System.Text.Encoding.ASCII.GetString(token), StringComparison.Ordinal) &&
+        !File.ReadAllText(at.Route).Contains(File.ReadAllText(Path.Combine(at.SenderHome, "database-password")), StringComparison.Ordinal));
+    Check("the sender's log is its own", ModeOf(at.SenderLog) == "600" && mac.Owners.GetValueOrDefault(at.SenderLog) == "499:499");
+
+    var plist = File.Exists(at.ServiceFile(InstalledServices.Sender)) ? XDocument.Load(at.ServiceFile(InstalledServices.Sender)) : null;
+    string[] command = [.. plist?.Descendants("array").First().Elements().Select(part => part.Value) ?? []];
+    Check("macOS starts the sender inside its network limit, with the pinned files", command is ["/usr/bin/sandbox-exec", "-f", var limit, var program, "provider-serve-guarded-subscription",
+        var service, var routeFile, var settingsPin, "--transport-sha256", var transportPin] && limit == at.NetworkLimit && program == at.SenderProgram && service == at.SenderSettings &&
+        routeFile == at.Route && settingsPin == HashOf(Path.Combine(at.SenderHome, "native-receiver.json")) && transportPin == HashOf(Path.Combine(at.SenderHome, "transport/selection.json")));
+    if (OperatingSystem.IsMacOS()) Check("macOS accepts the sender's service file", plist is not null && Exit("/usr/bin/plutil", "-lint", "-s", at.ServiceFile(InstalledServices.Sender)) == 0);
+
+    int Order(string part) => mac.Commands.FindIndex(ran => ran.Contains(part, StringComparison.Ordinal));
+    int limitTried = Order("try-limit"), firstProof = Order(" proof"), guardAgain = Order("bootstrap system " + at.ServiceFile(InstalledServices.Guard)),
+        secondProof = mac.Commands.FindLastIndex(ran => ran.EndsWith(" proof", StringComparison.Ordinal)), senderChecks = Order("provider-check-guarded-subscription"),
+        senderStarts = Order("bootstrap system " + at.ServiceFile(InstalledServices.Sender));
+    Check("the sender starts last, after the limit, the proof, the guard's restart and its own check", limitTried >= 0 && firstProof >= 0 && limitTried < guardAgain && firstProof < guardAgain &&
+        guardAgain < secondProof && secondProof < senderChecks && senderChecks < senderStarts && mac.Proofs == 2);
+    Check("the sender's own check sees the real route, the running guard and no service of its own", seen == "True True False");
+    var picture = mac.Picture();
+    Check("a second finish is refused", Refused(() => Finish(mac), "already") && mac.Picture() == picture);
+    Check("a second setup is refused after the finish", Refused(() => mac.Setup().Install(request!)) && mac.Picture() == picture);
+}
+
+void FinishRefusals()
+{
+    SenderProof.Payload Bound(SenderProof.Payload proof, Func<SenderProof.Binding, SenderProof.Binding> change) => proof with { Binding = change(proof.Binding) };
+    var wrong = new string('B', 64);
+    using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    var leaf = Path.Combine(fixture, "leaf.pem");
+    File.WriteAllText(leaf, Certificate(authority: false));
+    foreach (var (name, reason, change) in new (string, string, Action<PretendMac>)[]
+    {
+        ("nobody signed in or confirmed", "sender-setup sign-in", mac => mac.Proof = _ => null),
+        ("a proof with another key", "proof", mac => mac.OtherKey = other),
+        ("an old proof", "proof", mac => mac.Proof = proof => proof with { ObservedUnixMs = proof.ObservedUnixMs - 120_000, ExpiresUnixMs = proof.ExpiresUnixMs - 120_000, OwnerConfirmedUnixMs = proof.OwnerConfirmedUnixMs - 120_000 }),
+        ("a proof from the future", "proof", mac => mac.Proof = proof => proof with { ObservedUnixMs = proof.ObservedUnixMs + 120_000, ExpiresUnixMs = proof.ExpiresUnixMs + 120_000 }),
+        ("a proof for one call only", "proof", mac => mac.Proof = proof => proof with { Call = new(Guid.NewGuid(), wrong, proof.ExpiresUnixMs) }),
+        ("a proof for another installation", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { Deployment = Guid.NewGuid() })),
+        ("a proof for another profile", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { Profile = "other" })),
+        ("a proof for another model", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { Model = "model-2" })),
+        ("a proof for another address", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { Destination = "https://example.com/v1/responses" })),
+        ("a proof for a real route before there is one", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { RouteSha256 = wrong })),
+        ("another guard", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { GuardSha256 = wrong })),
+        ("another sender", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { SenderSha256 = wrong })),
+        ("another TLS helper", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { TlsHelperSha256 = wrong })),
+        ("another network limit in the proof", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { NetworkLimitSha256 = wrong })),
+        ("another account after the guard's restart", "proof", mac => mac.Proof = proof => mac.Proofs == 1 ? proof : Bound(proof, to => to with { AccountSha256 = wrong })),
+        ("the old route after the guard's restart", "proof", mac => mac.Proof = proof => Bound(proof, to => to with { RouteSha256 = SetupFiles.NoRoute })),
+        ("no proof after the guard's restart", "proof", mac => mac.Proof = proof => mac.Proofs == 1 ? proof : null),
+        ("a network limit that does not hold", "network limit", mac => mac.LimitHolds = false),
+        ("no network limit", "network limit", mac => File.Delete(mac.At.NetworkLimit)),
+        ("a changed network limit", "network limit", mac => File.AppendAllText(mac.At.NetworkLimit, "(allow network*)\n")),
+        ("a sender that refuses its files", "refused its own files", mac => mac.SenderAccepts = false),
+        ("a sender that does not start", "sender did not start", mac => mac.SenderStarts = false),
+        ("a package without the HTTPS library", "certificate lists", mac => File.Delete(Path.Combine(mac.At.PackagedTransport, "bridge.dylib"))),
+        ("a package without a revocation list", "certificate lists", mac => File.Delete(Path.Combine(mac.At.PackagedTransport, "revocations.pem"))),
+        ("an HTTPS library that others can change", "others can change it", mac => File.SetUnixFileMode(Path.Combine(mac.At.PackagedTransport, "bridge.dylib"), PretendMac.Mode("666"))),
+        ("an emergency stop", "emergency stop", mac => File.WriteAllText(mac.At.Withdrawn, "")),
+        ("a sender that was switched off", "switched off", mac => mac.Off.Add(InstalledServices.Sender)),
+        ("a guard that was switched off", "switched off", mac => mac.Off.Add(InstalledServices.Guard))
+    })
+    {
+        using var mac = Guarded();
+        change(mac);
+        var before = mac.Picture();
+        Check("not finished: " + name, Refused(() => Finish(mac), reason) && Restored(mac, before) && RouteOf(mac) == SetupFiles.NoRoute && Text(Json(mac.At.Record), "state") == "guard-ready");
+        Check("the sender never started: " + name, name == "a sender that does not start" || !mac.Commands.Any(ran => ran.Contains("bootstrap system " + mac.At.ServiceFile(InstalledServices.Sender), StringComparison.Ordinal)));
+        Check("nothing was switched on again: " + name, !mac.Commands.Any(ran => ran.StartsWith("/bin/launchctl enable", StringComparison.Ordinal)));
+    }
+    foreach (var (name, file) in new[] { ("a database certificate that cannot sign", leaf), ("a missing database certificate", Path.Combine(fixture, "none.pem")), ("a file that is no certificate", "/etc/hosts") })
+    {
+        using var mac = Guarded();
+        var before = mac.Picture();
+        Check("not finished: " + name, Refused(() => mac.Setup().Finish(file), "database's certificate") && mac.Picture() == before && Harmless(mac.Commands));
+    }
+    using (var mac = Guarded())
+    using (var listener = new TcpListener(IPAddress.Loopback, senderPort))
+    {
+        listener.Start();
+        Check("not finished: a used port", Refused(() => Finish(mac), "in use"));
+    }
+    using (var mac = NewMac()) Check("not finished: no setup", Refused(() => Finish(mac), "not set up"));
+    using (var mac = Guarded())
+    {
+        mac.Proof = _ => null;
+        Check("a finish without a sign-in is refused", Refused(() => Finish(mac)));
+        mac.Proof = proof => proof;
+        Works("the finish works after the owner has signed in", () => Finish(mac));
+        Check("and the sender runs", mac.Loaded.Contains("system/" + InstalledServices.Sender));
+    }
+    using (var mac = Guarded())
+        Check("not finished: not the administrator", Refused(() => new SenderSetup(mac.At, mac.Run, PosixPrivateStorage.User + 1, self: PretendMac.Self).Finish(databaseCa), "administrator") && mac.Commands.Count == 0);
+}
+
+// The sender's account owns its folder, so it can put a link in the place of any entry, at any moment. Root may never follow one.
+void HostileSender()
+{
+    using var mac = NewMac();
+    var empty = mac.Picture();
+    Works("a setup for the hostile sender", () => mac.Setup().Install(request!));
+    var others = Directory.CreateDirectory(Path.Combine(fixture, "others")).FullName; // Stands for folders and files of root.
+    var secret = Path.Combine(others, "secret");
+    foreach (var file in new[] { secret, Path.Combine(others, "receiver.sock") }) File.WriteAllText(file, "root's");
+    File.SetUnixFileMode(others, PretendMac.Mode("755"));
+    File.SetUnixFileMode(secret, PretendMac.Mode("644"));
+    int kept = 0, swapped = 0;
+    var own = Directory.CreateDirectory(Path.Combine(fixture, "stolen")).FullName;
+    void Swap()
+    {
+        foreach (var entry in new DirectoryInfo(mac.At.SenderHome).GetFileSystemInfos().Where(entry => entry.LinkTarget is null))
+        {
+            var folder = entry is DirectoryInfo;
+            Directory.Move(entry.FullName, Path.Combine(own, $"{++kept}"));
+            File.CreateSymbolicLink(entry.FullName, folder ? others : secret);
+            swapped++;
+        }
+    }
+    mac.SenderStarts = false; // So that everything is also taken back.
+    mac.Meanwhile = Swap;
+    Check("a finish next to a hostile sender ends with a reason", Refused(() => Finish(mac)));
+    mac.Meanwhile = null;
+    Check("the hostile sender was busy", swapped > 3);
+    Check("root gave the sender nothing through a link", !mac.Owners.Keys.Any(path => path.StartsWith(others, StringComparison.Ordinal)));
+    Check("root wrote and deleted nothing through a link", Directory.GetFileSystemEntries(others).Select(Path.GetFileName).Order(StringComparer.Ordinal).SequenceEqual(["receiver.sock", "secret"]) &&
+        File.ReadAllText(secret) == "root's" && File.ReadAllText(Path.Combine(others, "receiver.sock")) == "root's");
+    Check("root changed no rights through a link", ModeOf(others) == "755" && ModeOf(secret) == "644");
+    Works("the setup can still be removed", () => mac.Setup().Uninstall());
+    Check("nothing is left after a hostile sender", Same(mac, empty) && File.Exists(secret));
+
+    // Every program of the sender's account may also have changed its folder long before.
+    using var later = Guarded();
+    later.SenderStarts = false;
+    later.SenderChecks = () =>
+    {
+        Directory.Delete(later.At.SenderSocketFolder, recursive: true);
+        Directory.CreateSymbolicLink(later.At.SenderSocketFolder, others);
+    };
+    Check("a finish after a changed socket folder ends with a reason", Refused(() => Finish(later)));
+    Check("root deletes no socket through a link", File.Exists(Path.Combine(others, "receiver.sock")));
+}
+
+// Files that root reads, but others may have made. A pipe or a device must not stop the setup while it holds the lock.
+void HostileFiles()
+{
+    var secret = Path.Combine(fixture, "root-only");
+    foreach (var (name, make) in new (string, Action<string>)[]
+    {
+        ("a pipe", path => Exit("/usr/bin/mkfifo", path)), ("a device", path => File.CreateSymbolicLink(path, "/dev/zero")),
+        ("a link", path => File.CreateSymbolicLink(path, secret)), ("a second name of a file", path => Exit("/bin/ln", secret, path)),
+        ("a folder", path => Directory.CreateDirectory(path)), ("nothing", _ => { })
+    })
+    {
+        using var mac = Guarded();
+        File.WriteAllBytes(secret, mac.ProofKey.ExportSubjectPublicKeyInfo()); // Right, so that only the kind of file can be the reason.
+        var file = Path.Combine(mac.At.GuardKey, "proof-key.pub");
+        File.Delete(file);
+        make(file);
+        Check($"not finished: {name} as the guard's public key", RefusedInTime(() => Finish(mac), file, "public key"));
+        using var free = InstalledServices.TryLock(mac.Lock);
+        Check($"the lock is free again after {name}", free is not null && !mac.Loaded.Contains("system/" + InstalledServices.Sender));
+    }
+    using (var mac = Guarded())
+    {
+        var moved = Path.Combine(fixture, "moved-key");
+        Directory.Move(mac.At.GuardKey, moved);
+        Directory.CreateSymbolicLink(mac.At.GuardKey, moved);
+        Check("not finished: a link as the guard's key folder", RefusedInTime(() => Finish(mac), moved, "public key"));
+    }
+    var pipe = Path.Combine(fixture, "pipe.pem");
+    Exit("/usr/bin/mkfifo", pipe);
+    using (var mac = Guarded())
+    {
+        foreach (var (name, file) in new[] { ("a pipe", pipe), ("a device", "/dev/zero") })
+            Check($"not finished: {name} as the database certificate", RefusedInTime(() => mac.Setup().Finish(file), file, "database's certificate") && Harmless(mac.Commands));
+        var link = Path.Combine(fixture, "link.pem");
+        File.CreateSymbolicLink(link, databaseCa);
+        Works("the administrator may name a link to the database certificate", () => mac.Setup().Finish(link));
+    }
+}
+
+void FinishedRemoval()
+{
+    using var mac = NewMac();
+    var before = mac.Picture();
+    Works("a setup for the finished removal", () => { mac.Setup().Install(request!); Finish(mac); });
+    File.WriteAllText(mac.At.Withdrawn, "");
+    mac.Off.Add(InstalledServices.Sender);
+    var picture = mac.Picture();
+    Check("a stopped installation is not set up or finished again", Refused(() => Finish(mac)) && Refused(() => mac.Setup().Install(request!)) && mac.Picture() == picture && File.Exists(mac.At.Withdrawn));
+    Works("a finished setup can be removed", () => mac.Setup().Uninstall());
+    Check("nothing is left of a finished setup", Same(mac, before));
+}
+
+void FinishInterruptions(string kind, bool remove)
+{
+    var steps = Count(Finish, out var commands, Install);
+    {
+        int again = 0, removed = 0, tried = 0;
+        for (var step = 1; step <= steps; step++)
+            {
+                using var mac = NewMac();
+                var empty = mac.Picture();
+                if (!Try2(() => Install(mac))) break;
+                var ready = mac.Picture();
+                mac.Steps = 0;
+                if (kind == "failure") mac.FailAt = step; else if (kind.EndsWith("before", StringComparison.Ordinal)) mac.CrashBefore = step; else mac.CrashAfter = step;
+                var stopped = kind == "failure" ? Refused(() => Finish(mac)) : Crashed(() => Finish(mac));
+                mac.FailAt = mac.CrashBefore = mac.CrashAfter = 0;
+                if (kind == "power failure after" && !stopped) continue; // A file step has no "after".
+                tried++;
+                if (kind == "failure" && !remove)
+                {
+                    // Either everything is as before, or the step did not matter and the sender runs.
+                    var clean = stopped ? Restored(mac, ready) && RouteOf(mac) == SetupFiles.NoRoute : mac.Loaded.Count == 2;
+                    if (!clean) { Console.WriteLine($"  a {kind} at step {step} left something"); continue; }
+                }
+                if (remove)
+                {
+                    if (Try2(() => Uninstall(mac)) && Same(mac, empty)) removed++; else Console.WriteLine($"  after a {kind} at step {step}, the removal left something");
+                }
+                else if (Text(Json(mac.At.Record), "state") == "ready" && mac.Loaded.Count == 2 || Try2(() => Finish(mac)) && mac.Loaded.Count == 2 && Text(Json(mac.At.Record), "state") == "ready") again++;
+                else Console.WriteLine($"  after a {kind} at step {step}, the finish does not work again");
+            }
+        Check($"after a {kind} at any of {tried} steps, " + (remove ? "the setup can be removed" : "finish works again"), steps > 60 && tried > 20 && again + removed == tried);
     }
 }
 
@@ -587,12 +883,50 @@ void RealNetworkLimit(string probe)
     }
 }
 
+// The setup's own trial, with macOS's real limit. It must notice every kind of hole.
+void RealNetworkTrial()
+{
+    using var mac = NewMac();
+    Works("a setup for the trial's check", () => mac.Setup().Install(request!));
+    File.Delete(mac.At.GuardSocket);
+    using var guard = Listener(mac.At.GuardSocket);
+    var program = Path.Combine(AppContext.BaseDirectory, "Confluxor.SenderSetup");
+    var limit = File.Exists(mac.At.NetworkLimit) ? File.ReadAllText(mac.At.NetworkLimit) : "";
+    int Trial(string rules) => Exit("/usr/bin/env", "-i", "HOME=/var/empty", $"TMPDIR={mac.At.SenderTemporary}/", "DOTNET_EnableDiagnostics=0",
+        "DOTNET_ROOT=" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "../../..")), "/usr/bin/sandbox-exec", "-p",
+        rules + $"(allow process-exec (literal \"{program}\"))\n", program, "try-limit", mac.At.GuardSocket, $"{senderPort}", $"{databasePort}");
+    Check("the trial accepts the setup's own network limit", Trial(limit) == 0);
+    foreach (var (name, hole) in new[]
+    {
+        ("no limit at all", "(allow network*) (allow process-exec*)"), ("the internet", "(allow network-outbound (remote tcp \"*:443\"))"), ("UDP", "(allow network-outbound (remote udp \"*:*\"))"),
+        ("the internet over IPv6", "(allow network-outbound (remote tcp6 \"*:443\"))"), ("another local port", "(allow network-outbound (remote tcp \"localhost:*\"))"),
+        ("another local port over IPv6", "(allow network-outbound (remote tcp6 \"localhost:*\"))"), ("UDP on this Mac", "(allow network-outbound (remote udp \"localhost:*\"))"), ("another listening port", "(allow network-bind network-inbound (local tcp \"*:*\"))"),
+        ("other private sockets", "(allow network-bind network-inbound (local unix-socket))"), ("other programs", "(allow process-exec*)")
+    })
+        Check("the trial notices a hole: " + name, Trial(limit + hole + "\n") == 1);
+    guard.Close();
+    Check("the trial notices that the guard cannot be reached", Trial(limit) == 1);
+}
+
 PretendMac NewMac() => new(Directory.CreateDirectory(Path.Combine(fixture, $"{++folders}")).FullName);
+static string HashOf(string path) => File.Exists(path) ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))) : "";
+static string Certificate(bool authority)
+{
+    using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    var made = new CertificateRequest("CN=made-up database", key, HashAlgorithmName.SHA256);
+    made.CertificateExtensions.Add(new X509BasicConstraintsExtension(authority, false, 0, true));
+    using var certificate = made.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+    return certificate.ExportCertificatePem() + "\n";
+}
 bool Harmless(List<string> commands) => commands.All(command => command.StartsWith("/usr/bin/uname", StringComparison.Ordinal) ||
     command.StartsWith("/usr/bin/sw_vers", StringComparison.Ordinal) || command.Contains(" -list ", StringComparison.Ordinal) ||
     command.Contains(" -read ", StringComparison.Ordinal) || command.StartsWith("/bin/launchctl print", StringComparison.Ordinal));
 // macOS keeps the folders that it locks. Everything else must be as before.
-bool Same(PretendMac mac, string before) => string.Join('\n', mac.Picture().Split('\n').Where(line => !line.EndsWith("locked", StringComparison.Ordinal))) == before;
+bool Same(PretendMac mac, string before) => Kept(mac.Picture()) == Kept(before);
+static string Kept(string picture) => string.Join('\n', picture.Split('\n').Where(line => !line.EndsWith("locked", StringComparison.Ordinal)));
+// macOS makes folders for the sender's account when its program first runs. Only the removal deletes them.
+bool Restored(PretendMac mac, string before) => Same(mac, before) || Same(mac, string.Join('\n', before.Split('\n').Concat(mac.UserFolders.Where(folder => folder.Value == "499")
+    .Select(folder => folder.Key)).Order(StringComparer.Ordinal)));
 void Folder(PretendMac mac, string path, string mode, string? owner) => Check($"{Path.GetRelativePath(mac.At.Library, path)} is {mode} for {owner ?? "root"}",
     Directory.Exists(path) && ModeOf(path) == mode && mac.Owners.GetValueOrDefault(path) == owner);
 static string ModeOf(string path) => Path.Exists(path) ? Convert.ToString((int)File.GetUnixFileMode(path), 8) : "";
@@ -624,7 +958,15 @@ static bool Refused(Action work, string reason = "")
 {
     try { work(); return false; }
     catch (SetupException error) { return error.Message.Contains(reason, StringComparison.Ordinal); }
-    catch (Exception error) when (error is NotImplementedException or IOException) { return false; } // An error without an explanation is no refusal.
+    catch (Exception error) when (error is NotImplementedException or IOException or UnauthorizedAccessException) { return false; } // An error without an explanation is no refusal.
+}
+static bool RefusedInTime(Action work, string pipe, string reason)
+{
+    var refusal = Task.Run(() => Refused(work, reason));
+    if (refusal.Wait(TimeSpan.FromSeconds(10))) return refusal.Result;
+    using (File.OpenWrite(pipe)) { } // Lets the waiting program go on, so that the checks can end.
+    refusal.Wait();
+    return false;
 }
 static bool Crashed(Action work) { try { work(); return false; } catch (PowerFailure) { return true; } catch (NotImplementedException) { return false; } }
 void Works(string name, Action work)
