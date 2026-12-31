@@ -896,5 +896,12 @@
     "mode": "python",
     "platform": "posix64",
     "command": ["tests/independent/distribution/macos_lifecycle_behaviour_check.py", "-v"]
+  },
+  {
+    "id": "v1-51-macos-guide",
+    "count": 7,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/macos_guide_check.py", "-v"]
   }
 ]
