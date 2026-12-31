@@ -155,9 +155,12 @@ The guard uses ordinary certificate checks here. The Worker's optional settings 
 
 ### Known limit: certificate revocation
 
-The guard refuses a certificate when the system cannot tell whether it was revoked. On macOS and Ubuntu that is the case today for `auth.openai.com` and `api.openai.com`, as in [issue #46](https://github.com/Confluxor/confluxor/issues/46). Their issuers only publish lists, and the guard does not download any. On Ubuntu, any certificate is refused when no current list is already stored on the computer. So the guard cannot sign in, renew, check the model or confirm a sign-out at OpenAI. Without the model check it signs no proof, and no call can start.
+By default the guard refuses a certificate when the system cannot tell whether it was revoked. On macOS and Ubuntu that is the case today for `auth.openai.com` and `api.openai.com`, as in [issue #46](https://github.com/Confluxor/confluxor/issues/46). Their issuers only publish lists, and the guard does not download any. On Ubuntu, any certificate is refused when no current list is already stored on the computer. So the guard cannot sign in, renew, check the model or confirm a sign-out at OpenAI. Without the model check it signs no proof, and no call can start.
 
-The check stays on. A separate change, planned with the installer, will download the issuers' signed lists for the guard and the sender. It must be there before any live test.
+The check stays on. With the optional setting `revocationListDirectory`, the guard reads the issuers' [stored lists](certificate-lists.md) from that folder and checks them like the Worker does for sign-in ([issue #46](https://github.com/Confluxor/confluxor/issues/46)). This covers every connection that the guard itself makes. The encrypted calls that it only passes on are checked by the sender. The guard downloads no list. A [separate command](certificate-lists.md#refresh-command) stores them, but nothing runs it on a schedule yet. The lists must be there before any live test. The setting was tested offline on Linux only, not on macOS.
+
+- **When a list counts:** the guard reads the files for each new connection, so a new list needs no restart.
+- **Without a usable list** for the server's or its issuer's certificate, the guard refuses the connection before it sends anything. That includes a missing, expired, changed or foreign list.
 
 ## The signed proof
 
@@ -201,6 +204,8 @@ The guard signs only when ChatGPT confirmed the model, the owner's confirmation 
 
 The same program has the administrator's [emergency stop](personal-sender-emergency-stop.md), `withdraw` and `reactivate`.
 
+`revocationListDirectory` is optional and off by default. It is the full path of the folder with the [revocation lists](#known-limit-certificate-revocation), and needs the four. The guard refuses to start when the folder is missing, is a link, or lets its group or others write. It does not check the owner yet, so the installer must give the folder to root or to the program that stores the lists. The lists may come later.
+
 Without all four, every operation is `unavailable`. The guard refuses to start when:
 
 - the settings are invalid or have only some of the four, accounts other than root and the guard can change them, or others may add files to their folder;
@@ -233,6 +238,9 @@ python3 -I -B tests/independent/credential-guard/test_proof.py
 ```
 ```bash
 python3 -I -B tests/independent/credential-guard/test_portal.py
+```
+```bash
+python3 -I -B tests/independent/credential-guard/test_revocation_lists.py
 ```
 
 They run offline as the current user with the real kernel identity. "OpenAI" is a TLS server on the same computer, and every credential is made up. They cannot use two accounts at once, so the full separation is still to be shown by the experiment and the installed checks.
