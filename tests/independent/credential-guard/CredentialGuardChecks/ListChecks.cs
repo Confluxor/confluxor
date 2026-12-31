@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -7,6 +8,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Confluxor.CertificateLists;
 using Confluxor.CredentialGuard;
 
@@ -92,6 +94,9 @@ internal static class ListChecks
             SignInChecks.Throws<InvalidDataException>(() => Load(alone));
         });
 
+        // The whole guard
+        await ServiceChecks.Run(pki);
+
         var (passed, failed) = SignInChecks.Result;
         Console.WriteLine($"Credential guard revocation lists: {passed} passed, {failed} failed, 0 skipped.");
         return failed == 0 ? 0 : 1;
@@ -115,7 +120,7 @@ internal static class ListChecks
         catch (HttpRequestException) { return (RenewalResult.NotSent, openAi.Requests - before); }
     }
 
-    private static string Lists(Pki pki)
+    internal static string Lists(Pki pki)
     {
         var lists = SignInChecks.Folder();
         Put(lists, RootList, pki.List(pki.Root));
@@ -128,13 +133,16 @@ internal static class ListChecks
 
     private static void Put(string lists, string address, byte[] list) => new StoredCertificateLists(lists).Save(new(address), list, default);
 
-    private sealed class Server : IAsyncDisposable
+    internal sealed class Server : IAsyncDisposable
     {
         private readonly TcpListener listener = new(IPAddress.Loopback, 0);
         private readonly SslStreamCertificateContext context;
         private readonly Task serving;
-        private int requests;
+        private int requests, connections;
         internal int Requests => Volatile.Read(ref requests);
+        internal int Connections => Volatile.Read(ref connections);
+        internal ConcurrentQueue<string> Seen { get; } = []; // Each request's method, path and kind of grant.
+        internal Func<string, string, string>? Route { get; init; }
 
         internal Server(Pki pki)
         {
@@ -156,16 +164,20 @@ internal static class ListChecks
                 try
                 {
                     using var peer = await listener.AcceptTcpClientAsync();
+                    Interlocked.Increment(ref connections);
                     await using var tls = new SslStream(peer.GetStream());
                     await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificateContext = context });
                     using var reader = new StreamReader(tls, Encoding.ASCII);
-                    if (await reader.ReadLineAsync() is null) continue; // The client refused the certificate.
+                    if (await reader.ReadLineAsync() is not { } first) continue; // The client refused the certificate.
                     Interlocked.Increment(ref requests);
                     var length = 0;
                     while (await reader.ReadLineAsync() is { Length: > 0 } line)
                         if (line.StartsWith("Content-Length: ", StringComparison.OrdinalIgnoreCase)) length = int.Parse(line[16..]);
-                    if (length > 0) await reader.ReadBlockAsync(new char[length]);
-                    var text = JsonSerializer.Serialize(new { access_token = "access-1", refresh_token = "refresh-1", token_type = "Bearer", expires_in = 7200, scope = SignInChecks.Scope });
+                    var body = new char[length];
+                    if (length > 0) await reader.ReadBlockAsync(body);
+                    var (asked, sent) = (first.Replace(" HTTP/1.1", ""), new string(body));
+                    Seen.Enqueue(asked + (Regex.Match(sent, "^grant_type=([a-z_]+)") is { Success: true } grant ? " " + grant.Groups[1].Value : ""));
+                    var text = Route?.Invoke(asked, sent) ?? JsonSerializer.Serialize(new { access_token = "access-1", refresh_token = "refresh-1", token_type = "Bearer", expires_in = 7200, scope = SignInChecks.Scope });
                     await tls.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {text.Length}\r\nConnection: close\r\n\r\n{text}"));
                 }
                 catch (Exception error) when (error is IOException or AuthenticationException) { }
@@ -180,7 +192,7 @@ internal static class ListChecks
     }
 
     /// <summary>A made-up root, issuer and server certificate. They name lists and no other source.</summary>
-    private sealed class Pki : IDisposable
+    internal sealed class Pki : IDisposable
     {
         private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
         internal X509Certificate2 Root { get; }
@@ -191,20 +203,20 @@ internal static class ListChecks
         {
             Root = Issue("Made-up root", null, null);
             Ca = Issue("Made-up issuer", Root, RootList);
-            Leaf = Issue("Made-up server", Ca, CaList, "auth.openai.com");
+            Leaf = Issue("Made-up server", Ca, CaList, "auth.openai.com", "api.openai.com");
         }
 
-        private X509Certificate2 Issue(string subject, X509Certificate2? issuer, string? list, string? host = null)
+        private X509Certificate2 Issue(string subject, X509Certificate2? issuer, string? list, params string[] hosts)
         {
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var request = new CertificateRequest("CN=" + subject, key, HashAlgorithmName.SHA256);
-            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(host is null, false, 0, true));
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(hosts.Length == 0, false, 0, true));
             request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-            request.CertificateExtensions.Add(new X509KeyUsageExtension(host is null ? X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign : X509KeyUsageFlags.DigitalSignature, true));
-            if (host is not null)
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(hosts.Length == 0 ? X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign : X509KeyUsageFlags.DigitalSignature, true));
+            if (hosts.Length > 0)
             {
                 var names = new SubjectAlternativeNameBuilder();
-                names.AddDnsName(host);
+                foreach (var host in hosts) names.AddDnsName(host);
                 request.CertificateExtensions.Add(names.Build());
                 request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
             }

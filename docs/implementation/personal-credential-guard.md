@@ -241,4 +241,4 @@ python3 -I -B tests/independent/credential-guard/test_portal.py
 python3 -I -B tests/independent/credential-guard/test_revocation_lists.py
 ```
 
-They run offline as the current user with the real kernel identity. "OpenAI" is a TLS server on the same computer, and every credential is made up. They cannot use two accounts at once, so the full separation is still to be shown by the experiment and the installed checks.
+They run offline as the current user with the real kernel identity. "OpenAI" is a TLS server on the same computer, and every credential is made up. The revocation list checks also put the guard's parts together from a settings file, with the same code as the program: with the lists they sign in, renew, check the model and sign out, and without them nothing is sent. They cannot use two accounts at once, so the full separation is still to be shown by the experiment and the installed checks.

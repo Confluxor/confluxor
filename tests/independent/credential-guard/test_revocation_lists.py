@@ -24,7 +24,7 @@ class RevocationLists(unittest.TestCase):
                 capture_output=True, text=True, timeout=600)
         print(result.stdout, result.stderr, sep="")
         self.assertEqual(result.returncode, 0)
-        self.assertRegex(result.stdout, re.compile(r"^Credential guard revocation lists: 14 passed, 0 failed, 0 skipped\.$", re.M))
+        self.assertRegex(result.stdout, re.compile(r"^Credential guard revocation lists: 20 passed, 0 failed, 0 skipped\.$", re.M))
 
 
 if __name__ == "__main__":
