@@ -44,6 +44,7 @@ internal static class CommandHelp
         workspace|S|-|WORKSPACE|Validate membership and select a workspace for the current client session.
         workspace settings|R|-||Read workspace settings and current revisions.
         workspace providers|R|-||Read eligible providers and effective input limits.
+        workspace provider-readiness|R|-||Read what is configured, verified or blocking for each installed provider.
         workspace delegated-providers|R|-||Read delegated provider eligibility.
         workspace provider-delegation|R|-|PRINCIPAL|Read one member's provider delegation and revision.
         workspace change-provider-delegation|E|-|OPERATION PRINCIPAL REVISION GRANT_SHA256 DISPOSITION EXPIRES_UTC*|Change a provider delegation. Requires workspace delegation authority.

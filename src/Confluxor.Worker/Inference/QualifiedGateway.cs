@@ -170,6 +170,8 @@ public sealed class QualifiedGateway
         (CatalogueRefresh is null || CurrentCatalogue() is not null) &&
         VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
     internal bool ReconciliationCurrent => BaseCurrent;
+    // The signed certificate pin stands apart from the credential epoch and the model qualification.
+    internal bool TransportEvidenceCurrent => VerifiedAt <= Clock.GetUtcNow() && Clock.GetUtcNow() < ExpiresAt;
     internal bool Current => BaseCurrent && modelQualification?.Invoke() != false;
     internal bool ModelQualificationCurrent => Current && Clock.GetUtcNow() < StatusExpiresAt;
     // The route's qualification had begun by `now`. A personal catalogue receipt is renewed in place by a later

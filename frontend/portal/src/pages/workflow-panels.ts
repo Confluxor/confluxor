@@ -4,5 +4,7 @@ export { default as Engineer } from './engineer';
 export { default as WorkspaceProviderDelegations } from './workspace-provider-delegations';
 export { InstallationAdministration } from './installation';
 export { WorkspaceProviders } from './workspace-providers';
+export { ProviderReadiness } from './provider-readiness';
 export { WorkspaceDirectory, WorkspaceSettings } from './workspace-directory';
 export { WorkspaceDelegatedPolicies } from './workspace-delegated-policies';
+export { FirstProject } from './first-project';

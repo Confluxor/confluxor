@@ -451,6 +451,9 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
                 case ["workspace", "providers"]:
                     path = $"api/v1/configuration/workspaces/{workspace:D}/providers/eligibility";
                     break;
+                case ["workspace", "provider-readiness"]:
+                    path = $"api/v1/configuration/workspaces/{workspace:D}/providers/readiness";
+                    break;
                 case ["workspace", "provider-input-limits", var operation, var revision, var installation, var effective, .. var limits]:
                     path = $"api/v1/configuration/workspaces/{workspace:D}/providers/eligibility";
                     body = SubscriptionInputLimitCommand.Workspace(workspace, operation, revision, installation, effective, limits, out expectedWorkspaceResponse);

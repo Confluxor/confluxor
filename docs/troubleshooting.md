@@ -2,6 +2,56 @@
 
 For current Build configuration, review findings, bounded revision and recovery semantics, see [current Build lifecycle](architecture/build-lifecycle-current.md). A GitHub repository transfer can invalidate exact pinned repository names and branch policies even if a legacy URL redirects. Verify the numeric repository ID, the canonical `Confluxor/confluxor` name, selected branch/commit, enrolled identity and independently approved source/publication selection; do not bypass signature, source revision or credential checks. Private checkpoint and governance commands still contain historical identifiers and require a separately authorized tooling migration.
 
+## Codex adapter tests fail with `Codex app-server exited` or `AuthenticationUnavailable` on macOS
+
+Cause: .NET is installed outside `/usr/local/share/dotnet`, for example by Homebrew. The test
+fixtures start the test executable with an empty environment, so `DOTNET_ROOT` is lost and the
+executable exits with code 131 before running.
+
+Remedy: use the official .NET installer, or check the suite as a self-contained build:
+
+```sh
+dotnet publish tests/Confluxor.Providers.Codex.Tests/Confluxor.Providers.Codex.Tests.csproj -r osx-arm64 --self-contained true -c Debug -o /private/tmp/codex-tests
+/private/tmp/codex-tests/Confluxor.Providers.Codex.Tests
+```
+
+## Practice setup reports `The check command failed`
+
+The portal keeps what was entered and shows the end of the command's output. The command is
+tried under the same limits as a Build: a copy of the captured files only, no network, an
+unprivileged user, a read-only system and 30 seconds. A command that writes outside the
+working directory, needs the network, or needs tools missing from the image fails here.
+
+Remedy: use a command that only reads and writes inside the working directory, or name a
+container image that already holds the tools. Nothing was written to the chosen folder.
+
+## A provider is not ready
+
+Open the workspace overview as an administrator and select **Check provider readiness**, or run
+`workspace provider-readiness`. Correct the first check that is not verified, then recheck.
+
+| Reason | Correction |
+| --- | --- |
+| `no-provider-installed`, `route-unavailable`, `model-not-configured` | Review the installed provider configuration. |
+| `dispatch-stopped`, `provider-stopped` | Review the installation stop controls. |
+| `restricted-by-workspace` | Review the workspace provider allowlist. |
+| `funding-restricted`, `model-restricted` | Review the workspace routing limit. |
+| `route-not-qualified`, `route-expired`, `transport-not-verified` | Install or renew the qualified route for this model and region. |
+| `qualification-missing`, `qualification-expired` | Complete or renew the model qualification. |
+| `credential-not-enrolled`, `credential-expired` | Enroll or renew the provider credential. |
+| `credential-withdrawn`, `custody-check-failed` | Activate a current credential, or enroll it again. |
+| `custody-not-verified` | Read again with the credential custody grants. |
+| `installation-capacity-missing`, `capacity-exhausted` | Configure or review the installation execution slots and output token limit. |
+| `installation-spending-limit-missing`, `workspace-spending-limit-missing`, `spending-limit-exhausted` | Configure or review the spending limits. |
+| `allowance-not-recorded`, `allowance-exhausted` | Record or increase the member allowance. A blank allowance is not zero. |
+| `funding-not-declared` | Declare the provider funding source. |
+| `external-run-required` | No local correction exists. A live run needs separate authorization. |
+
+HTTP 403 means that the session lacks a scope. HTTP 404 means that the grant or membership is missing,
+or the workspace is unknown. Neither ends the session. **Live qualification pending** means that local
+checks passed; it does not show that a live request works. Project and task limits and the exact cost
+of the work are not part of these checks, so a submission can still be refused for them.
+
 ## `candidate approve` answers `interactive-approval-required`
 
 A one-shot command never offers the approval prompt. Open the interactive shell with

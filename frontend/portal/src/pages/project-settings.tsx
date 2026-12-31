@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ApiError, id, query, record, rows, sameId, uuid, version, type Row } from '../api';
 import { useAction, useRead, useScope } from '../session';
-import { Confirm, Feedback, Panel, Refresh, Table } from '../ui';
+import { Confirm, Feedback, Panel, Refresh, Table, Pager, Field } from '../ui';
+import { Icon } from '../icons';
 import { keyColumns } from './data';
 
 const pageSize = 50;
@@ -48,10 +49,9 @@ function useSettingPages() {
 function PageButtons({ pages, after, move, busy }: {
   pages: string[]; after?: string; move: (next: string[]) => void; busy: boolean;
 }) {
-  return <div className="actions"><span className="meta">Page {pages.length + 1}</span>
-    <button type="button" disabled={busy || pages.length === 0} onClick={() => move(pages.slice(0, -1))}>Previous page</button>
-    <button type="button" disabled={busy || !after} onClick={() => { if (after) move([...pages, after]); }}>Next page</button>
-  </div>;
+  return <Pager meta={`Page ${pages.length + 1}`}
+    previous={{ disabled: busy || pages.length === 0, go: () => move(pages.slice(0, -1)) }}
+    next={{ disabled: busy || !after, go: () => { if (after) move([...pages, after]); } }}/>;
 }
 
 function useSettingMutation<T>(path: string) {
@@ -171,15 +171,22 @@ function CodeProfiles({ path, manage, validName }: { path: string; manage: boole
       <Table caption="Code profiles" data={data.entries} columns={keyColumns('name', 'id', 'revision')}
         actions={manage ? raw => {
           const row = profile(raw, validName);
-          return <button type="button" disabled={busy} aria-label={`Edit code profile ${row.name}`}
-            aria-pressed={sameId(row.id, current?.id)} onClick={() => choose(row)}>Edit</button>;
+          return <button type="button" className="icon" title="Edit" disabled={busy} aria-label={`Edit code profile ${row.name}`}
+            aria-pressed={sameId(row.id, current?.id)} onClick={() => choose(row)}><Icon name="pencil"/></button>;
         } : undefined}/>
       <PageButtons pages={pages} after={data.after} busy={busy} move={next => { choose(); setPages(next); }}/>
-      {manage && <fieldset className="stack narrow" disabled={busy}>
+      {manage && <fieldset className="stack form" disabled={busy}>
         <legend>{editing ? 'Edit code profile' : 'Create code profile'}</legend>
         {editing && !current && <p role="status">The selected revision changed. Select the current profile before saving.</p>}
-        <label>Profile name<input maxLength={120} value={name} onChange={event => setName(event.target.value)}/></label>
-        <label>Enrolled policy ID<input maxLength={36} value={policy} onChange={event => setPolicy(event.target.value)}/></label>
+        <Field key={`name ${action.result?.revision ?? 0} ${editing?.id ?? ''}`} label="Profile name"
+          error={validName(name) ? undefined : 'Enter a profile name of up to 120 characters.'}>
+          <input maxLength={120} value={name} onChange={event => setName(event.target.value)}/>
+        </Field>
+        <Field key={`policy ${action.result?.revision ?? 0} ${editing?.id ?? ''}`} label="Enrolled policy ID"
+          error={uuid(policy) ? undefined : 'Enter the policy ID: 36 characters, like 00000000-0000-0000-0000-000000000000.'}>
+          <input maxLength={36} value={policy} onChange={event => setPolicy(event.target.value)}/>
+        </Field>
+        <p className="meta">The saved policy ID is not shown here. Enter it each time you save.</p>
         <div className="actions">
           <Confirm label={editing ? 'Save code profile' : 'Create code profile'} disabled={!canSave} action={save}>
             <p>{editing ? `Update revision ${editing.revision} of ${editing.name} to` : 'Create'} {name} using enrolled policy {policy}.</p>

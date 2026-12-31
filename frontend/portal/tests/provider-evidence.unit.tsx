@@ -179,6 +179,23 @@ it('withholds a late qualification response after installation access ends',asyn
   expect(screen.queryByText('Independent review')).toBeNull();
 });
 
+it('reports the installed personal subscription catalogue as its own qualification',async()=>{
+  let status='current';
+  admin({grants:[registry]},()=>json({...responseBody,modelRevision:null,
+    requirement:'personal-installed-subscription-catalogue-v1',status}));
+  const button=await screen.findByRole('button',{name:'Check model qualification for '+provider});
+  fireEvent.click(button);
+  await screen.findByText('Installed personal subscription catalogue');
+  expect(screen.getByText('Current')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Signed route')).toBeNull();
+  expect(screen.queryByText('Independent review')).toBeNull();
+  status='unavailable';
+  fireEvent.click(button);
+  await screen.findByText('No current qualification');
+  expect(screen.queryByText('Current')).toBeNull();
+});
+
 it('refuses to compose a path from an invalid provider or unknown model',()=>{
   const {scope}=createScope('fixture','',()=>{},new AbortController().signal);
   render(<DataScope scope={scope}><ProviderModelQualification provider="../outside" model={model}/>

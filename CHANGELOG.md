@@ -10,6 +10,38 @@
 
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
+- Show setup progress on the personal workspace page before engineering execution is configured
+  (issue #42, first part): which steps are done, the next step, and a way to check again. The first
+  project can now be created from that page instead of the CLI. Code, verification check, provider
+  and limit setup for real code still require the CLI and configuration files.
+- Local portal: a practice run can use your own folder. Choose it in a native panel, pick the files under `src` that may
+  receive proposals and enter a check command. The command is tried once, without network, before setup. A failed setup explains why and keeps what was entered. The offline run
+  never writes into your folder.
+- A rehearsal profile without engineering setup offers a practice run from the portal (issue
+  #42): after a native macOS confirmation the host writes fixed offline settings for a built-in
+  sample repository and restarts the service. The page supplies only workspace and project IDs. The host then saves
+  the practice code profile, and the native window gains an Edit menu so keyboard paste works.
+- Portal layout: form fields stay inside their fieldsets, table headings and buttons no longer break
+  inside words, and project settings open from a labelled gear button with a tooltip.
+- Portal usability: one shared pagination row, shortened identifiers with a copy icon whose confirmation
+  clears itself, icon edit actions, clearer result fields and button rows, and a ready-made sample request
+  in a practice setup so nobody types its JSON: any wording is accepted, the result is always the sample
+  change, and it can be applied to the sample copy.
+- Portal forms: the issue #42 forms show each error under its field once the field is left, own-folder files are
+  chosen from a folder tree, confirmation and result blocks have consistent spacing, and the window has a Confluxor
+  Dock icon.
+- Repair local verification: the portal browser suite signs in again against its synthetic
+  server, its visual references and one locator match the current screens, and the portable
+  .NET suites that declare their own sources and projects build again.
+  On narrow screens the reporting window's filter list now fills its row, so the apply button
+  no longer wraps when the browser measures that list a few pixels wider.
+- Show why an installed provider cannot run work (Issue #47). Workspace administrators can check
+  each provider in the portal overview, before they submit an intent, or with
+  `workspace provider-readiness`. Each check gives its status, evidence time and the place to
+  correct it. The read contacts no provider and spends nothing. Complete local evidence is shown
+  as live qualification pending, never as ready.
+- Accept the installed personal subscription catalogue as a model qualification requirement in the
+  portal. The portal previously rejected this valid Worker response.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now

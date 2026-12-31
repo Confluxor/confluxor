@@ -1,3 +1,5 @@
+import { projectPage } from './pages/project-page';
+import { PracticeSetup } from './pages/practice-setup';
 import { deferredPanel } from './pages/deferred-panel';
 import { createContext, Suspense, useContext, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { accessDenied, ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
@@ -16,7 +18,9 @@ import brandSymbol from '../../../web/brand/symbol-dark.svg?url&no-inline';
 
 const InstallationAdministration = deferredPanel(panels => panels.InstallationAdministration);
 const WorkspaceProviders = deferredPanel(panels => panels.WorkspaceProviders);
+const ProviderReadiness = deferredPanel(panels => panels.ProviderReadiness);
 const WorkspaceDirectory = deferredPanel(panels => panels.WorkspaceDirectory);
+const FirstProject = deferredPanel(panels => panels.FirstProject);
 const WorkspaceSettings = deferredPanel(panels => panels.WorkspaceSettings);
 const Engineer = deferredPanel(panels => panels.Engineer);
 const Workspace = deferredPanel(panels => panels.default);
@@ -83,7 +87,7 @@ function LocalHistory({ user, workspace }: { user: User; workspace: string }) {
 function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
   user: User; expired: () => void; accountBacked: boolean; openEngineering: (workspace: string) => void;
 }) {
-  const [state, setState] = useState<{ workspace?: string; name?: string; engineering?: boolean; error?: Error } | null>(null);
+  const [state, setState] = useState<{ workspace?: string; name?: string; engineering?: boolean; hasProject?: boolean; administrator?: boolean; personalCreation?: boolean; projectId?: string; error?: Error } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const onExpired = useRef(expired);
@@ -106,7 +110,11 @@ function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
           if (error instanceof ApiError && error.status === 404) return false;
           throw error;
         });
-      if (!signal.aborted) setState({ workspace: grant.workspace, name: name !== grant.workspace ? name : undefined, engineering });
+      // Readiness is informational: a service without this read leaves the step unknown instead of failing the page.
+      const projects = accountBacked && !engineering ? await read(workspacePath(personal) + '/projects?limit=50',
+        value => projectPage(value, grant.workspace, user.principal!, undefined)).catch(() => undefined) : undefined;
+      if (!signal.aborted) setState({ workspace: grant.workspace, name: name !== grant.workspace ? name : undefined, engineering,
+        hasProject: projects && projects.projects.length > 0, administrator: grant.administrator, personalCreation: projects?.personalCreationAllowed, projectId: projects?.projects[0]?.id });
     }).catch(error => {
       if (!signal.aborted) setState({ error: error instanceof Error ? error : new Error('The personal workspace could not be loaded.') });
     });
@@ -119,11 +127,32 @@ function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
   if (!state.workspace) return <><Heading title="Set up your personal workspace"/>
     <PersonalSetup local accountBacked={accountBacked} principal={user.principal!} lifetime={user.life.signal} open={reload}/></>;
   return <><Heading title={state.name ?? 'Personal workspace'} description="Your personal workspace is ready on this Mac."/>
-    {state.engineering ? <button type="button" className="primary" onClick={() => openEngineering(state.workspace!)}>Open engineering workspace</button> :
+    {!state.engineering &&
       <Panel title="Execution and funding"><p>{accountBacked
         ? 'To run engineering work, use Local Setup with a pinned catalog and approved member allowance and compute limits.'
-        : 'No provider or funding is configured by local setup. You can leave both unset while exploring your workspace.'}</p></Panel>}
-    <button type="button" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Hide restricted history' : 'Review restricted history'}</button>
+        : 'No provider or funding is configured by local setup. You can leave both unset while exploring your workspace.'}</p>
+        {accountBacked && <>
+          <p>Local Setup is <code>local-setup.command</code> in the Confluxor folder. For a real provider an operator prepares these
+            files first; the portal cannot create them yet.</p>
+          <ul aria-label="Setup progress">
+            <li>Personal workspace: Done</li>
+            <li>Project: {state.hasProject === undefined ? 'Could not be checked' : state.hasProject ? 'Done' : 'Not created yet'}</li>
+            <li>Provider: Not set up for engineering</li>
+            <li>Spending and compute limits: Not set up</li>
+            <li>Engineering execution: Not set up</li>
+          </ul>
+          {state.hasProject !== undefined && <p>Next step: {state.hasProject ? 'set up engineering execution' : 'create a project'}.</p>}
+          <PracticeSetup workspace={state.workspace} project={state.projectId}>
+            <button type="button" onClick={reload}>Check setup again</button>
+          </PracticeSetup>
+        </>}</Panel>}
+    {state.hasProject === false && <Suspense fallback={<Feedback pending/>}><FirstProject secret={user.secret} lifetime={user.life.signal}
+      workspace={state.workspace} principal={user.principal!} administrator={state.administrator === true}
+      personalCreationAllowed={state.personalCreation === true} expired={expired} created={reload}/></Suspense>}
+    <div className="actions pair">
+      {state.engineering && <button type="button" className="primary" onClick={() => openEngineering(state.workspace!)}>Open engineering workspace</button>}
+      <button type="button" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Hide restricted history' : 'Review restricted history'}</button>
+    </div>
     {showHistory && <LocalHistory user={user} workspace={state.workspace}/>}
   </>;
 }
@@ -351,6 +380,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
     return <><Heading title="Workspace administration denied" description="This workspace requires current administrator membership and API access." /></>;
   return <DataScope key={boundary.scope.generation} scope={boundary.scope}><Suspense fallback={<Feedback pending />}>
     {current.mode === 'admin' ? <Workspace route={current} principal={authority.principal} /> : <Engineer route={current} principal={authority.principal} />}
+    {current.page === 'overview' && current.mode==='admin' && authority.administrator && <ProviderReadiness key={'readiness:' + workspace} workspace={workspace}/>}
     {current.page === 'overview' && current.mode==='admin' && authority.administrator && <WorkspaceProviders key={workspace} workspace={workspace}/>}
     {current.page === 'overview' && <WorkspaceSettings workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}
     {current.page === 'overview' && <WorkspaceDelegatedPolicies workspace={workspace} administrator={current.mode==='admin' && authority.administrator}/>}
