@@ -9,6 +9,7 @@ const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','Refresh','summary']);
 const bindings = {
   LocalWorkspace:['auth.session','workspace.personal-setup','local.exception-history'],
+  PracticeSetup:['workspace.personal-setup'],
   ChoicePages:['engineer.intent-record'], EngineeringIntent:['engineer.intent-record'], IntentForm:['engineer.intent-record'],
   IntentBuild:['engineer.intent-build'], ExceptionHistory:['local.exception-history'],
   Projects:['workspace.projects'], CreateProject:['workspace.projects'], ProjectMembers:['workspace.project-members'],
@@ -27,6 +28,7 @@ const bindings = {
   EngineeringRouting:['platform.engineering-routing','platform.engineering-execution'], RoutingActions:['platform.engineering-routing','platform.engineering-execution'],
   RecoveryReceiptLookup:['platform.recovery-receipt'],
   ProviderRegistration:['platform.provider-registration'], RegistrationActions:['platform.provider-registration'],
+  ProviderSignIn:['platform.provider-sign-in'], SignInActions:['platform.provider-sign-in'],
   ProviderModelQualification:['platform.model-qualification'], ProviderModels:['platform.model-discovery'], ProviderConfiguration:['platform.provider-configuration'], InstallationInputLimitEditor:['platform.provider-configuration'], Profiles:['platform.provider-configuration'],
   RuntimeHistory:['platform.runtime'], InstallationQueue:['platform.queue'], InstallationTrust:['platform.trust'], InstallationIncidents:['platform.incidents'],
   CredentialReferences:['platform.credential-references'], CredentialDetail:['platform.credential-references'],

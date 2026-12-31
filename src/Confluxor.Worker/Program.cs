@@ -9,6 +9,9 @@ if (args is ["provider-refresh", var refreshDirectory, var refreshProvider, var 
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run("provider-refresh", refreshDirectory, refreshProvider, refreshModel,
         buildPolicyInventory: (inventoryPath, inventoryPin));
 
+if (args is ["provider-logout", var logoutDirectory, var logoutProvider, var logoutModel])
+    return Confluxor.Worker.Inference.ChatGptCredentialStore.Logout(logoutDirectory, logoutProvider, logoutModel);
+
 if (args is ["provider-check-registered-model", var registrationDirectory, var registeredProvider, var registeredModel])
     return await Confluxor.Worker.Inference.ChatGptCredentialStore.CheckModelAsync(registrationDirectory, registeredProvider, registeredModel);
 

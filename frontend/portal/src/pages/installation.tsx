@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { accessDenied, ApiError, record, rows, version } from '../api';
 import { DataScope, useRead } from '../session';
 import { Facts, Feedback, Panel, Table } from '../ui';
-import { qualityGrant, driftGrant, telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, credentialRead, credentialValidate, credentialVerifyCustody, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { qualityGrant, driftGrant, telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, providerSignInRead, providerSignInManage, credentialRead, credentialValidate, credentialVerifyCustody, runtimeGrant, infrastructureGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 import { InstallationTelemetryProfiles } from './telemetry-profiles';
 import { InstallationFundingAllocations } from './funding-allocations';
 import type { Installation } from './installation-access';
@@ -30,6 +30,7 @@ import { RecoveryReceiptLookup } from './recovery-receipt';
 import { InstallationQuality, InstallationDrift } from './installation-evaluation';
 import { InstallationDeliveries, InstallationExceptionEligibility } from './installation-purpose-observations';
 import { ProviderRegistration } from './provider-registration';
+import { ProviderSignIn } from './provider-sign-in';
 
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -129,6 +130,7 @@ export function InstallationAdministration({ access }: { access:Installation }) 
     {access.grants.has(financeGrant) && <InstallationFinance canManage={access.grants.has(financeManage)}/>}
     {access.grants.has(credentialRead) && <CredentialReferences validate={access.grants.has(credentialValidate)}
       verifyCustody={access.grants.has(credentialVerifyCustody)}/>}
+    {access.grants.has(providerSignInRead) && <ProviderSignIn manage={access.grants.has(providerSignInManage)}/>}
     {access.grants.has(providerGrant) && <Providers discover={access.grants.has(discoveryGrant)}/>}
     {([ [executionRead, executionManage], [routingRead, routingManage] ] as const).map(([read, manage]) =>
       access.grants.has(read) && <EngineeringRouting key={read} execution={read === executionRead}

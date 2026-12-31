@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ApiError, digest, record, rows, sameId, scopedRequest, uuid } from '../api';
 import { createScope } from '../session';
-import { qualityGrant, driftGrant, telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, lifecycleActions, credentialRead, credentialValidate, credentialVerifyCustody, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
+import { qualityGrant, driftGrant, telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage, recoveryGrant, deliveryGrant, exceptionsGrant, executionRead, executionManage, routingRead, routingManage, engineeringRead, engineeringChanges, providerConfigurationGrant, queueGrant, trustGrant, teamWorkspaceGrant, incidentGrant, providerRegistrationRead, providerRegistrationManage, providerSignInRead, providerSignInManage, lifecycleActions, credentialRead, credentialValidate, credentialVerifyCustody, runtimeGrant, infrastructureGrant, billingGrant, auditGrant, financeManage, financeGrant, planGrant, configurationGrant, discoveryGrant, providerGrant, observabilityGrant } from './installation-grants';
 
 const lifecycleGrants = lifecycleActions.map(action => 'installation.configuration.'+action);
 const installationOperations = new Set([
   telemetryProfileRead, telemetryProfileManage, allocationRead, allocationManage,
   recoveryGrant, qualityGrant, driftGrant, deliveryGrant, exceptionsGrant, infrastructureGrant, queueGrant, trustGrant, incidentGrant, teamWorkspaceGrant, runtimeGrant, billingGrant, credentialRead, credentialValidate, credentialVerifyCustody,
-  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, routingRead, routingManage, executionRead, executionManage, planGrant,
+  discoveryGrant, configurationGrant, observabilityGrant, providerGrant, providerConfigurationGrant, providerRegistrationRead, providerRegistrationManage, providerSignInRead, providerSignInManage, routingRead, routingManage, executionRead, executionManage, planGrant,
   financeGrant, financeManage, auditGrant, engineeringRead, ...lifecycleGrants, ...engineeringChanges,
 ]);
 const invalid = () => new ApiError(0, 'Installation information could not be verified.');
@@ -28,7 +28,7 @@ function grantState(value: unknown, principal: string) {
   if (!grants.has(engineeringRead)) for (const change of engineeringChanges) grants.delete(change);
   for (const [read, dependent] of [
     [observabilityGrant,runtimeGrant], [financeGrant,billingGrant], [routingRead,routingManage],
-    [executionRead,executionManage], [telemetryProfileRead,telemetryProfileManage], [allocationRead,allocationManage], [providerRegistrationRead,providerRegistrationManage],
+    [executionRead,executionManage], [telemetryProfileRead,telemetryProfileManage], [allocationRead,allocationManage], [providerRegistrationRead,providerRegistrationManage], [providerSignInRead,providerSignInManage],
     [providerGrant,discoveryGrant], [providerGrant,credentialRead], [credentialRead,credentialValidate], [credentialRead,credentialVerifyCustody],
   ] as const)
     if (!grants.has(read) || revisions.get(read) !== revisions.get(dependent)) grants.delete(dependent);
