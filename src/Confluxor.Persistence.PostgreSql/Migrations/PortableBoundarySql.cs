@@ -299,10 +299,10 @@ internal static class PortableBoundarySql
             ) verification(name,privilege) WHERE to_regclass('orchestration.remote_build_verification') IS NOT NULL
         ), application_functions AS (
             SELECT p.*, n.nspname FROM pg_proc p JOIN app n ON n.oid = p.pronamespace
-            WHERE p.oid IS DISTINCT FROM to_regprocedure('observability.archive_governance_event()')
-              AND p.oid IS DISTINCT FROM to_regprocedure('{{SenderAuthoritySignature}}')
-              AND p.oid IS DISTINCT FROM to_regprocedure('{{MeteredSenderAuthoritySignature}}')
-              AND p.oid IS DISTINCT FROM to_regprocedure('orchestration.notify_engineering_revocation()')
+            WHERE p.oid IS DISTINCT FROM (SELECT to_regprocedure('observability.archive_governance_event()'))
+              AND p.oid IS DISTINCT FROM (SELECT to_regprocedure('{{SenderAuthoritySignature}}'))
+              AND p.oid IS DISTINCT FROM (SELECT to_regprocedure('{{MeteredSenderAuthoritySignature}}'))
+              AND p.oid IS DISTINCT FROM (SELECT to_regprocedure('orchestration.notify_engineering_revocation()'))
         ), sender_function AS (
             SELECT p.* FROM pg_proc p WHERE p.oid IN (to_regprocedure('{{SenderAuthoritySignature}}'),
                 to_regprocedure('{{MeteredSenderAuthoritySignature}}'))
