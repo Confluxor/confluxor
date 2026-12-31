@@ -76,10 +76,10 @@ def strict_baseline_hashes(manifest):
         if permitted.get(path) != (hashes.get(path), replacement):
             raise ValueError("strict replacement differs from the exact approved V11 change")
         hashes[path] = replacement["sha256"]
-    # Preserve the original baseline and V11 independent approvals. The
-    # repository owner separately authorised these exact CI restoration
-    # bytes on 27 December 2026. This is not an independent release receipt.
+    # Preserve the original baseline, V11 independent approvals and the 27 December
+    # restoration hashes. The refresh still needs exact sign-off before merge.
     owner_approved = manifest.get("ownerApprovedReplacements")
+    # Pin the prior publisher, the scheduled refresh and the head result implementation.
     permitted_owner = {
         "governance/integrity.py": {
             "predecessorSha256": "51a3f7e84d7fbac48410d17caa17e50a4a2cfe578ab4465cf695746af6c765bd",
@@ -87,11 +87,14 @@ def strict_baseline_hashes(manifest):
         },
         "governance/github_gate.py": {
             "predecessorSha256": "d5b0ce85e9846cc08211ae712724dc6a3dcf5f3f7e9c1622acde9b6032ef0b31",
-            "sha256": "d6a4931ece486833f51050c00399e35a535cd317b5cb02cf4a97a045eaeaeb98"
+            "previousPublisherSha256": "d6a4931ece486833f51050c00399e35a535cd317b5cb02cf4a97a045eaeaeb98",
+            "scheduledRefreshSha256": "c9112d4a6e22c6b726063c6f0f25c01cdd62e627440c7a14127d006a64f9aaa7",
+            "sha256": "7fa2d2221f12824d94bee972204c31905461c61b125ddee803720cbe25828936"
         },
         ".github/workflows/test-integrity.yml": {
             "predecessorSha256": "119612d9103c26895c5bfd8328c0faf358421f398041579763fde56adbec61e0",
-            "sha256": "70b4d9e257b400d6145ee4cd9e3577835e841c4b64fabbd16caea54819b976dc"
+            "previousPublisherSha256": "70b4d9e257b400d6145ee4cd9e3577835e841c4b64fabbd16caea54819b976dc",
+            "sha256": "a7445d977abe342038583c7a2cd8787b560502b19d207d48b85070aeed7551a9"
         },
         ".github/workflows/offline-regression.yml": {
             "predecessorSha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
