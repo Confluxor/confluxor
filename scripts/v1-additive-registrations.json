@@ -911,5 +911,14 @@
     "platform": "posix64",
     "project": "tests/independent/provider-logout/ProviderLogoutChecks/ProviderLogoutChecks.csproj",
     "terminal": "Provider local sign-out: 24 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-provider-sign-in",
+    "count": 85,
+    "mode": "dotnet",
+    "project": "tests/independent/provider-sign-in/ProviderSignIn.csproj",
+    "runOnly": true,
+    "platform": "posix64",
+    "terminal": "Provider sign-in checks: 85 passed, 0 failed, 0 skipped."
   }
 ]

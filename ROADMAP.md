@@ -2,6 +2,10 @@
 
 > **Current reading note (27 December 2026):** [Current source and release status](docs/current-status.md) reconciles the now-public repository, `main` and `dev`, Issue #50/PR #60, and outstanding V1 work. Historical milestone plans below retain their original approval and evidence scopes. Public source access does not establish an official release.
 
+Issue #45 (portal provider sign-in) is in progress. The Worker API and the portal panel for the
+personal ChatGPT sign-in are implemented and tested against a synthetic guard. The credential
+guard of Issue #55, its connection and hosted sign-in remain. [Contract and limits](docs/frontend/v06.1/provider-sign-in.md),
+[test record](docs/verification/issue-45-portal-sign-in.md)
 Issue #42 (portal onboarding without Terminal commands) is in progress. The first part covers
 a setup progress list, first project creation on the personal workspace page and an offline
 practice run. Still open: a real provider, spending and compute limits, the hosted journeys,
