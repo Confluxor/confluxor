@@ -518,8 +518,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             settings["IDENTITY_FILE"] = identity;
         if (settings["PORTAL"] != "disabled")
             settings["CONSOLE_ASSETS"] = Path.Combine(release, "console");
-        var environment = settings.ToDictionary(item => item.Key == "ENGINEERING_GATEWAY_TRUST_KEY" ? "CONFLUXOR_" + item.Key :
-            "CONFLUXOR_MANAGEMENT_" + item.Key, item => item.Value);
+        var environment = WorkerEnvironment(settings);
         if (switchBuild)
         {
             await SwitchPersonalBuild(bin, postgresPort, workerPort, personalSenders[0], environment, token);
@@ -659,6 +658,11 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
     private static IEnumerable<string> JobBlock(string output, string name) =>
         output.Split('\n').Select(line => line.Trim())
             .SkipWhile(line => line != name + " = {").Skip(1).TakeWhile(line => line != "}");
+
+    // Two settings are the Worker's own and carry no management prefix.
+    internal static Dictionary<string, string> WorkerEnvironment(Dictionary<string, string> settings) =>
+        settings.ToDictionary(item => (item.Key is "ENGINEERING_GATEWAY_TRUST_KEY" or "CHATGPT_OAUTH_CRL_DOWNLOAD"
+            ? "CONFLUXOR_" : "CONFLUXOR_MANAGEMENT_") + item.Key, item => item.Value);
 
     internal static bool PersonalBuildTransitionAllowed(IReadOnlyDictionary<string, string> current,
         IReadOnlyDictionary<string, string> next)
@@ -910,7 +914,8 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
                 "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "fourthQualificationQuarantineSha256" or "fifthQualificationQuarantineSha256" or "personalOutputSha256" or "subscriptionTransportSha256" or
-                "managedSha256" or "personalSenders" or "subscriptionIngressPredecessorSha256")) ||
+                "managedSha256" or "personalSenders" or "subscriptionIngressPredecessorSha256" or
+                "chatGptRevocationDownload")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
             String("installation") != deployment.ToString("D"))
@@ -961,6 +966,13 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         if (configuration.TryGetProperty("subscriptionTransportSha256", out _) &&
             personalSenders is not [{ Kind: "subscription", TransportPin: not null }])
             throw new LocalSetupException("Pinned subscription transport requires the single personal catalogue receiver.");
+        if (Flag("chatGptRevocationDownload"))
+        {
+            // Only this receiver makes the installed Worker renew a ChatGPT sign-in.
+            if (personalSenders is not [{ Kind: "subscription" }] || !settings.ContainsKey("LOCAL_PERSONAL_CATALOGUE_DIRECTORY"))
+                throw new LocalSetupException("The revocation list download requires the single personal catalogue receiver.");
+            settings["CHATGPT_OAUTH_CRL_DOWNLOAD"] = "enabled";
+        }
         if (configuration.TryGetProperty("subscriptionIngressPredecessorSha256", out _))
         {
             if (personalSenders is not [{ Kind: "subscription", TransportPin: not null } sender])

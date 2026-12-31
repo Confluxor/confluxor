@@ -103,9 +103,11 @@ export CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled
 ```
 
 The export reaches only Worker commands started from that shell. The installed
-management Worker's catalogue renewal cannot be enabled this way. Without the
-setting, a refused refresh leaves its pending marker and the owner must
-reauthorize.
+management Worker's catalogue renewal has its own choice in the Mac
+installation's pinned engineering selection,
+[`chatGptRevocationDownload`](personal-managed-engineering.md#chatgpt-sign-in-renewal).
+Without the setting, a refused refresh leaves its pending marker and the owner
+must reauthorize.
 
 Any other value is rejected, and so is combining it with the pinned profile
 below. When it is enabled, and every other platform check passed and only

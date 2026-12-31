@@ -283,6 +283,29 @@ For an installation using the pinned native HTTPS bridge, set
 checks these before startup and allows only the registered route's exact
 TLS 1.3 destination.
 
+#### ChatGPT sign-in renewal
+
+With the personal catalogue receiver, the installed Worker renews the saved
+ChatGPT sign-in itself. macOS may not be able to answer revocation for that
+connection, and the renewal is then refused. To let the Worker read the
+issuers' current lists instead, set `"chatGptRevocationDownload": true` in
+`engineering/selection.json`, update the selection's SHA-256 and start the
+installation with the new pin. Host then starts the Worker's service with
+`CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled`. No shell export is needed.
+
+The choice is off when it is absent or `false`, and the Worker then requests no
+list. Turning it on adds outbound HTTP traffic on port 80 to the certificate
+issuers. Host refuses a value that is not a boolean, and refuses the choice
+without the single personal catalogue receiver. A switch to Build cannot change
+it: stop the installation and start it with the new selection.
+
+The choice covers only the installed Worker's renewal. Sign-in and
+reauthorization commands started from a shell keep
+[their own setting](provider-credential-references.md#chatgpt-oauth-certificate-revocation).
+The separate credential guard does not use it.
+
+#### Unresolved qualification
+
 The owner can isolate one unresolved personal qualification with
 `qualificationQuarantineSha256` and `qualification-quarantine.json`.
 The scheduler checks the original dispatch, expired lease, personal

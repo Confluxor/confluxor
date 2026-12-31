@@ -2,6 +2,11 @@
 
 > **Current reading note (27 December 2026):** [Current source and release status](docs/current-status.md) reconciles the now-public repository, `main` and `dev`, Issue #50/PR #60, and outstanding V1 work. Historical milestone plans below retain their original approval and evidence scopes. Public source access does not establish an official release.
 
+Issue #46 (ChatGPT sign-in without manual trust files) is in progress. A Mac installation can choose
+the revocation list download for its installed Worker. It is off by default. Sign-in on a clean
+installed Mac and a real renewal are not verified.
+[Evidence](docs/verification/issue-46-installed-worker-renewal.md)
+
 Issue #45 (portal provider sign-in) is in progress. The Worker API and the portal panel for the
 personal ChatGPT sign-in are implemented and tested against a synthetic guard. The credential
 guard of Issue #55, its connection and hosted sign-in remain. [Contract and limits](docs/frontend/v06.1/provider-sign-in.md),
