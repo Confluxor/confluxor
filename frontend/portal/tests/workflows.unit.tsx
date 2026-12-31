@@ -376,6 +376,10 @@ it.each([false,true])('summarizes only the authenticated user projections and cl
     expect(recent.getAttribute('href')).toBe('/console/user/'+workspace+'/runs/'+task+'/'+run);
     await screen.findByText('3.25');
   }
+  // The first alert or result can show before every projection has been requested.
+  await waitFor(() => expect(new Set(fetch.mock.calls.map(([input]) => new URL(String(input), location.origin).pathname)
+    .filter(path => path.startsWith('/api/')).map(path => path.split('/').pop())))
+    .toEqual(new Set(['backlog','runs','balance','questions','engineering-features'])));
   const calls = fetch.mock.calls.map(([input, init]) => ({
     path: new URL(String(input), location.origin).pathname,
     method: init?.method ?? 'GET',
