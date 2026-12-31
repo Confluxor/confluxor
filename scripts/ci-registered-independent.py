@@ -212,6 +212,11 @@ def main():
     from engineering_custody import verification_checkout
     verification_checkout(ROOT)
     applicable = sorted((suite for group, suite in plan(reference) if group == args.group), key=lambda s: s.name)
+    if args.group == "governance":
+        # Exercise the signed release boundary with disposable evidence, never pilot data.
+        guard, = (s for s in reference.cumulative_inventory()
+                  if s.name == "v11-authenticated-acceptance-guard")
+        applicable.append(guard)
     if args.group == "offline":
         # Keep the four slowest fixtures on different runners. All remaining
         # selectors retain deterministic round-robin coverage.

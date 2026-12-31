@@ -60,6 +60,8 @@ JOURNEYS = {
     "held_computation_record": (("HeldComputationRecord",), 1),
     "held_review_export": (("HeldReviewExport", "HeldRevisionExport"), 2),
     "imported_build_successor_safety": (("ImportedBuildSuccessorSafety",), 1),
+    "imported_issue_isolation": (("ImportedIssueIsolation",), 3),
+    "imported_issue_text_limit": (("ImportedIssueTextLimit",), 2),
     "imported_reviewed_build": (("ImportedReviewedBuild",), 1),
     "legacy_review_installed_journey": (("LegacyReviewInstalledJourney", "PersonalLegacyReviewInstalledJourney",
                                          "PersonalNativeUnsentReviewInstalledJourney",
