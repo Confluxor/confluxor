@@ -271,6 +271,52 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
         self.profileName = profileName
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = mainMenu()
+    }
+
+    // AppKit supplies no menu to a bare executable, so Quit, the editing shortcuts and Window need one.
+    private func mainMenu() -> NSMenu {
+        let bar = NSMenu()
+        func add(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            top.submenu = menu
+            bar.addItem(top)
+            return menu
+        }
+        func item(_ title: String, _ action: String, _ key: String = "",
+                  _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let entry = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: key)
+            entry.keyEquivalentModifierMask = modifiers
+            return entry
+        }
+
+        _ = add("Confluxor", [
+            item("About Confluxor", "orderFrontStandardAboutPanel:"), .separator(),
+            item("Hide Confluxor", "hide:", "h"),
+            item("Hide Others", "hideOtherApplications:", "h", [.command, .option]),
+            item("Show All", "unhideAllApplications:"), .separator(),
+            item("Quit Confluxor", "terminate:", "q")
+        ])
+        _ = add("Edit", [
+            item("Undo", "undo:", "z"), item("Redo", "redo:", "z", [.command, .shift]), .separator(),
+            item("Cut", "cut:", "x"), item("Copy", "copy:", "c"), item("Paste", "paste:", "v"),
+            item("Select All", "selectAll:", "a")
+        ])
+        NSApp.windowsMenu = add("Window", [
+            item("Minimize", "performMiniaturize:", "m"), item("Zoom", "performZoom:"),
+            item("Close", "performClose:", "w"), .separator(), item("Bring All to Front", "arrangeInFront:")
+        ])
+        return bar
+    }
+
+    // Quit ends the process without returning from run(), so its cleanup happens here.
+    func applicationWillTerminate(_ notification: Notification) {
+        try? FileManager.default.removeItem(at: rulesDirectory)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let store = WKContentRuleListStore(url: rulesDirectory) else { return fail() }
         contentRuleStore = store
