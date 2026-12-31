@@ -105,8 +105,11 @@ function IntentBuild({ path, intent, source, remote, imported }: {
   const busy = execution.busy || review.busy || delivery.busy;
   const candidate = review.result;
   const singleChange = candidate?.changes.length === 1 ? candidate.changes[0] : undefined;
+  // The native window says when this setup never writes into the source folder.
+  const applyOff = (window as { confluxorLocalApply?: string }).confluxorLocalApply === 'off';
   const canApply = !remote && !!candidate && !candidate.deliveryCompleted && approval === candidate.diffDigest && !busy && !delivery.result && !delivery.error;
-  const unavailable = remote && review.error instanceof ApiError && review.error.status === 404;
+  const refused = execution.error instanceof ApiError && execution.error.status === 422;
+  const unavailable = (remote || refused) && review.error instanceof ApiError && review.error.status === 404;
   const buildName = remote ? 'remote Build' : 'local Build';
 
   function loadReview() {
@@ -171,7 +174,8 @@ function IntentBuild({ path, intent, source, remote, imported }: {
     {attempted && !delivery.result &&
       <button type="button" onClick={loadReview} disabled={busy}>Refresh {remote ? 'remote' : 'local'} candidate</button>}
     <Feedback error={unavailable ? undefined : review.error} pending={review.busy}
-      empty={unavailable ? 'A verified remote candidate is unavailable for this intent. Refresh to check again.' : undefined}/>
+      empty={!unavailable ? undefined : refused ? 'No candidate was produced for this Build.'
+        : 'A verified remote candidate is unavailable for this intent. Refresh to check again.'}/>
     {candidate && <>
       <h3>Verified {buildName} candidate</h3>
       <Facts data={{ candidateDigest: candidate.diffDigest, reportDigest: candidate.reportDigest }}/>
@@ -186,7 +190,8 @@ function IntentBuild({ path, intent, source, remote, imported }: {
           {file.after && <div className="addition"><h4>After · {file.after.encoding}</h4><pre>{file.after.content}</pre></div>}
         </div>
       </details>)}
-      {!remote && !delivery.result && !candidate.deliveryCompleted && <>
+      {!remote && applyOff && <p className="meta">This setup does not apply changes to your folder.</p>}
+      {!remote && !applyOff && !delivery.result && !candidate.deliveryCompleted && <>
         <label>Type the complete candidate digest to approve local apply
           <input className="narrow" value={approval} onChange={event => setApproval(event.target.value)}
             maxLength={64} autoComplete="off" spellCheck={false} disabled={busy}/>
@@ -247,7 +252,10 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   const [profilePages, setProfilePages] = useState<string[]>([]);
   const [projectId, setProjectId] = useState('');
   const [profileKey, setProfileKey] = useState('');
-  const [mode, setMode] = useState<Mode>('Analyze');
+  // Practice mode mocks the provider: any wording is accepted and the fixed sample request is what gets sent.
+  const samplePrompt = imported ? undefined : (window as { confluxorPracticeSample?: string }).confluxorPracticeSample;
+  const sample = !!samplePrompt;
+  const [mode, setMode] = useState<Mode>(sample ? 'Build' : 'Analyze');
   const [prompt, setPrompt] = useState('');
   const [supersedes, setSupersedes] = useState('');
   const action = useAction<IntentReceipt>(false);
@@ -263,12 +271,14 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
     ? source.error ? 'Retry remote Git source acquisition' : 'Acquire registered remote Git source'
     : 'Capture registered local source';
   const intentPath = accepted && base + '/engineering/intents/' + accepted.operation;
-  const project = projects.error ? undefined : projects.data?.entries.find(row => row.id === projectId);
+  const onlyProject = sample && !projectId && projects.data?.entries.length === 1 ? projects.data.entries[0] : undefined;
+  const project = projects.error ? undefined : onlyProject ?? projects.data?.entries.find(row => row.id === projectId);
   const profiles = useChoices<Profile>(project ? base + '/projects/' + project.id + '/profiles' : null, 'profiles', profilePages, row => {
     if (!version(row.revision) || row.revision === 0) throw new ApiError(0, 'The code profile revision could not be verified.');
     return { ...choice(row), revision: row.revision, sourceKind: row.sourceKind === 'remote-git' ? 'remote-git' : undefined };
   });
-  const profile = profiles.error ? undefined : profiles.data?.entries.find(row => selectionKey(row) === profileKey);
+  const profile = profiles.error ? undefined : profiles.data?.entries.find(row =>
+    profileKey ? selectionKey(row) === profileKey : sample && row.name === 'practice');
   const validPrompt = !!prompt.trim() && !prompt.includes('\0') && !/[\uD800-\uDFFF]/u.test(prompt) &&
     new TextEncoder().encode(prompt).byteLength <= promptLimit;
   const validSource = imported ? uuid(imported.task) && validRevision(imported.revision) : validPrompt;
@@ -276,7 +286,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   const command = project && profile && validSource && (!predecessor || uuid(predecessor)) ? {
     project: project.id, profile: profile.id, profileRevision: profile.revision, mode,
     ...(predecessor ? { supersedes: id(predecessor) } : {}),
-    ...(imported ? { importedTask: id(imported.task), expectedTaskRevision: imported.revision } : { prompt }),
+    ...(imported ? { importedTask: id(imported.task), expectedTaskRevision: imported.revision } : { prompt: samplePrompt ?? prompt }),
   } : undefined;
   const key = JSON.stringify(command);
   const retry = key !== undefined && pendingOperations.get(scope)?.has(key);
@@ -319,6 +329,8 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
       <legend>Provisional engineering intent</legend>
       {imported ? <p>Use the displayed source revision <code>{imported.revision}</code>.</p> :
         <label>Engineering prompt<textarea value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={promptLimit} required/></label>}
+      {sample && <p className="meta">Practice run: write anything. No model reads it, and the result is always the same fixed
+        sample change.</p>}
       {!validSource && (imported || !!prompt) && <Feedback empty={imported ? 'The source revision is unavailable.' : 'Enter a prompt of up to 8,192 UTF-8 bytes without null characters.'}/>}
       <div className="filters">
         <label>Project<select aria-label="Project" style={{ maxWidth: '100%' }} value={project?.id ?? ''} disabled={!projects.data || !!projects.error || projects.isFetching}
@@ -357,7 +369,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
       </Confirm></div>
     </fieldset>
     <Feedback error={action.error} pending={action.busy}/>
-    {action.error && retry && <p>Retry the same request to recover its receipt.</p>}
+    {action.error && retry && !(action.error instanceof ApiError && action.error.reasonCode === 'InputLimitExceeded') && <p>Retry the same request to recover its receipt.</p>}
     {action.result && <>{(!executable || !source.result) &&
       <p role="status">Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.</p>}
       <Facts data={action.result}/>
