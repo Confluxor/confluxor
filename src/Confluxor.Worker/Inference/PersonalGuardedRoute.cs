@@ -6,15 +6,19 @@ using Microsoft.AspNetCore.Http;
 namespace Confluxor.Worker.Inference;
 
 /// <summary>
-/// The sender's side of a call that goes through the guard. The order is fixed: check the proof, ask for the token, ask
+/// The sender's side of a call that goes through the guard. The order is fixed: check the proof, prepare TLS, ask for the token, ask
 /// for the connection. The scheduler's fence and the one-use claim come afterwards, so a refusal here leaves the permit
 /// unused. The sender's program has one proof checker, which remembers the last proof. Every request goes through it once, and
 /// the route's state and the start of a call both read from it.
 /// </summary>
 [UnsupportedOSPlatform("windows")]
 internal sealed class PersonalGuardedRoute(PersonalSenderService service, SenderProof.Binding binding, SenderProofVerifier proofs,
-    PersonalGuardClient guard, Func<Socket, Uri, HttpMessageHandler> transport)
+    PersonalGuardClient guard, Func<Func<Socket, Uri, HttpMessageHandler>> prepare)
 {
+    internal PersonalGuardedRoute(PersonalSenderService service, SenderProof.Binding binding, SenderProofVerifier proofs,
+        PersonalGuardClient guard, Func<Socket, Uri, HttpMessageHandler> transport)
+        : this(service, binding, proofs, guard, () => transport) { }
+
     internal const string ProofHeader = DedicatedSubscriptionHandoff.ProofHeader;
 
     internal PersonalSenderService Service => service;
@@ -41,6 +45,7 @@ internal sealed class PersonalGuardedRoute(PersonalSenderService service, Sender
         if (proof is not { } refusal) throw new PersonalGuardRefusal("proof-missing");
         if (refusal != SenderProof.Refusal.None) throw new PersonalGuardRefusal("proof-" + refusal.ToString().ToLowerInvariant());
         var started = proofs.StartCall(call) ?? throw new PersonalGuardRefusal("proof-not-usable");
+        var transport = prepare();
         var access = await guard.TokenAsync(token);
         if (access.Expires.ToUnixTimeMilliseconds() < call.PermitDeadlineUnixMs) throw new PersonalGuardRefusal("guard-token-expires");
         // The guard may have needed seconds for the token.

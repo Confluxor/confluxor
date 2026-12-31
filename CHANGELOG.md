@@ -1,5 +1,7 @@
 # Changelog
 
+- The guarded personal sender can read refreshed certificate revocation lists for each call without restarting. The installer still selects the fixed file. [Refs #55](docs/implementation/personal-sender.md#refreshed-certificate-lists)
+
 - The personal ChatGPT sender under its own account can start inside the network limit that the installer will give it (Issue #55). Its check for links in the paths of its HTTPS library and certificate lists asked .NET for file attributes. .NET then asked macOS for the account's groups, which the limit refuses, and the sender ended. The check now asks only whether an entry is a link, and refuses the same paths as before. A test in a virtual Mac found this. [Details](docs/implementation/personal-sender.md)
 
 - The personal ChatGPT sender under its own account starts again after a power failure or a crash (Issue #55). It removes its own leftover socket, but only while it holds a lock on its private folder and when nothing answers there. The other senders behave as before. [Details](docs/implementation/personal-sender.md)
