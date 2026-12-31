@@ -118,6 +118,7 @@ internal sealed class RouteChecks(string fixture, Action<string, bool> check)
             Put(Path.Combine(at.SenderHome, name), contents, name == at.Route ? 0b110_100_100 : 0b110_000_000);
         }
         check("the sender's own check command accepts everything", await DedicatedSubscriptionNativeHost.RunGuardedAsync(at.SenderSettings, at.Route, files.SettingsSha256, files.TransportSha256, checkOnly: true, me) == 0);
+        if (OperatingSystem.IsMacOS()) check("the same command accepts everything inside the network limit", NetworkLimitChecks.Starts(at, request, files));
         check("the check command refuses another selection of the HTTPS library", await DedicatedSubscriptionNativeHost.RunGuardedAsync(at.SenderSettings, at.Route, files.SettingsSha256, Hash, checkOnly: true, me) == 1);
     }
 

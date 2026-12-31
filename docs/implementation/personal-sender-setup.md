@@ -143,6 +143,6 @@ macOS's account, service and process tools are stand-ins, and the current user p
 
 The second runs the owner's commands against the guard's real parts, with stand-ins for OpenAI, the browser and the helper. The setup's proof is the guard's real one there.
 
-The third builds the Worker. The sender's and the Worker's own code must accept every file that `finish` writes and calculate the same route, and must refuse them when one value differs. With `CONFLUXOR_HTTPS_LIBRARY` it also runs the sender's whole check command with the real HTTPS library.
+The third builds the Worker. The sender's and the Worker's own code must accept every file that `finish` writes and calculate the same route, and must refuse them when one value differs. On macOS it also reads a pinned file inside the network limit that the setup writes. With `CONFLUXOR_HTTPS_LIBRARY` it also runs the sender's whole check command with the real HTTPS library.
 
 They do **not** show that real accounts, real services, a real restart or the macOS commands that change something behave like the stand-ins. The virtual Mac showed it for both parts. Real Touch ID, a real sign-in, a real ChatGPT call and a real Mac are still open. None of the three checks is in the registered verification yet.

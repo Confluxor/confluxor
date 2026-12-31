@@ -1,6 +1,6 @@
 # Emergency stop for the personal ChatGPT sender
 
-Status: built and checked offline ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Nothing installs the [sender](personal-sender.md) or the [guard](personal-credential-guard.md) yet, so the commands cannot be used on a real installation. The change between real accounts, the real macOS services and a real restart are still to be checked.
+Status: built and checked offline ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). The [setup](personal-sender-setup.md) can install the [sender](personal-sender.md) and the [guard](personal-credential-guard.md), but no package contains it yet. In a virtual Mac with macOS 27.3.1, `withdraw` also worked with the real accounts and services of that setup. A reactivation there, a real Mac and real Touch ID are still to be checked.
 
 Use it when no more ChatGPT calls may leave this Mac, for example when a program or an account can no longer be trusted. An administrator stops the sender, and only an administrator can start it again. For an ordinary stop, the owner signs out of ChatGPT instead.
 
@@ -65,7 +65,6 @@ sudo Confluxor.CredentialGuard reactivate GUARD_SETTINGS SENDER_SETTINGS
 - An update must keep `withdrawn` and the guard's note, and must not enable or start a disabled service.
 - The guard's program must belong to root, because an administrator runs it. Every account must be able to read it.
 - It should give the administrator a short command with the paths filled in.
-- After a crash or a power failure the sender leaves its socket `receiver.sock` behind and refuses to start until that is removed. Nothing removes it yet. This is not part of the emergency stop.
 
 ## Checks
 

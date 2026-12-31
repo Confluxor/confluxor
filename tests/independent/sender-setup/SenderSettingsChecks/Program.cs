@@ -6,6 +6,7 @@ using Confluxor.Worker.Management;
 [assembly: UnsupportedOSPlatform("windows")]
 
 // Usage: FIXTURE [HTTPS-LIBRARY]. The sender's own code must accept the settings file that the setup writes, and only from the administrator.
+if (await NetworkLimitChecks.Inside(args) is { } inside) return inside;
 var layout = new SetupLayout("/Library");
 var request = new SetupRequest(501, Guid.NewGuid(), "chatgpt", "chatgpt-direct", "model-1", "", 5001, 5002);
 var file = Path.Combine(args[0], "service.json");
@@ -27,6 +28,7 @@ catch (Exception error) when (error is IOException or InvalidDataException or Un
 Check("the sender refuses settings from anyone else", refused);
 var route = new RouteChecks(args[0], Check);
 route.Run();
+if (OperatingSystem.IsMacOS()) NetworkLimitChecks.Run(args[0], layout, request, Check);
 if (args.Length > 1) await route.RunCommand(args[1]);
 Console.WriteLine($"Sender settings: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

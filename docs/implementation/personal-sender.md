@@ -102,7 +102,7 @@ The two installed files are read once. After replacing them, start the sender ag
 
 After a power failure or a killed program, the sender's old socket is still in its private folder. This sender removes it at the next start, so that macOS can start the service again by itself. It first takes a lock on the folder, which lasts as long as the program runs, and then makes sure that nothing answers at the socket. A second sender, a socket that answers, or another kind of file with that name is still refused. The other senders are unchanged and refuse any old file.
 
-The installer, which is separate work, will start this sender inside a network limit that also closes macOS's directory service. The program can therefore not ask which groups an account is in. In .NET, `File.GetAttributes` and `FileSystemInfo.Attributes` can ask that, and then fail. Code that this sender uses must look for links with `LinkTarget`, as `HybridCurlTransport.IsLink` does.
+The [setup](personal-sender-setup.md) starts this sender inside a network limit that also closes macOS's directory service. The program can therefore not ask which groups an account is in. In .NET, `File.GetAttributes` and `FileSystemInfo.Attributes` can ask that, and then fail. Code that this sender uses must look for links with `LinkTarget`, as `HybridCurlTransport.IsLink` does.
 
 ## Connecting the Worker
 
