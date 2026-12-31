@@ -1,12 +1,17 @@
 """Make disposable issuers, a server chain and partitioned DER lists."""
 from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import sys
 
 
 def make(folder, openssl, large=False):
     def run(*args):
-        subprocess.run([openssl, *args], cwd=folder, check=True, capture_output=True)
+        command = [str(openssl), *args]
+        result = subprocess.run(command, cwd=folder, capture_output=True)
+        if result.returncode:
+            sys.exit(f"{shlex.join(command)}\n{result.stderr.decode(errors='replace').rstrip()}")
 
     for name in ("root", "issuer", "other"):
         (folder / name).mkdir()
@@ -86,4 +91,7 @@ fullname=URI:http://example.invalid/different
 
 
 if __name__ == "__main__":
-    make(Path(sys.argv[1]), sys.argv[2], large=True)
+    openssl = shutil.which("openssl")
+    if not openssl:
+        sys.exit("openssl not found on PATH")
+    make(Path(sys.argv[1]), openssl, large=True)

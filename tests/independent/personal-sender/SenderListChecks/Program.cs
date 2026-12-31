@@ -59,8 +59,7 @@ var temp = Directory.CreateDirectory(Path.Combine(OperatingSystem.IsMacOS() ? "/
 var checks = new Checks(temp);
 try
 {
-    var openssl = OperatingSystem.IsMacOS() ? "/opt/homebrew/Cellar/openssl@4/4.1.1/bin/openssl" : "openssl";
-    using var make = Process.Start("python3", ["-I", "-B", Path.Combine(AppContext.BaseDirectory, "certificates.py"), temp, openssl])!;
+    using var make = Process.Start("python3", ["-I", "-B", Path.Combine(AppContext.BaseDirectory, "certificates.py"), temp])!;
     await make.WaitForExitAsync();
     Require(make.ExitCode == 0, "fixture generation");
     byte[] Der(string name) => File.ReadAllBytes(Path.Combine(temp, name + ".der"));
@@ -68,10 +67,16 @@ try
     var issuer = root.SubjectName.RawData;
     var clock = new SendingChecks.MovableClock { Now = DateTimeOffset.UtcNow };
     PersonalRevocationLists Reader(string folder) => new(folder, issuer, clock, me);
+    void WriteList(string file, string name)
+    {
+        File.WriteAllBytes(file, Der(name));
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite |
+            UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+    }
     string Put(string folder, string name, int index = 0)
     {
         var file = Path.Combine(folder, $"{index:x64}.crl");
-        File.WriteAllBytes(file, Der(name));
+        WriteList(file, name);
         return file;
     }
     void Exactly(byte[] pem, params string[] names)
@@ -146,7 +151,7 @@ try
         var file = Put(d, "base");
         var reader = Reader(d);
         Exactly(reader.Read(), "base");
-        File.WriteAllBytes(file + ".new", Der("replacement"));
+        WriteList(file + ".new", "replacement");
         File.Move(file + ".new", file, true);
         Exactly(reader.Read(), "replacement");
     });
@@ -320,7 +325,7 @@ internal sealed class Checks(string temp)
         Check(name, () => { body(); return Task.CompletedTask; }, macOnly);
     internal async Task Check(string name, Func<Task> body, bool macOnly = false)
     {
-        if (macOnly && !OperatingSystem.IsMacOS()) { skipped++; return; }
+        if (macOnly && !OperatingSystem.IsMacOS()) { skipped++; Console.WriteLine("SKIP " + name); return; }
         try { await body().WaitAsync(TimeSpan.FromSeconds(60)); passed++; Console.WriteLine("PASS " + name); }
         catch (Exception e) { Fail(name, e); }
     }

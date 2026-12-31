@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-PROJECT = Path(__file__).resolve().parent / "SenderListChecks"
+PROJECT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT))
 from certificates import make
 

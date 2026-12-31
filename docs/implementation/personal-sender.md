@@ -143,7 +143,7 @@ Add `-- identity`, `-- guard`, `-- send`, `-- worker`, `-- start` or `-- launch`
 
 ### Refreshed list checks
 
-Run `dotnet run --project tests/independent/personal-sender/SenderListChecks --disable-build-servers -p:UseSharedCompilation=false` and `python3 -I -B tests/independent/personal-sender/test_sender_lists.py --library BRIDGE --library-sha256 HEX --openssl OPENSSL --openssl-sha256 HEX`. The first suite uses Python and OpenSSL to make disposable fixtures. The second needs the reviewed macOS bridge and uses a private socket.
+Run `dotnet run --project tests/independent/personal-sender/SenderListChecks --disable-build-servers -p:UseSharedCompilation=false` and `python3 -I -B tests/independent/personal-sender/SenderListChecks/test_sender_lists.py --library BRIDGE --library-sha256 HEX --openssl OPENSSL --openssl-sha256 HEX`. The first suite needs `python3` and OpenSSL 3 or later on `PATH` to make disposable fixtures. The second needs the reviewed macOS bridge and uses a private socket.
 
 On macOS, the issue #55 changes based on `86a954fffb6e4107cd014a23c12ea6d0f7eb8f39` passed 36 list checks, 10 native checks, 374 existing sender checks and 15 whole-path checks offline, with no failures or skips. All five deliberate faults were detected. Registration is pending. This does not prove a live call or account separation.
 
