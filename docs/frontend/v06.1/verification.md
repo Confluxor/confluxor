@@ -51,7 +51,7 @@ The managed configuration journey owns a fresh synthetic identity issuer, grant 
 The production portal loads the workspace administration and installation
 management panels after the corresponding authorized view first renders.
 The static production build and all deferred assets count toward the
-150,000-byte compressed total limit. The initial document, stylesheet and
+155,000-byte compressed total limit. The initial document, stylesheet and
 entry script retain the 105,000-byte compressed limit.
 
 
