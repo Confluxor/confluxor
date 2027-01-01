@@ -629,25 +629,35 @@ describe('Bedrock setup effective expiry cap (STS vs qualification)', () => {
   const laterExpiry = '2026-12-27T14:45:00Z';
 
   it('displays effective expiry as STS expiry when STS expires earlier than qualification expiry', async () => {
+    const overCapReport = {
+      state: 'notReady',
+      custodyVerified: false,
+      stsExpiresAtUtc: earlierExpiry,
+      qualificationExpiresAtUtc: laterExpiry,
+      effectiveExpiresAtUtc: laterExpiry, // Intentionally uncapped to verify client-side min() cap.
+      expiresAtUtc: laterExpiry,
+      findings: [
+        {
+          code: 'custodyTrustSeparationInvalid',
+          component: 'qualification',
+          message: 'Bedrock gateway qualification status expiry exceeds the active AWS STS session expiration; dispatch is blocked until re-qualified with --sts-expires-at at or before the STS session expiry.',
+          guidance: null,
+        },
+      ],
+    };
     const decoded = decodeBedrockReadiness(
-      baseResponse({}, {
-        stsExpiresAtUtc: earlierExpiry,
-        qualificationExpiresAtUtc: laterExpiry,
-        effectiveExpiresAtUtc: laterExpiry, // Intentionally uncapped to verify client-side min() cap.
-        expiresAtUtc: laterExpiry,
-      }),
+      baseResponse({}, overCapReport),
       workspace,
     );
     expect(computeEffectiveBedrockExpiry(decoded.report!)).toBe(earlierExpiry);
 
-    mountBedrock(() => jsonReply(baseResponse({}, {
-      stsExpiresAtUtc: earlierExpiry,
-      qualificationExpiresAtUtc: laterExpiry,
-      effectiveExpiresAtUtc: laterExpiry,
-      expiresAtUtc: laterExpiry,
-    })));
+    mountBedrock(() => jsonReply(baseResponse({}, overCapReport)));
     fireEvent.click(screen.getByRole('button', { name: /check bedrock readiness/i }));
-    await screen.findByText('Ready (local checks)', { selector: '.badge' });
+    await screen.findByText('Not ready', { selector: '.badge' });
+    expect(screen.queryByText('Ready (local checks)')).toBeNull();
+    expect(screen.getByText('custodyTrustSeparationInvalid')).toBeTruthy();
+    expect(screen.getByText('qualification')).toBeTruthy();
+    expect(screen.getByText(/exceeds the active AWS STS session expiration/i)).toBeTruthy();
 
     expect(screen.getByText('Effective expiry').nextElementSibling?.textContent).toContain('2026-12-27 12:25:00 UTC');
     expect(screen.getByText('Last usable expiry').nextElementSibling?.textContent).toContain('2026-12-27 12:25:00 UTC');

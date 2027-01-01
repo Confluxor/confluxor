@@ -71,6 +71,10 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
         if (routeDuration is { } checkDuration && checkDuration < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(binding), "Route maxCallDuration cannot be negative.");
 
+        bool qualificationExceedsSts = report.StsExpiresAtUtc is { } stsExp &&
+            report.QualificationExpiresAtUtc is { } qualExp &&
+            qualExp > stsExp;
+
         DateTimeOffset? lastUsableAtUtc;
         if ((report.StsExpiresAtUtc is null && report.QualificationExpiresAtUtc is not null) ||
             (report.RemainingSessionTtl is null && report.ExpiresAtUtc is null))
@@ -79,8 +83,13 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
         }
         else if (report.EffectiveExpiresAtUtc is { } effectiveExpiry)
         {
+            var cappedEffective = effectiveExpiry;
+            if (report.StsExpiresAtUtc is { } sts && sts < cappedEffective)
+                cappedEffective = sts;
+            if (report.QualificationExpiresAtUtc is { } qual && qual < cappedEffective)
+                cappedEffective = qual;
             var duration = routeDuration ?? DefaultSenderDeadlineWindow;
-            var fromEffective = effectiveExpiry - duration;
+            var fromEffective = cappedEffective - duration;
             lastUsableAtUtc = report.ExpiresAtUtc is { } reportExp && reportExp < fromEffective
                 ? reportExp
                 : fromEffective;
@@ -106,7 +115,8 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
 
         var checks = new List<PersistedProviderCheck>();
 
-        bool hasCustodyConfigInvalid = report.ObsoleteCounterConfigDetected ||
+        bool hasCustodyConfigInvalid = qualificationExceedsSts ||
+            report.ObsoleteCounterConfigDetected ||
             report.Findings.Any(f => f.Code is
                 BedrockReadinessFailureCode.ObsoleteCountTokensConfiguration or
                 BedrockReadinessFailureCode.ReconcilerKeySharesPermitAuthority or

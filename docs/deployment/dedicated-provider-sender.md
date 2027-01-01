@@ -468,7 +468,11 @@ control mode) and the portal Bedrock setup view
 (`/console/admin/{workspace}/bedrock-setup`) compute and display
 `effectiveExpiresAtUtc = min(qualificationExpiresAtUtc, stsExpiresAtUtc)` and
 fail closed (never silently extending validity) whenever a required STS or
-qualification expiry is missing.
+qualification expiry is missing. When `qualificationExpiresAtUtc >
+stsExpiresAtUtc`, readiness returns `NotReady` with a `qualification` finding
+(`CustodyTrustSeparationInvalid`, projected as `custody-configuration-invalid`
+in persisted provider readiness) while still reporting the capped effective
+expiry and blocking dispatch consistently with the metered receiver.
 
 Sender-side CLI staging and activation remain available via
 `provider-stage-bedrock-sender` and `provider-activate-bedrock-sender`.

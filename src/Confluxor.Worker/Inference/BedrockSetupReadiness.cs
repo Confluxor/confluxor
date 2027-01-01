@@ -509,6 +509,18 @@ public sealed class BedrockSetupReadinessEvaluator
         else if (qualificationExpiresAtUtc is { } qualExp)
         {
             effectiveExpiresAtUtc = qualExp < stsExp ? qualExp : stsExp;
+            if (qualExp > stsExp)
+            {
+                AddFinding(
+                    BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "qualification",
+                    "Bedrock gateway qualification status expiry exceeds the active AWS STS session expiration; dispatch is blocked until re-qualified with --sts-expires-at at or before the STS session expiry.",
+                    new(BedrockActionScope.ScopedAdminRenewal,
+                        "Re-qualify the signed Bedrock gateway qualification with --sts-expires-at at or before the active AWS STS session expiration.",
+                        "Run `Confluxor.Worker provider-requalify-bedrock-gateway` with `--sts-expires-at` at or before the active STS session expiration, then run `Confluxor.Worker provider-apply-bedrock-qualification` under the sender account.",
+                        RequiresMfaOrReauth: false,
+                        MutatesAwsIam: false));
+            }
         }
         else
         {

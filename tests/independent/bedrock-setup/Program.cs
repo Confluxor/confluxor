@@ -73,6 +73,7 @@ using static FixtureConstants;
     (nameof(Pass1WiringTests.RequalificationAndApplyEnforceStsCapWithAndWithoutStsExpiresAtFlag), Pass1WiringTests.RequalificationAndApplyEnforceStsCapWithAndWithoutStsExpiresAtFlag),
     (nameof(Pass1WiringTests.MissingStsOrQualificationExpiryFailsClosedAcrossRequalifyApplyAndReadiness), Pass1WiringTests.MissingStsOrQualificationExpiryFailsClosedAcrossRequalifyApplyAndReadiness),
     (nameof(Pass1WiringTests.ReadinessApiAndSenderControlComputeEffectiveExpiryMinOfQualificationAndSts), Pass1WiringTests.ReadinessApiAndSenderControlComputeEffectiveExpiryMinOfQualificationAndSts),
+    (nameof(Pass1WiringTests.RequalificationCliRunAppliesValidStsExpiresAtFlag), Pass1WiringTests.RequalificationCliRunAppliesValidStsExpiresAtFlag),
 ];
 
 var failed = 0;
@@ -4319,7 +4320,7 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
         var baseReq = fixture.CreateValidRequest(now) with { ProactiveRenewalWindow = TimeSpan.FromMinutes(15) };
         var maxCall = TimeSpan.FromSeconds(PersonalBuildLimits.Compatibility.ExecutionSeconds);
 
-        // Case A: stsExpiry (20m) < qualificationExpiry (60m) => effective = stsExpiry (20m).
+        // Case A: stsExpiry (20m) < qualificationExpiry (60m) => NotReady + qualification finding, effective = stsExpiry (20m).
         var reqStsEarlier = baseReq with
         {
             Custody = baseReq.Custody with
@@ -4329,12 +4330,34 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
             }
         };
         var repA = await evaluator.EvaluateAsync(reqStsEarlier);
-        if (repA.State != BedrockSetupState.Ready ||
+        if (repA.State != BedrockSetupState.NotReady ||
+            repA.CustodyVerified ||
+            !repA.Findings.Any(f => f.Code == BedrockReadinessFailureCode.CustodyTrustSeparationInvalid &&
+                f.Component == "qualification" &&
+                f.Message.Contains("exceeds", StringComparison.OrdinalIgnoreCase)) ||
             repA.StsExpiresAtUtc != now.AddMinutes(20) ||
             repA.QualificationExpiresAtUtc != now.AddMinutes(60) ||
             repA.EffectiveExpiresAtUtc != now.AddMinutes(20) ||
             repA.ExpiresAtUtc != now.AddMinutes(20) - maxCall)
-            throw new InvalidOperationException($"Case A mismatch: state={repA.State}, sts={repA.StsExpiresAtUtc}, qual={repA.QualificationExpiresAtUtc}, eff={repA.EffectiveExpiresAtUtc}, usable={repA.ExpiresAtUtc}.");
+            throw new InvalidOperationException($"Case A mismatch: state={repA.State}, custody={repA.CustodyVerified}, sts={repA.StsExpiresAtUtc}, qual={repA.QualificationExpiresAtUtc}, eff={repA.EffectiveExpiresAtUtc}, usable={repA.ExpiresAtUtc}, findings={string.Join(",", repA.Findings.Select(f => $"{f.Component}:{f.Code}"))}.");
+
+        // Persisted readiness and shared provider readiness must block dispatch consistently when qual > sts.
+        var overCapBinding = new BedrockSnapshotBinding("cred-overcap", SupportedModelId, ValidAccountId, ValidRegion, MaxCallDuration: maxCall);
+        var overCapStore = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? overCapBinding : null);
+        overCapStore.Record("bedrock-fixture", overCapBinding, repA);
+        var overCapPersisted = overCapStore.ReadPersistedChecks("bedrock-fixture", now).Single(c => c.Check == "credential-custody");
+        if (overCapPersisted.Status != ProviderReadinessApi.Unavailable ||
+            overCapPersisted.Reason != "custody-configuration-invalid" ||
+            overCapPersisted.ExpiresAtUtc != now.AddMinutes(20) - maxCall)
+            throw new InvalidOperationException($"Case A persisted custody mismatch: status={overCapPersisted.Status}, reason={overCapPersisted.Reason}, exp={overCapPersisted.ExpiresAtUtc}.");
+        var overCapShared = BedrockReadinessEndpoint.EvaluateSharedReadiness(
+            "bedrock-fixture", SupportedModelId, ExecutionFunding.MeteredMonetary,
+            available: true, hasRoute: true, observedAtUtc: now,
+            routeExpiresAtUtc: now.AddHours(2), statusExpiresAtUtc: now.AddMinutes(60),
+            credentialVerified: true, credentialExpiresAtUtc: now.AddMinutes(20),
+            persistedEvidence: overCapStore, now: now);
+        if (overCapShared.Status != ProviderReadinessApi.Unavailable)
+            throw new InvalidOperationException($"Case A shared readiness must be Unavailable when qual > sts. Got {overCapShared.Status}.");
 
         // Case B: qualificationExpiry (10m) < stsExpiry (60m) => effective = qualificationExpiry (10m), ExpiringSoon.
         var activeConfigSha = RewriteActiveSenderCredential(fixture, now, expiration: now.AddMinutes(60), mechanism);
@@ -4462,5 +4485,78 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
         {
             await senderApp.StopAsync();
         }
+    }
+
+    internal static Task RequalificationCliRunAppliesValidStsExpiresAtFlag()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.AddMinutes(-1).Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+        using var fixture = new BedrockFixtureDirectory(now, sessionTtl: TimeSpan.FromHours(1), localAccountingMechanism: mechanism);
+        using var qualSigner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var qualDir = Path.Combine(fixture.Root, "cli-sts-flag-qualifier");
+        Directory.CreateDirectory(qualDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        // Prior qualification StatusExpiresAt (45m) and requested validity (50m) are both later than --sts-expires-at (20m).
+        var initial = CreateSignedMeteredReceiverArtifacts(
+            fixture, now, statusExpiresAt: now.AddMinutes(45), envelopeExpiresAt: now.AddHours(2), signerOverride: qualSigner);
+        var qualDerCopy = Path.Combine(qualDir, "qualification.der");
+        var qualKeyPath = Path.Combine(qualDir, "qualification-signing.pkcs8");
+        var qualPriorCopy = Path.Combine(qualDir, "prior-qualification.json");
+        var qualConfigCopy = Path.Combine(qualDir, "config-copy.json");
+        var qualOutPath = Path.Combine(qualDir, "new-qualification.json");
+        WritePrivateBytesMode(qualDir, "qualification.der", initial.PublicSpki);
+        WritePrivateBytesMode(qualDir, "qualification-signing.pkcs8", initial.PrivatePkcs8);
+        WritePrivateBytesMode(qualDir, "prior-qualification.json", initial.Envelope);
+
+        fixture.StageRenewal(now.AddHours(1), "ASIA_CLI_STS_FLAG_KEY_1", "SECRET_CLI_STS_FLAG_1", "TOKEN_CLI_STS_FLAG_1");
+        var renewed = BedrockCredentialActivation.Activate(new(
+            fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            fixture.InitialConfigurationSha256, ValidAccountId, SenderRoleArn), clock);
+        if (!renewed.Activated || renewed.NextConfigurationSha256 is null)
+            throw new InvalidOperationException("Fixture renewal failed for CLI --sts-expires-at check.");
+        WritePrivateBytesMode(qualDir, "config-copy.json", File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json")));
+
+        var expectedStsExpiry = now.AddMinutes(20);
+        string[] cliArgs = [
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, renewed.NextConfigurationSha256, SenderRoleArn,
+            "--validity-seconds", "3000",
+            "--sts-expires-at", expectedStsExpiry.ToString("O")
+        ];
+
+        var originalOut = Console.Out;
+        string cliStdout;
+        int exitCode;
+        using (var captured = new StringWriter())
+        {
+            Console.SetOut(captured);
+            try
+            {
+                exitCode = BedrockGatewayRequalification.Run(cliArgs);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+            }
+            cliStdout = captured.ToString();
+        }
+
+        if (exitCode != 0)
+            throw new InvalidOperationException($"CLI Run with valid --sts-expires-at exited {exitCode}. Output={cliStdout}");
+        if (!File.Exists(qualOutPath))
+            throw new InvalidOperationException("CLI Run did not write the requalified output file.");
+
+        using var cliDoc = JsonDocument.Parse(cliStdout);
+        if (!cliDoc.RootElement.GetProperty("requalified").GetBoolean() ||
+            cliDoc.RootElement.GetProperty("statusExpiresAtUtc").GetDateTimeOffset() != expectedStsExpiry)
+            throw new InvalidOperationException($"CLI Run output mismatch. Expected statusExpiresAtUtc={expectedStsExpiry:O}, stdout={cliStdout}");
+
+        var loaded = QualifiedGateway.Load(File.ReadAllBytes(qualOutPath), initial.PublicSpki, TimeProvider.System, credentialEpoch: null);
+        if (loaded.StatusExpiresAt != expectedStsExpiry)
+            throw new InvalidOperationException($"Output qualification StatusExpiresAt mismatch. Expected {expectedStsExpiry:O}, got {loaded.StatusExpiresAt:O}.");
+
+        return Task.CompletedTask;
     }
 }

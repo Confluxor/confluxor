@@ -127,6 +127,11 @@ export function BedrockSetup({ workspace }: { workspace: string }) {
   const effectiveExpiry = report ? computeEffectiveBedrockExpiry(report) : null;
   const lastUsableExpiry = report ? computeLastUsableBedrockExpiry(report, effectiveExpiry) : null;
   const expired = report ? isExpiredAtEvaluation(report, effectiveExpiry) : false;
+  const qualificationExceedsSts = !!(
+    report?.stsExpiresAtUtc &&
+    report.qualificationExpiresAtUtc &&
+    Date.parse(report.qualificationExpiresAtUtc) > Date.parse(report.stsExpiresAtUtc)
+  );
 
   const eligibleRegions = report?.configuredTarget?.eligibleRegions.length
     ? report.configuredTarget.eligibleRegions
@@ -286,7 +291,7 @@ export function BedrockSetup({ workspace }: { workspace: string }) {
         {report && (
           <div className="stack">
             <p>
-              Overall setup: <Badge value={expired ? 'Stale' : stateLabels[report.state]} />{' '}
+              Overall setup: <Badge value={expired ? 'Stale' : qualificationExceedsSts ? stateLabels.notReady : stateLabels[report.state]} />{' '}
               Session: <Badge value={expired ? 'Stale' : sessionLabels[report.sessionState]} />{' '}
               Live run: <Badge value="Live qualification pending" />
             </p>
