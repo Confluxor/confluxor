@@ -121,7 +121,7 @@ The [setup](personal-sender-setup.md) starts this sender inside a network limit 
 - Only a Build pinned to the lasting route can use it.
 - The Worker can start before the first proof, but no call can start.
 
-The Worker's token is enrolled once, with admission and dispatch closed:
+The owner's [Host command](../deployment/personal-managed-engineering.md#enrol-the-worker-and-select-the-installed-sender) enrols the Worker's token once, with admission and dispatch closed. The Host checks the token hash before staging the credential through standard input. It publishes the inventory last and reuses it only for the same provider, model and binding. It then invokes the Worker with the following arguments.
 
 ```text
 provider-enroll-personal-receiver --sender-route ROUTE_FILE ENROLLED_SETTINGS_SHA256 INVENTORY_SHA256 SELECTION_SHA256

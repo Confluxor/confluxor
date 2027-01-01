@@ -1,5 +1,7 @@
 # Changelog
 
+- The Mac Host enrols the Worker and checks the installed ChatGPT services before opening admission or dispatch (Issue #55).
+
 - The personal ChatGPT setup gives the owner the Worker token and database verifier and checks provider and model names at install time (Issue #55).
 
 - Add offline Mac Host commands to connect and enable the installed ChatGPT sender and match the database certificate address (Issue #55).

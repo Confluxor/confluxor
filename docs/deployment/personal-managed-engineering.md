@@ -138,7 +138,58 @@ Only when authorised, enable the same route with a new cold copy.
 
 Both commands leave services stopped. Save the printed provider,
 qualification and epoch for `withdraw-subscription-authority`, which
-also works after removal. Worker enrolment is still pending.
+also works after removal.
+
+### Enrol the Worker and select the installed sender
+
+Keep the named production profile stopped. In `engineering/selection.json`,
+set `admission` and `dispatch` to false, keep guarded apply and publication
+closed, and omit `personalSenders` and `installedSubscriptionSender`.
+Do not select a provider epoch yet. Use the SHA-256 of this closed selection.
+
+```sh
+"$host" local --profile "$profile" enroll-installed-sender --closed-sha256 "$selection_digest"
+```
+
+The Host checks the handover token against the installed route before
+writing anything. It passes the token to the Worker through standard input.
+Retry an interrupted enrolment with the same selection. Once the inventory
+exists, a retry reuses its credential version. Setting up ChatGPT again
+creates a new token. An earlier enrolment refuses it and needs a separate
+decision. Preserve the existing inventory and credentials.
+
+After enrolment, add these fields to the existing `engineering/managed.json`.
+Replace the placeholder with the lowercase epoch digest the Host printed.
+
+```json
+{
+  "LOCAL_PROVIDER_EPOCH_FILE": "subscription-handoff/credential-epoch.json",
+  "LOCAL_PROVIDER_EPOCH_SHA256": "<printed epoch digest>",
+  "PROVIDER_CREDENTIAL_VERSIONS": "subscription-handoff/provider-inventory.json",
+  "PROVIDER_CREDENTIAL_DIRECTORY": "subscription-handoff/versions"
+}
+```
+
+In `selection.json`, update `managedSha256` to the lowercase SHA-256 of the
+updated file and set `"installedSubscriptionSender": true`. Leave out
+`personalSenders`. The Host reads the route path and enrolled settings pin
+for the Worker. Do not pin the route file itself. Certificate renewal changes it.
+Use the absolute selection path and its new lowercase SHA-256.
+
+```sh
+"$host" local --profile "$profile" start --engineering-profile "$selection" --sha256 "$selection_digest"
+```
+
+With admission and dispatch closed, recovery can start after an emergency
+stop without querying either system service. If either is open, the Host
+first checks that the guard and sender have running processes from their
+installed launch daemon files. The Host creates no sender job. `stop` stops
+the Worker and database and leaves both system services alone. Host `status`
+does not yet report them. Rehearsal, `switch-personal-build` and `preSubmit`
+refuse this selection.
+
+**Nothing is sent to ChatGPT yet.** The Worker still lacks short proof
+renewal, so every call is refused.
 
 ## Prepare the existing managed policies
 

@@ -17,7 +17,7 @@ class HostDatabase(unittest.TestCase):
                 capture_output=True, text=True, timeout=900)
         print(result.stdout, result.stderr, sep="")
         self.assertEqual(result.returncode, 0)
-        counts = (25, 0) if sys.platform == "darwin" else (0, 25)
+        counts = (27, 0) if sys.platform == "darwin" else (0, 27)
         self.assertEqual(result.stdout.splitlines()[-1], f"Host database: {counts[0]} passed, 0 failed, {counts[1]} skipped.")
 
 

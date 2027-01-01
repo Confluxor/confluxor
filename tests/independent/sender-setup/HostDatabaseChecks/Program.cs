@@ -7,7 +7,7 @@ using Confluxor.Worker.Management;
 
 if (!OperatingSystem.IsMacOS())
 {
-    Console.WriteLine("Host database: 0 passed, 0 failed, 25 skipped.");
+    Console.WriteLine("Host database: 0 passed, 0 failed, 27 skipped.");
     return 0;
 }
 if (args.Length != 1 || Directory.EnumerateFileSystemEntries(args[0]).Any()) return 1;
@@ -33,7 +33,7 @@ static async Task<int> Checks(string home)
     var verifier = $"SCRAM-SHA-256$4096:{salt}${key}:{Convert.ToBase64String(Enumerable.Repeat((byte)1, 32).ToArray())}";
     var run = typeof(MacLocalInstallation).GetMethod("Run", BindingFlags.Instance | BindingFlags.NonPublic)!;
     int passed = 0, failed = 0;
-    foreach (var name in new[] { "connect", "retry", "enable", "scope guard", "history guard", "postgres refusal",
+    foreach (var name in new[] { "locked", "second setup", "connect", "retry", "enable", "scope guard", "history guard", "postgres refusal",
         "no route", "wrong profile", "no verifier", "readable", "link", "open", "selected", "rehearsal", "running",
         "unknown policy", "different backup", "quote", "newline", "iterations", "short key", "space", "padding", "empty", "md5" })
     {
@@ -73,6 +73,9 @@ static async Task<int> Checks(string home)
         var arguments = Path.Combine(bin, "arguments");
         Folder(database, "pg_tblspc");
         Write(hba, name == "unknown policy" ? closed + "# unknown\n" : closed);
+        using var held = name == "locked"
+            ? File.Open(Path.Combine(Folder(settings, "state"), "management.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)
+            : null;
         if (name == "running") Write(Path.Combine(database, "postmaster.pid"), "123");
         Write(Path.Combine(root, "installation"), $"named-v1:{profile}:{deployment:D}");
         string[] config = [bin, "5001", "5002"];
@@ -168,6 +171,7 @@ static async Task<int> Checks(string home)
             catch (LocalSetupException error)
             {
                 if (error.ToString().Contains(verifier)) return false;
+                if (name == "locked" && error.Message != "The installed sender requires a stopped named production profile and workspace.") return false;
                 refused = true;
             }
             finally { Console.SetOut(stdout); Console.SetError(stderr); }
@@ -178,10 +182,10 @@ static async Task<int> Checks(string home)
                 return after == before && name switch
                 {
                     "postgres refusal" => File.Exists(input) && File.ReadAllLines(arguments).Length == 1,
-                    "connect" or "retry" or "enable" or "scope guard" or "history guard" => false,
+                    "connect" or "retry" or "enable" or "scope guard" or "history guard" or "second setup" => false,
                     _ => !File.Exists(input) && !File.Exists(arguments)
                 };
-            if (name is not ("connect" or "retry" or "enable" or "scope guard" or "history guard")) return false;
+            if (name is not ("connect" or "retry" or "enable" or "scope guard" or "history guard" or "second setup")) return false;
             var sql = File.ReadAllText(input);
             var calls = File.ReadAllLines(arguments);
             var qualification = MacLocalPersonalRoute.Read(path, deployment, profile, me, me).RouteSha256;
@@ -191,6 +195,12 @@ static async Task<int> Checks(string home)
             if (enable) return sql.Contains("SET enabled=true") && !sql.Contains(verifier) && !sql.Contains("PASSWORD");
             if (!sql.Contains($"ALTER ROLE {role} LOGIN PASSWORD '{verifier}'") ||
                 !sql.Contains($"rolpassword='{verifier}'") || sql.Contains("SET enabled=true")) return false;
+            if (name == "second setup")
+            {
+                var update = sql.IndexOf($"SET provider_ref='{provider}'", StringComparison.Ordinal);
+                var login = sql.IndexOf($"ALTER ROLE {role} LOGIN PASSWORD '{verifier}'", StringComparison.Ordinal);
+                return update >= 0 && login > update && !sql[update..login].Contains("NOT rolcanlogin");
+            }
             if (name == "scope guard")
                 return sql.Contains($"enabled OR deployment_id<>'{deployment:D}' OR workspace_id<>'{workspace:D}'");
             if (name == "history guard")

@@ -7,7 +7,7 @@ namespace Confluxor.Host;
 
 [UnsupportedOSPlatform("windows")]
 internal sealed record MacLocalPersonalRoute(string File, Guid Deployment, string Profile, uint OwnerUserId, uint SenderUserId,
-    string Provider, string Model, Guid AuthorityEpoch, int Port, string RouteSha256, string EnrolledSettingsSha256, string HandoffTokenSha256)
+    string Provider, string Model, Guid AuthorityEpoch, int Port, string RouteSha256, string EnrolledSettingsSha256, string HandoffTokenSha256, string EnrolledCertificateSha256)
 {
     internal const string InstalledFile = "/Library/Confluxor/ChatGPT/settings/route.json";
 
@@ -53,7 +53,7 @@ internal sealed record MacLocalPersonalRoute(string File, Guid Deployment, strin
                 upstream = "https://api.openai.com/v1/responses"
             });
             return new(path, deployment, profile, owner, senderUid, provider, model, epoch, port, Convert.ToHexString(SHA256.HashData(lasting)),
-                Digest(root, "enrolledReceiverSettingsSha256"), Digest(root, "handoffTokenSha256"));
+                Digest(root, "enrolledReceiverSettingsSha256"), Digest(root, "handoffTokenSha256"), Digest(root, "enrolledCertificateSha256"));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or JsonException
             or InvalidOperationException or FormatException or KeyNotFoundException)
