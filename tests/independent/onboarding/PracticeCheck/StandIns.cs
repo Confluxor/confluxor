@@ -19,6 +19,13 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
 
     private string FilePath(string name) => Path.Combine(root, "profile", name);
 
+    // One command at a time changes a profile.
+    private FileStream HoldInstallation()
+    {
+        try { return new FileStream(Path.Combine(root, "installation"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { throw new LocalSetupException("Another local setup command is using this profile. Wait for it to finish, then try again."); }
+    }
+
     // Like the real one, this refuses to replace a file.
     private static void WritePrivate(string path, string value)
     {
