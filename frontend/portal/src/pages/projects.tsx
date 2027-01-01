@@ -1,40 +1,17 @@
 import { useState } from 'react';
-import { ApiError, id, query, record, rows, sameId, uuid } from '../api';
+import { ApiError, id, query, sameId } from '../api';
 import { membership } from '../auth';
 import { useAction, useRead, useScope, useWorkspace } from '../session';
 import { Confirm, Feedback, Heading, Panel, Refresh, Table } from '../ui';
 import { keyColumns } from './data';
 import { ProjectSettings } from './project-settings';
 import { EngineeringIntent } from './engineering-intent';
+import { pageSize, project, projectPage, validProjectName } from './project-page';
 
 type Visibility = 'personal' | 'shared';
-const pageSize = 50;
 const columns = keyColumns('name', 'visibility', 'owner', 'id');
 // Navigation can interrupt receipt delivery. Keep retry keys in the current authenticated scope only.
 const projectOperations = new WeakMap<ReturnType<typeof useScope>, ReadonlyMap<string, string>>();
-const validProjectName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 120 &&
-  !/^\p{White_Space}|\p{White_Space}$|\p{Cc}/u.test(value);
-
-function project(value: unknown, workspace: string, principal: string) {
-  const row = record(value);
-  const { id, owner, name, visibility } = row;
-  if (!sameId(row.workspace, workspace) || !uuid(id) || !uuid(owner) || !validProjectName(name) ||
-      (visibility !== 'personal' && visibility !== 'shared') || (visibility === 'personal' && !sameId(owner, principal))) {
-    throw new ApiError(0, 'The project could not be verified in this workspace.');
-  }
-  return { id, owner, name, visibility };
-}
-
-function projectPage(value: unknown, workspace: string, principal: string, cursor: string | undefined) {
-  const { projects: rawProjects, after, personalCreationAllowed } = record(value);
-  const projects = rows(rawProjects).map(row => project(row, workspace, principal));
-  if (typeof personalCreationAllowed !== 'boolean' || projects.length > pageSize || (after !== null && (!sameId(after, projects.at(-1)?.id) || projects.length !== pageSize)) ||
-      projects.some(row => sameId(row.id, cursor)) || new Set(projects.map(row => row.id.toLowerCase())).size !== projects.length) {
-    throw new ApiError(0, 'The project page could not be verified.');
-  }
-  return { projects, after: uuid(after) ? after : undefined, personalCreationAllowed };
-}
-
 export function Projects({ workspace, principal }: { workspace: string; principal: string }) {
   const base = useWorkspace();
   const path = base + '/projects';
@@ -79,9 +56,9 @@ export function Projects({ workspace, principal }: { workspace: string; principa
   </>;
 }
 
-function CreateProject({ path, workspace, principal, personalCreationAllowed, enabled, administrator, membershipError }: {
+export function CreateProject({ path, workspace, principal, personalCreationAllowed, enabled, administrator, membershipError, onCreated }: {
   path: string; workspace: string; principal: string; personalCreationAllowed: boolean;
-  enabled: boolean; administrator: boolean; membershipError: Error | null;
+  enabled: boolean; administrator: boolean; membershipError: Error | null; onCreated?: () => void;
 }) {
   const scope = useScope();
   const [name, setName] = useState('');
@@ -117,6 +94,7 @@ function CreateProject({ path, workspace, principal, personalCreationAllowed, en
       signal.throwIfAborted();
       remember();
       setName('');
+      onCreated?.();
       return created;
     });
   }

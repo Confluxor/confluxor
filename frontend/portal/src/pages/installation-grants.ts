@@ -7,6 +7,8 @@ export const teamWorkspaceGrant = 'installation.workspaces.create';
 export const incidentGrant = 'installation.incidents.read';
 export const providerRegistrationRead = 'installation.providers.registration.read';
 export const providerRegistrationManage = 'installation.providers.registration.manage';
+export const providerSignInRead = 'installation.providers.sign-in.read';
+export const providerSignInManage = 'installation.providers.sign-in.manage';
 
 export const lifecycleActions = ['stage','activate','rollback'] as const;
 

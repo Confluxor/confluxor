@@ -3,6 +3,15 @@
 - Filter portal issuer scope mappings to each session or owner registration's required scopes, including the separate governance exception scope. Enforce the 16,384-byte serialized UTF-8 response limit for session and owner registrations. Add backend boundary and large-map coverage plus frontend registration-size and filtered-map checks.
 
 - Add optional per-issuer provider-to-Confluxor scope mapping in the Worker identity adapter. Exact mapped scopes are authorized after existing token verification; unmapped scopes are dropped. Console registrations retain provider scope names and are checked against the issuer map at startup. Auth0 configurations without a map retain pass-through behavior. Backend fixture checks pass. The portal applies the same map to its identity and owner scope checks. Portal unit tests pass. Normal sign-in and workspace access were tested on a live Cognito tenant in a build combined with the #85 sign-in changes, before the portal change. Owner sign-in and installation administration have not been tested live. The full repository regression has not been run locally.
+- Evaluate the four function lookups of the runtime schema check once per query instead of once
+  per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
+  publication window before the Git push started (V08 AT03 and AT06).
+- Add an opt-in for Sign in with ChatGPT, reauthorization and refresh without a manual trust anchor, native bridge or CRL bundle (Issue #46). With `CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled`, when the platform leaves revocation unknown, as macOS does for issuers without OCSP, the Worker reads and verifies the issuer's current lists before it sends the request. This also covers the registered model check. It is off by default: without the setting the transport is unchanged and fetches nothing. Hostname, chain and revocation checks stay mandatory, and the pinned native profile is unchanged. Tested on Linux, macOS 15 and macOS 26 with synthetic certificates and against OpenAI's public sign-in address without an account. A real sign-in is not tested yet.
+- Add the portal panel and Worker API for ChatGPT sign-in, renewal, confirmation, cancel and sign-out (Issue #45). They call a separate credential guard and never receive a credential. The guard (Issue #55) is not available yet, so a normal installation does not show the panel. [ChatGPT sign-in](docs/frontend/v06.1/provider-sign-in.md)
+- Add `provider-logout` to the Worker (Refs #45): the host operator can remove a saved ChatGPT subscription grant locally, with synthetic tests. It does not revoke access at the provider and does not remove an already activated sender copy.
+- Add a macOS runtime uninstaller and stop this installation's running services before an upgrade replaces its files (refs #43). A database that belongs to another installation is left running.
+- macOS: the runtime package installs `Confluxor.app`, which opens the local portal window. Installing an older version replaces the app as well.
+- A portal practice run now finds the command line client that the macOS package installs, and asks for it before setup when it is missing (refs #42).
 
 - Adopt Confluxor Public License 1.1 and the revised CLA 1.1 package (Issue #59): permit compliant customer-directed AI inference including Claude, without granting excluded providers independent reuse or training rights. Document the owner-directed internal review, privacy assessment, private signing procedure and mandatory pre-merge rights verification. External legal review was waived, not certified; actual CLA enforcement and release qualification remain open.
 
@@ -14,6 +23,31 @@
 
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
+- Show setup progress on the personal workspace page before engineering execution is configured
+  (issue #42, first part): which steps are done, the next step, and a way to check again. The first
+  project can now be created from that page instead of the CLI. Code, verification check, provider
+  and limit setup for real code still require the CLI and configuration files.
+- Local portal: a practice run can use your own folder. Choose it in a native panel, pick the files under `src` that may
+  receive proposals and enter a check command. The command is tried once, without network, before setup. A failed setup explains why and keeps what was entered. The offline run
+  never writes into your folder.
+- A rehearsal profile without engineering setup offers a practice run from the portal (issue
+  #42): after a native macOS confirmation the host writes fixed offline settings for a built-in
+  sample repository and restarts the service. The page supplies only workspace and project IDs. The host then saves
+  the practice code profile, and the native window gains an Edit menu so keyboard paste works. A practice setup sends a
+  ready-made sample request, so any wording is accepted and nobody types its JSON. Its containment exception is
+  enforced by the Worker: the written settings approve nothing outside an isolated offline practice.
+  A catalogue that also lists a provider route gets no exception. Setup leaves out files that a Build
+  refuses, names a chosen one, and refuses code too large for one request. A cloned repository can be used.
+- Repair local verification: the portal browser suite signs in again against its synthetic
+  server, its visual references and one locator match the current screens, and the portable
+  .NET suites that declare their own sources and projects build again.
+  On narrow screens the reporting window's filter list now fills its row, so the apply button
+  no longer wraps when the browser measures that list a few pixels wider.
+- Refuse a Build of an imported issue whose text is over 8,192 UTF-8 bytes when the Build is
+  requested. No run is created, and the CLI and portal say to shorten or split the issue.
+  Previously the request was accepted and a later step failed without naming the length.
+- Register imported Build tests for the text limit, a second issue, a synced late edit and
+  altered code.
 - Rehearsal Workers with a subscription or metered loopback catalogue start again: the qualified source fixture is enabled only for a zero-cost loopback catalogue. Stale verification counts and fixtures now match the sealed Build contracts.
 - Consolidate private V1 development into `main`: the Issue #50 runtime work and Issue #50
   itself (PR #60, written, reviewed and verified by Confluxor). The CLI help catalogue now
