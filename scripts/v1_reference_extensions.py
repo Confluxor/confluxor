@@ -20,7 +20,7 @@ OWNER_COMMANDS = "tests/independent/sender-setup/test_owner_commands.py"
 SENDER_SETTINGS = "tests/independent/sender-setup/test_sender_settings.py"
 SENDER_SETUP = "tests/independent/sender-setup/test_sender_setup.py"
 # The Mac Host's side of the installed sender, with exact counts. Most of it needs macOS, so a run on Linux is no full result.
-SENDER_HOST = {"route": 44, "database": 27, "start": 38}
+SENDER_HOST = {"route": 44, "database": 27, "start": 68}
 SENDER_HOST_PATHS = {name: f"tests/independent/sender-setup/test_host_{name}.py" for name in SENDER_HOST}
 # Registered manual checks. They need an input that no disposable fixture may supply,
 # so each names that input instead of being an unattended suite.
