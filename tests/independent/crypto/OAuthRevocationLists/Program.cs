@@ -121,7 +121,8 @@ using (var pki = new Pki(true, now))
         ("an option before Build policies", ["provider-refresh", "d", "p", "m", option, "--build-policies", "i", "h"]),
         ("Build policies on a login", ["provider-login", "d", "p", "m", "--build-policies", "i", "h", option]),
         ("an extra argument to the model check", ["provider-check-registered-model", "d", "p", "m", "extra"]),
-        ("a command with no arguments", ["provider-reauthorize"])
+        ("a command with no arguments", ["provider-reauthorize"]),
+        ("the option before the command", [option, "provider-login", "d", "p", "m"])
     })
     {
         var asked = 0;
@@ -136,6 +137,8 @@ using (var pki = new Pki(true, now))
     foreach (var extra in new[] { option + "s", option + "=true" })
         Check($"the Worker refuses {extra}", (await Worker("provider-login", "/nonexistent/registration", "synthetic",
             "fixture-model", extra)) is (2, var said) && said.Contains("not accepted", StringComparison.Ordinal));
+    Check("the Worker refuses the option before the command", (await Worker(option, "provider-login",
+        "/nonexistent/registration", "synthetic", "fixture-model")) is (2, _));
     Check("the Worker refuses a repeated option", (await Worker("provider-login", "/nonexistent/registration", "synthetic",
         "fixture-model", option, option)) is (2, _));
 

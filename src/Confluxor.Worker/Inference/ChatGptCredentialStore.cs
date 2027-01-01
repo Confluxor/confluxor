@@ -184,7 +184,8 @@ internal sealed class ChatGptCredentialStore
         Func<Func<string, string?>, Func<Uri, HttpMessageHandler>>? configure = null)
     {
         if (arguments is not ["provider-login" or "provider-reauthorize" or "provider-refresh" or
-            "provider-check-registered-model", ..])
+            "provider-check-registered-model", ..] &&
+            !arguments.Any(argument => argument.StartsWith("--revocation-download", StringComparison.Ordinal)))
             return null;
         var (command, setting) = ChatGptOAuthTransport.Command(arguments, environment);
         // Apart from the one form that takes Build policies, no remaining argument may look like an option.
