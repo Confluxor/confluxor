@@ -1,5 +1,7 @@
 # Changelog
 
+- The personal ChatGPT setup gives the owner the Worker token and database verifier and checks provider and model names at install time (Issue #55).
+
 - Add offline Mac Host commands to connect and enable the installed ChatGPT sender and match the database certificate address (Issue #55).
 
 - Add a [Mac Host reader](docs/implementation/personal-sender-setup.md) for the personal ChatGPT route (Issue #55). Only the offline checks use it so far.

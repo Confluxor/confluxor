@@ -62,6 +62,10 @@ internal sealed class RouteChecks(string fixture, Action<string, bool> check)
         check("the sender starts with the files", Accepts(all));
         check("two setups share no secret", Write() is var second && !second.Files.HandoffToken.AsSpan().SequenceEqual(files.HandoffToken) && second.Files.RouteSha256 != files.RouteSha256);
 
+        check("two setups have different database verifiers", !files.DatabaseVerifier.AsSpan().SequenceEqual(second.Files.DatabaseVerifier));
+        check("two setups have different database salts", Encoding.ASCII.GetString(files.DatabaseVerifier).Split('$', ':') is [_, _, var salt, _, _] &&
+            Encoding.ASCII.GetString(second.Files.DatabaseVerifier).Split('$', ':') is [_, _, var other, _, _] && salt != other);
+
         foreach (var (name, change) in new (string, Action<Written>)[]
         {
             ("capital letters of the route's hash", to => Edit(to.At.Route, json => json["proofKeySha256"] = json["proofKeySha256"]!.GetValue<string>().ToLowerInvariant())),

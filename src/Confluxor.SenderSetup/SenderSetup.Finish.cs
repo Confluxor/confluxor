@@ -213,8 +213,11 @@ internal sealed partial class SenderSetup
         InstalledFolder.DeleteFolder(at.StagedSender);
         InstalledFolder.Write(at.SenderLog, default, InstalledFolder.PrivateFile);
         GiveTo(record.SenderUserId, at.SenderLog);
-        InstalledFolder.Create(at.Handover, InstalledFolder.Private);
+        InstalledFolder.Create(at.Handover, InstalledFolder.Open);
         InstalledFolder.Write(at.HandoffToken, files.HandoffToken, InstalledFolder.PrivateFile);
+        GiveTo(record.Request.OwnerUserId, at.HandoffToken);
+        InstalledFolder.Write(at.DatabaseVerifier, files.DatabaseVerifier, InstalledFolder.PrivateFile);
+        GiveTo(record.Request.OwnerUserId, at.DatabaseVerifier);
         InstalledFolder.Write(at.Route, files.Route);
     }
 

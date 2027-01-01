@@ -64,9 +64,10 @@ internal sealed record SetupLayout(string Library = "/Library")
     internal string GuardSocketFolder => Path.Combine(Root, "guard-exit");
     internal string GuardSocket => Path.Combine(GuardSocketFolder, "guard.sock");
 
-    /// <summary>What the next part of the installer gives to the Worker. Only root can enter it.</summary>
+    /// <summary>Only root can change the entries. The owner can read both private files.</summary>
     internal string Handover => Path.Combine(Root, "handover");
     internal string HandoffToken => Path.Combine(Handover, "handoff-token");
+    internal string DatabaseVerifier => Path.Combine(Handover, "database-verifier");
 
     internal string SenderHome => Path.Combine(Root, "sender");
     /// <summary>Only root can enter it. The sender's files are made and given away here, because the sender can put a link in the
