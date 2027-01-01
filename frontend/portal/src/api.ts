@@ -76,6 +76,10 @@ export async function bounded(url: string | URL, init: RequestInit = {}, maxByte
     if (response.status === 422 && init.method === 'POST' &&
         /\/engineering\/intents\/[0-9a-f-]+\/execute$/i.test(new URL(url, location.origin).pathname))
       throw new ApiError(422, 'The server refused this Build. A failing check is the usual cause; review the check command you set up.');
+    if (response.status === 409 && init.method === 'POST' &&
+        /\/engineering\/intents$/i.test(new URL(url, location.origin).pathname) &&
+        response.headers.get('X-Confluxor-Engineering') === 'issue-text-too-long')
+      throw new ApiError(409, 'This issue’s text is over the 8,192-byte build limit. Shorten or split the issue, sync it, then request the build again.', 'InputLimitExceeded');
     throw new ApiError(response.status);
   }
   if (Number(response.headers.get('content-length')) > maxBytes) {

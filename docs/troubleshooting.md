@@ -89,6 +89,17 @@ that attempt. See [Continuing a run whose grant lapsed between
 stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 To avoid the trigger, do not start a manual synchronization while a stage is being sent.
 
+## A Build request is refused because the issue text is too long
+
+The CLI reports `issue-text-too-long`, and the portal shows the same explanation. Cause:
+the imported issue's description is over 8,192 UTF-8 bytes. Accented letters and emoji use
+more than one byte each.
+The API answers 409 with `InputLimitExceeded`. No run was created and nothing was sent.
+
+Remedy: shorten the issue or split it into smaller issues, synchronize the source, then
+request the Build again with the new task revision. Repeating the same request cannot succeed.
+A request from the GitHub label trigger is refused too, with a 409 that does not name the length.
+
 ## A Build run is Blocked with InputLimitExceeded
 
 Cause: the complete stage request exceeds the enforced input limit in both request
@@ -359,7 +370,7 @@ transport returned a response for validation. Use the authenticated
 terminal outcome and usage for reconciliation. If those are unavailable,
 preserve the original permit and reservations.
 
-For a Sign in with ChatGPT failure, capture the reported stage and numeric HTTP status if present. Callback wait, callback validation, token exchange, signing keys, identity validation, granted permissions and credential persistence are distinct failure stages. Do not copy callback URLs or provider payloads into support evidence. If dynamic registration may already have succeeded remotely, recover the issued client in the intended account before opening another consent flow. An absent local credential file alone cannot clear that condition. If the current Worker retained an issued-client checkpoint, use the original private directory and host for separately authorized reauthorization. The Worker will reuse that client and will require freshly validated identity and consent before activating it. For a verified TLS failure, preserve trust settings and investigate certificate chain and revocation status before another consent attempt. On a deployment where the platform cannot establish revocation for a CRL-only issuer, the optional pinned native OAuth profile verifies a current CRL for each certificate in the applicable chain. [Native OAuth trust configuration](deployment/provider-credential-references.md#chatgpt-oauth-certificate-revocation)
+For a Sign in with ChatGPT failure, capture the reported stage and numeric HTTP status if present. Callback wait, callback validation, token exchange, signing keys, identity validation, granted permissions and credential persistence are distinct failure stages. Do not copy callback URLs or provider payloads into support evidence. If dynamic registration may already have succeeded remotely, recover the issued client in the intended account before opening another consent flow. An absent local credential file alone cannot clear that condition. If the current Worker retained an issued-client checkpoint, use the original private directory and host for separately authorized reauthorization. The Worker will reuse that client and will require freshly validated identity and consent before activating it. For a verified TLS failure, preserve trust settings and investigate certificate chain and revocation status before another consent attempt. Where the platform cannot establish revocation for a CRL-only issuer, the operator can set `CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled` so that the Worker reads the issuer's current lists itself. With it enabled, check that this computer can reach the list addresses named in the server and intermediate certificates over HTTP port 80. The optional pinned native OAuth profile verifies a current CRL for each certificate in the applicable chain. [Native OAuth trust configuration](deployment/provider-credential-references.md#chatgpt-oauth-certificate-revocation)
 
 If a reconciled workspace receipt returns HTTP 200 but completed handoff evidence is missing, correlate the read with its durable uncertainty record and recipient authorization under the same request. PostgreSQL finalization uses the configured operation timeout after a successful body handoff. For an installed publication timeout, identify whether the manifest GET or publication POST was waiting before making an effect retry decision. [Workspace response evidence](verification/v06-residual-closure.md#completed-workspace-response-evidence)
 
@@ -1399,3 +1410,8 @@ an integrity fault. Older runtimes could block the run permanently. Inspect
 the run's `engineering_runs` state and its governance events before deploying
 a corrected runtime.
 
+## ChatGPT local sign-out reports a refusal or a kept refresh record
+
+`provider-logout` prints one message for every refusal. See the
+[sign-out limits](deployment/provider-credential-references.md#signing-out-of-a-chatgpt-registration). If it reports a
+kept refresh record, treat a newer grant at the provider as possible and review the account's connected apps.
