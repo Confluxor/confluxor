@@ -76,12 +76,13 @@ def plan(reference):
     private = {f"tests/independent/pilot/test_{name}_rebind.py" for name in (
         "blocked_run", "mixed_review", "resumable_run", "terminal_run",
         "uncertain_stage_run", "unresolved_run", "waiting_revision_run")}
-    if {f for f in flat if f in native.MANUAL} != private:
-        raise ValueError("Unexpected change to private pilot inventory")
+    manual = private | {native.STOP_PATH}
+    if {f for f in flat if f in native.MANUAL} != manual:
+        raise ValueError("Unexpected change to manual inventory")
     selected = {}
     dispositions = {}
     for file in flat:
-        if file in private:
+        if file in manual:
             dispositions[file] = ("release-manual", native.MANUAL[file])
             continue
         matches = [suite for suite in inventory if covers(suite, file)]
@@ -100,7 +101,7 @@ def plan(reference):
                          and journey not in {*native.NATIVE_DATABASE, native.STAGE_CONTRACT})
             if qualified:
                 group = "qualified"
-            elif file == native.INGRESS_WINDOW:
+            elif file in (native.INGRESS_WINDOW, native.OWNER_APPROVAL, native.SENDER_SETTINGS, native.SENDER_SETUP):
                 group = "mac"
             elif file.startswith(("tests/independent/governance/", "governance/tests/")):
                 group = "governance"

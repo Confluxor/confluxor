@@ -4,13 +4,18 @@ using Confluxor.Worker.Management;
 
 namespace Confluxor.Worker.Inference;
 
-/// <summary>Binds a same-account sender to a prepared personal macOS installation.</summary>
+/// <summary>Binds a personal sender to a prepared macOS installation. A sender under its own account also needs
+/// <see cref="PersonalSenderService"/>.</summary>
 [UnsupportedOSPlatform("windows")]
 internal sealed record PersonalSenderInstallation(Guid Deployment, string? Profile)
 {
     internal static bool Allows(DedicatedProviderSender.Configuration sender,
-        PersonalSenderInstallation? receiver, string directory)
+        PersonalSenderInstallation? receiver, string directory, PersonalSenderService? service = null)
     {
+        // The installer's settings select the form with three accounts. Without them, today's rules below apply unchanged.
+        if (service is not null)
+            return OperatingSystem.IsMacOS() && service.Permits(sender, receiver, directory, PosixPrivateStorage.User);
+
         if (sender.SenderUid == 0 || sender.WorkerUid == 0 || sender.SenderUid != PosixPrivateStorage.User ||
             sender.PersonalInstallation != receiver)
             return false;
@@ -25,16 +30,18 @@ internal sealed record PersonalSenderInstallation(Guid Deployment, string? Profi
         return receiver.MatchesInstallation(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), directory);
     }
 
+    internal static bool ValidProfile(string? profile) => profile is null || !(profile.Length is < 1 or > 32 ||
+        profile[0] is < 'a' or > 'z' || profile.EndsWith('-') ||
+        profile.Contains("--", StringComparison.Ordinal) ||
+        profile.Any(c => c is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '-')));
+
     internal bool MatchesInstallation(string home, string directory)
     {
         if (!Path.IsPathFullyQualified(home) || Deployment == Guid.Empty)
             return false;
 
         var profile = Profile;
-        if (profile is not null && (profile.Length is < 1 or > 32 ||
-            profile[0] is < 'a' or > 'z' || profile.EndsWith('-') ||
-            profile.Contains("--", StringComparison.Ordinal) ||
-            profile.Any(c => c is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '-'))))
+        if (!ValidProfile(profile))
             return false;
 
         var installation = profile is null ? Path.Combine(home, ".confluxor-local") :

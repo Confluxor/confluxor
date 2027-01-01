@@ -23,6 +23,10 @@ if (args is ["provider-enroll-personal-receiver", var receiver, var receiverSett
     && OperatingSystem.IsMacOS())
     return Confluxor.Worker.Inference.PersonalProviderEnrollment.Run(receiver, receiverSettings, inventory, selection);
 
+if (args is ["provider-enroll-personal-receiver", "--sender-route", var installedRoute, var enrolledSettings, var guardedInventory, var guardedSelection]
+    && OperatingSystem.IsMacOS())
+    return Confluxor.Worker.Inference.PersonalProviderEnrollment.RunGuarded(installedRoute, enrolledSettings, guardedInventory, guardedSelection);
+
 if (args is ["verify-protected-remote-source", var policyDirectory, var scratchDirectory, var policyPin,
     var workspaceValue, var repositoryValue, var principalValue, var expectedTree])
 {
@@ -103,6 +107,12 @@ if (args is [var personalSenderOperation, var personalReceiverDirectory, var rec
         checkOnly: personalSenderOperation.StartsWith("provider-check-", StringComparison.Ordinal),
         metered: personalSenderOperation.EndsWith("-metered", StringComparison.Ordinal), personalSettingsPin: receiverPin,
         recoveryCheck: personalSenderOperation == "provider-check-recovery-personal-subscription");
+
+// A personal sender under its own account. It starts only with files that root installed and pinned values.
+if (args is [var guardedSenderOperation, var senderService, var senderRoute, var guardedReceiverPin, "--transport-sha256", var guardedTransportPin] &&
+    guardedSenderOperation is "provider-serve-guarded-subscription" or "provider-check-guarded-subscription" && OperatingSystem.IsMacOS())
+    return await Confluxor.Worker.Inference.DedicatedSubscriptionNativeHost.RunGuardedAsync(senderService, senderRoute, guardedReceiverPin,
+        guardedTransportPin, checkOnly: guardedSenderOperation == "provider-check-guarded-subscription");
 
 if (args is ["provider-send", var senderDirectory])
 {

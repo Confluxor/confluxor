@@ -111,13 +111,16 @@ class RegistrationContract(unittest.TestCase):
         cumulative = current.cumulative_inventory()
         extensions = current.v1_reference_extensions
         added = [suite for suite in cumulative if suite.name.startswith("native-host-")
-                 or suite.name in {"v1-cli-export-tls", "v1-cli-help", "v1-native-ingress-window"}
+                 or suite.name in {"v1-cli-export-tls", "v1-cli-help", "v1-native-ingress-window",
+                                   "v1-owner-approval", "v1-emergency-stop", "v1-owner-commands",
+                                   "v1-sender-settings", "v1-sender-setup"}
+                 or suite.name.startswith("v1-credential-guard-")
                  or suite.name.removeprefix("v08-").replace("-", "_") in extensions.JOURNEYS]
-        self.assertEqual((22, 28), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
-        self.assertEqual(8, len(extensions.MANUAL))
+        self.assertEqual((22, 45), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
+        self.assertEqual(12, len(extensions.MANUAL))
         registered = " ".join(word for suite in cumulative for word in suite.command)
         self.assertTrue(all(reason and Path(path).name not in registered for path, reason in extensions.MANUAL.items()))
-        self.assertEqual(42, len(added))
+        self.assertEqual(55, len(added))
         self.assertTrue(all(suite.command and not suite.withdrawal and not suite.prerequisite for suite in added))
         self.assertEqual(89, sum(suite.expected_test_bodies or 0 for suite in added))
         for name, (classes, count) in extensions.JOURNEYS.items():

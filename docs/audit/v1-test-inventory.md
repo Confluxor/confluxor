@@ -85,6 +85,32 @@ consolidation keeps the approved version. The change is retained in commit `5db5
 needs its own approval when the strict profile is restored. Until then the disabled remote
 workflow would fail on the help tests. The local selector above is unaffected.
 
+### Personal ChatGPT sender, Issue #55, 30 December 2026
+
+| Checks | Registration | Where they run |
+| --- | --- | --- |
+| Eight suites in `tests/independent/credential-guard` | `v1-credential-guard-*` in `scripts/v1_reference_extensions.py`: 59, 51, 57, 34, 89, 103, 82 and 20 checks on macOS. Linux has 56 instead of 57 and 99 instead of 103, because five checks need macOS access rules | CI group `offline` on Linux, and the cumulative runner |
+| `tests/independent/owner-approval/test_owner_approval.py` | `v1-owner-approval` (19 tests) | macOS on Apple Silicon only: CI group `mac`, and the cumulative runner |
+| `SenderProofChecks` | `v1-055-sender-proof` (60 checks) in `scripts/v1-additive-registrations.json` | Cumulative runner, macOS or Linux |
+| `PersonalSenderChecks` | `v1-055-personal-sender` (376 checks) in the same file | Cumulative runner, macOS on Apple Silicon. Linux skips the 156 macOS checks and is no full result |
+| `SenderListChecks` | `v1-055-sender-lists` (36 checks) in the same file | Cumulative runner, macOS on Apple Silicon. Linux skips the 3 macOS checks and is no full result |
+| `test_connected_socket_transfer.py`, `test_whole_path.py` and `test_sender_lists.py` | `MANUAL` in `scripts/v1_reference_extensions.py` | By hand on a Mac with the exact built curl bridge and OpenSSL. Never counted as passed |
+
+`tests/independent/owner-approval/manual_check.py` shows the real macOS prompt, so a person runs it. It is no registered test.
+
+### Emergency stop and installer of the personal ChatGPT sender, Issue #55, 31 December 2026
+
+| Test | Registration | Where it runs |
+| --- | --- | --- |
+| `tests/independent/emergency-stop/test_emergency_stop.py` | `v1-emergency-stop` (40 checks) in `scripts/v1_reference_extensions.py` | macOS and Linux: CI group `offline` on Linux, and the cumulative runner. The real program refuses with another message on Linux, because the stop works on macOS only |
+| `tests/independent/sender-setup/test_owner_commands.py` | `v1-owner-commands` (32 checks) | macOS and Linux: CI group `offline` on Linux, and the cumulative runner |
+| `tests/independent/sender-setup/test_sender_setup.py` | `v1-sender-setup` (726 checks in 13 parts, each with its exact count) | macOS on Apple Silicon only: CI group `mac`, and the cumulative runner. It uses `chflags`, the real guard and macOS's network limit |
+| `tests/independent/sender-setup/test_sender_settings.py` | `v1-sender-settings` (35 checks) | macOS on Apple Silicon only: CI group `mac`, and the cumulative runner. The sender refuses to start on any other system, so its refusals would prove nothing there |
+| The same test with `CONFLUXOR_HTTPS_LIBRARY` (38 checks) | None. The registered run always leaves the library out | By hand on a Mac with the exact built curl bridge. Never counted as passed |
+| `tests/independent/emergency-stop/test_stop_path.py` (5 checks) | `MANUAL` in the same file | By hand on a Mac with the exact built curl bridge and OpenSSL. Never counted as passed |
+
+The CI group `mac` runs only in the full nightly or manual run, not for a pull request. The test with three real accounts and live acceptance are separate and not registered.
+
 ### Independent Python entry points
 
 | Run python3 -I -B followed by path | Registration (all outside cumulative) | Historical source/receipt |
