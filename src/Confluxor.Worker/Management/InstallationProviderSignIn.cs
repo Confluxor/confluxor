@@ -39,6 +39,7 @@ internal sealed record ProviderSignInStatus(string Revision, string State, DateT
 
 internal sealed partial class InstallationManagementApi
 {
+    internal const string SenderServiceVariable = "CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_SENDER_SERVICE_FILE";
     internal const string ProviderSignInRead = "installation.providers.sign-in.read";
     internal const string ProviderSignInManage = "installation.providers.sign-in.manage";
     internal const string ProviderSignInReadScope = "platform:providers:sign-in:read";

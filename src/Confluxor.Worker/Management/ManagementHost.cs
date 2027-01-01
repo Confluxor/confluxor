@@ -850,12 +850,24 @@ public static class ManagementHost
                                 grant.Workspace is null && (grant.ExpiresAtUtc is null || grant.ExpiresAtUtc > DateTimeOffset.UtcNow)),
                         TimeProvider.System);
                 }
+                // The installer names the guard. Without it there is no sign-in route and the portal shows no panel.
+                IProviderSignInGuard? signInGuard = null;
+                if (!OperatingSystem.IsWindows() &&
+                    Environment.GetEnvironmentVariable(InstallationManagementApi.SenderServiceVariable) is not null)
+                {
+                    signInGuard = Inference.PersonalGuardSignIn.Select(Environment.GetEnvironmentVariable,
+                        managedPersonal && personalIdentity is { AccountBacked: true }, operationConfiguration.Deployment,
+                        PosixPrivateStorage.User);
+                    if (signInGuard is null)
+                        Console.Error.WriteLine("ChatGPT sign-in is not offered: it requires a managed, account-backed personal installation.");
+                }
                 InstallationManagementApi.MapWithInfrastructure(app, identity, scheduling as IGovernanceDecisionJournal, operationConfiguration,
                     runtimeTelemetry, Ready, Transport, engineeringProviders, id => catalog?.ConfiguredModel(id), generations,references,reconciliation,
                     infrastructure, queue, epoch is null ? null : epoch.Current,
                     workspaceEnabled ? scheduling as ITeamWorkspaceCreation : null,
                     holdRegistrationEpoch: providerEpoch is null ? null : providerEpoch.HoldActiveEpoch, exceptionRegistry: eligibility,
-                    telemetryProfiles: telemetryProfiles, modelCatalogue: modelCatalogue, qualifiedRoute: id => catalog?.CredentialRoute(id));
+                    telemetryProfiles: telemetryProfiles, modelCatalogue: modelCatalogue, qualifiedRoute: id => catalog?.CredentialRoute(id),
+                    signInGuard: signInGuard);
                 if (identity.Owner is not null && scheduling is IOperationalSecurityStore governanceAudit)
                     ConfiguredGuardrailExceptionApi.Map(app, identity, governanceAudit, Transport);
                 if (eligibility is not null)

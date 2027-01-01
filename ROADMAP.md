@@ -4,7 +4,8 @@
 
 Issue #45 (portal provider sign-in) is in progress. The Worker API and the portal panel for the
 personal ChatGPT sign-in are implemented and tested against a synthetic guard. The credential
-guard of Issue #55, its connection and hosted sign-in remain. [Contract and limits](docs/frontend/v06.1/provider-sign-in.md),
+guard of Issue #55 is connected in code and tested with a simulated OpenAI; no installer enables it yet.
+Hosted sign-in remains. [Contract and limits](docs/frontend/v06.1/provider-sign-in.md),
 [test record](docs/verification/issue-45-portal-sign-in.md)
 Issue #42 (portal onboarding without Terminal commands) is in progress. The first part covers
 a setup progress list, first project creation on the personal workspace page and an offline

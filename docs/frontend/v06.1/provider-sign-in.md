@@ -1,8 +1,15 @@
 # ChatGPT sign-in from the portal
 
 Status: the Worker API and the portal panel are implemented and tested against
-a synthetic guard. The credential guard (Issue #55) does not exist yet, so a
-normal installation has no sign-in route and shows no panel.
+a synthetic guard. The Worker's connection to the credential guard (Issue #55)
+is tested against the guard's own code with a simulated OpenAI and owner. The
+Worker uses it only when `CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_SENDER_SERVICE_FILE`
+names the installer's sender service settings, on a managed, account-backed
+personal installation. The start fails if the sender that keeps its own token
+(`CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_DIRECTORY`) is also configured,
+because sign-out would not stop it. No installer sets the variable yet, and
+none starts the owner's Touch ID helper from the portal, so a normal
+installation has no sign-in route and shows no panel.
 
 The installation owner can read the sign-in status, sign in, sign in again,
 confirm the account limits, cancel an open sign-in and sign out. The portal
@@ -20,6 +27,11 @@ sign-in methods and other providers are not part of it.
 | --- | --- | --- |
 | Read the status | `installation.providers.sign-in.read` | `platform:providers:sign-in:read` |
 | Start, confirm, cancel or sign out | the read grant and scope, and `installation.providers.sign-in.manage` | `platform:providers:sign-in:manage` |
+
+Add both grants for the owner to the
+[installation grant declaration](integrated-management.md) and activate it. No
+grant is added automatically. A new portal session is then needed to receive
+the scopes, which only a managed, account-backed personal installation gives.
 
 The principal must also be the owner of the personal installation. Another
 principal with the same grants and scopes is refused.
@@ -62,9 +74,11 @@ app in ChatGPT Settings.
 ## Verification
 
 ```
+dotnet run --project tests/independent/personal-sign-in-guard/Checks/PersonalSignInGuard.csproj
 dotnet run --project tests/independent/provider-sign-in/ProviderSignIn.csproj
 cd frontend/portal && npx vitest run tests/provider-sign-in.unit.tsx
 ```
 
-Both use synthetic data. They make no provider call. They do not verify the
-real guard, stopping the sender or cancelling active calls.
+All use synthetic data. They make no provider call. They do not verify the
+hidden accounts, Touch ID, real OpenAI, a running Management host with the
+guard, stopping the sender or cancelling active calls.
