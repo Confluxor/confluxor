@@ -94,11 +94,13 @@ To avoid the trigger, do not start a manual synchronization while a stage is bei
 The CLI reports `issue-changed`, the API answers 409, and the portal shows the same
 explanation. Cause: the issue's title, text, state or assignees differ from the synced copy
 that was built and reviewed, or that copy no longer authorizes the Build. If the edit
-arrived after the draft branch was pushed, the branch exists without a pull request.
+arrived after the draft branch was pushed, the branch exists without a pull request. The last
+check is made right before the draft is requested. A run refused there stays closed: repeating
+its publication only looks for a draft and answers 503, also after the issue is restored.
 
 Remedy: read the change, synchronize the source, then request a new Build with the new task
 revision. If the edit was a mistake, restore the issue on GitHub before synchronizing and
-repeat the same request.
+repeat the same request. If that answers 503, request a new Build.
 
 ## Approval or publication is refused because the issue could not be checked
 
@@ -109,7 +111,9 @@ source, which applies to Jira tasks too. Confluxor does not guess, so it stops.
 
 Remedy: try again. If it repeats, check that this Worker has the source configured, check
 the source credential and synchronize the source. The time limits of the approved Build keep
-running while you wait.
+running while you wait. If GitHub answers again and publication still gives 503 without
+`issue-unavailable`, the last check before the draft was the one that failed. That run opens no
+draft any more, so request a new Build.
 
 ## A Build request is refused because the issue text is too long
 

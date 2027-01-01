@@ -724,10 +724,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             return refused;
         }
         await PublicationDecision(DraftGovernanceStage.PublicationRequested, intent.Manifest, null, GovernanceOutcome.Allowed);
-        var draftIntended = false;
         var continuation = publisher as IContinuableDraftPublisher;
         var stages = draft.Continuations.Select(e => e.Stage).ToHashSet();
-        // The source is checked again before the draft intent, so the draft names exactly the issue that passed.
+        // The source is checked again before the draft intent and once more before the draft request.
         var effect = intent with { ExecutionPolicy = buildIntent?.Policy.BuildPolicy, SourceReference = () => taskReference };
         var result = useScopedChecks
             ? await checkedPublisher!.ContinueWithEffectChecksAsync(effect, claimed, stages, StillCurrent,
@@ -752,7 +751,6 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             var status = (await scheduler.ApplyAsync(new SchedulingMutation.AdvanceDraft(run, digest, stage,
                 () => Controls.PublicationEnabled && hasCurrentIdentity()),
                 stage == DraftContinuationStage.DraftIntent ? ct : recording.Token)).Status;
-            draftIntended |= stage == DraftContinuationStage.DraftIntent && status == SchedulingStatus.Applied;
             return status == SchedulingStatus.Applied ||
                 stage != DraftContinuationStage.DraftIntent && status == SchedulingStatus.AlreadyApplied;
         }
@@ -786,8 +784,9 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         Task<bool> StillApproved(CancellationToken ct) => prepared?.RemoteIntent == true
             ? CheckRemoteApprovalAsync(ct) : CheckApproval(ct, null);
 
+        // Each external effect asks the source, also the draft request after its recorded intent. Lookups do not.
         async Task<bool> VerifyEffect(CancellationToken ct) =>
-            await StillApproved(ct) && (draftIntended || await TaskSourceCurrent(ct)) && Controls.PublicationEnabled && hasCurrentIdentity();
+            await StillApproved(ct) && await TaskSourceCurrent(ct) && Controls.PublicationEnabled && hasCurrentIdentity();
 
         async Task<bool> TaskSourceCurrent(CancellationToken ct)
         {

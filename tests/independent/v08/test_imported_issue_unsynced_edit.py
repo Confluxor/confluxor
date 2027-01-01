@@ -23,7 +23,21 @@ class ImportedIssueUnsyncedEdit(isolation.ImportedIssueIsolation):
 
     def start_scm(self, directory, *configuration):
         self.tracker = "tracker" if "another_repository" in self._testMethodName else None
-        served = isolation.several_issues
+        several = isolation.several_issues
+
+        def served(text):
+            """Let a test hold the publisher's reads of the target branch, one at a time."""
+            text, old = several(text), '        root = f"/repos/{NAME}"\n        with LOCK:\n'
+            self.assertEqual(1, text.count(old))
+            return text.replace(old, """        root = f"/repos/{NAME}"
+        if token == f"Bearer {PUBLICATION_API}" and path == root + "/git/ref/heads/main":
+            held, expires = ROOT / "target-read-held", time.monotonic() + 20
+            if json.loads(STATE.read_text()).get("holdTargetReads") is True:
+                held.touch()
+            while held.exists() and time.monotonic() < expires:
+                time.sleep(0.02)
+        with LOCK:
+""")
 
         def from_another_repository(text):
             """Serve the issues, and accept the link to them, under the name of a second repository."""
@@ -72,6 +86,15 @@ class ImportedIssueUnsyncedEdit(isolation.ImportedIssueIsolation):
         drafts = {re.match(r"Approved draft for run ([0-9a-f-]{36})\.\n", pull["body"])[1]: pull["body"] for pull in self.pulls()}
         self.assertEqual(expected, {run: "\n".join(re.findall(r"(?im)^.*(?:#\d|\b(?:refs|close|fix|resolve)).*$", body))
                                     for run, body in drafts.items()})
+
+    def draft_posts(self):
+        return Path(self.peer["requests"]).read_text().splitlines().count(f"POST /repos/{self.peer['repository']}/pulls")
+
+    def draft_intended(self, name):
+        """Tell whether the run's draft intent, stage 3, is recorded."""
+        return self.runtime.sql("orchestrix_test", "SELECT count(*) FROM orchestration.draft_publication_continuations c "
+            "JOIN orchestration.draft_publication_intents i USING (digest) "
+            f"WHERE c.stage=3 AND i.job_id='{self.runs[name][1]}'").stdout.strip() == "1"
 
     def branches(self):
         return Path(self.peer["gitWrites"]).read_text().splitlines()
@@ -162,6 +185,32 @@ class ImportedIssueUnsyncedEdit(isolation.ImportedIssueIsolation):
         self.assertEqual(200, self.ask("B", "publish"))
         self.assertEqual((1, 1), (len(self.branches()), len(self.pulls())))
         self.assert_drafts_refer_to("B")
+
+        # The last moment for an edit: the draft intent is recorded, and the publisher reads the target once more.
+        self.assertEqual(202, self.ask("A", "approve"))
+        self.state(holdTargetReads=True)
+        held, answers = Path(self.peer["pulls"]).with_name("target-read-held"), []
+        request = threading.Thread(target=lambda: answers.append(self.result("candidate", "publish", *self.runs["A"])))
+        request.start()
+        try:
+            self.wait(lambda: held.exists() and (self.draft_intended("A") or held.unlink()), "the last target read", 90)
+            self.assertEqual(1, self.draft_posts())
+            self.on_github("Do something else instead.")
+        finally:
+            self.state(holdTargetReads=False)
+            held.unlink(missing_ok=True)
+            request.join(90)
+        (status, _, name), = answers
+        with self.subTest("edit after the draft intent"):
+            self.assertEqual((409, "issue-changed"), (status, name))
+            self.assertEqual((2, 1, 1), (len(self.branches()), len(self.pulls()), self.draft_posts()))
+
+        # A retry only looks for a draft that may exist already, also when the issue is as it was.
+        for text in ("Do something else instead.", None):
+            with self.subTest("retry", text=text):
+                self.on_github(text)
+                self.assertEqual(503, self.ask("A", "publish"))
+                self.assertEqual((2, 1, 1), (len(self.branches()), len(self.pulls()), self.draft_posts()))
 
     def restart_without_sources(self):
         start = subprocess.Popen

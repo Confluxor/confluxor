@@ -123,6 +123,26 @@ not touch. Run on its own under load it failed 6 of 200 times on unchanged `dev`
 On `dev` `ed326731` all 980 portal cases pass here, but the last step of `frontend-v061-static` fails because
 the portal is over its 150,000-byte transfer budget: 151,276 bytes here and 151,119 on unchanged `dev`.
 
+## Edit after the draft intent, 1 January 2027
+
+A reviewer found that an edit made after the draft intent was recorded still gave a draft. The
+publisher reads the branch, the repository and the target branch once more in that time. The issue is now also
+checked right before the draft is requested. Same fixtures, on uncommitted changes based on `fce4b5b8`.
+
+| Check | Result |
+|---|---|
+| Edit during the last target branch read, before the fix | Failed: 200 and a draft for the old text |
+| The same case, after the fix | 409 `issue-changed`, no draft request |
+| `v08-imported-issue-unsynced-edit` and `v08-imported-issue-read-authority` | 7 and 2 passed |
+| `v08-registration-contract` | Passed, totals unchanged |
+| `DurableNativeDraftRecovery` and `DurableDraftEffectRefusal` | 8 passed |
+| `test_v06_pilot_postgresql` and `v06_publication_commit_ack_postgresql` | 1 and 2 passed |
+| `scripts/verify.sh` | Passed |
+
+The case is part of `test_edit_after_the_branch_push_opens_no_pull_request`, so the number of tests
+is the same. Its first retry keeps the edited issue and its second restores it. Both answer 503, and
+there is still one branch for the run and no draft.
+
 ## Not run
 
 - `T05DraftPublisherChecks` passes its publication scenarios, then stops at its Git part
@@ -131,6 +151,9 @@ the portal is over its 150,000-byte transfer budget: 151,276 bytes here and 151,
 
 ## Limits
 
-- An edit in the moment between the last check and the pull request is not noticed.
+- The last check is the last step before the pull request is requested. An edit while that request
+  is already on its way to GitHub is not noticed.
+- A run refused by that last check opens no draft any more, also when the issue could only not be
+  read. A retry looks for an existing draft, and the work needs a new Build.
 - Jira and synthetic sources still rely on their last sync.
 - Drafts from Jira and synthetic sources, and from typed prompts, have no issue reference.
