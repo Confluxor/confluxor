@@ -14,6 +14,7 @@ CLI_HELP = "tests/independent/cli-help/test_cli_help.py"
 INGRESS_WINDOW = "tests/independent/native-ingress/test_connection_window.py"
 OWNER_APPROVAL = "tests/independent/owner-approval/test_owner_approval.py"
 EMERGENCY_STOP = "tests/independent/emergency-stop/test_emergency_stop.py"
+SENDER_LISTS = "tests/independent/personal-sender/SenderListChecks/test_sender_lists.py"
 STOP_PATH = "tests/independent/emergency-stop/test_stop_path.py"
 OWNER_COMMANDS = "tests/independent/sender-setup/test_owner_commands.py"
 SENDER_SETTINGS = "tests/independent/sender-setup/test_sender_settings.py"
@@ -29,6 +30,7 @@ MANUAL = {
     "tests/independent/personal-sender/WholePath/test_whole_path.py":
         "Requires macOS, the exact built native curl bridge and the exact OpenSSL, with their digests",
     STOP_PATH: "Requires macOS, the exact built native curl bridge and the exact OpenSSL, with their digests",
+    SENDER_LISTS: "Requires macOS, the exact built native curl bridge and the exact OpenSSL, with their digests",
     **{f"tests/independent/pilot/test_{name}_rebind.py": STOPPED_PILOT for name in (
         "blocked_run", "mixed_review", "resumable_run", "terminal_run", "uncertain_stage_run", "unresolved_run",
         "waiting_revision_run")},
@@ -75,9 +77,10 @@ CREDENTIAL_GUARD = {
 }
 # The installer's checks run in parts, and each part prints its own count. The setup is a macOS program.
 SENDER_SETUP_PARTS = {
-    "simulated": 181, "setup-interrupted": 5, "removal-interrupted": 4, "finish": 188,
+    "simulated": 181, "setup-interrupted": 5, "removal-interrupted": 4, "finish": 188, "lists": 97,
     "finish-failure": 2, "finish-power-failure-before": 2, "finish-power-failure-after": 2,
     "removal-failure": 2, "removal-power-failure-before": 2, "removal-power-failure-after": 2, "real-macos": 68,
+    "real-lists": 78,
 }
 HOST_POSTGRES = {"ImportedCandidatePresentation", "ImportedExportDeliveryFence", "ImportedSourceJourney"}
 HOST_DOCKER = {"DockerBuildImageVolumes", "LocalCliVerifier"}

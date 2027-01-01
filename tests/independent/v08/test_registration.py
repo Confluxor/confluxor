@@ -116,8 +116,8 @@ class RegistrationContract(unittest.TestCase):
                                    "v1-sender-settings", "v1-sender-setup"}
                  or suite.name.startswith("v1-credential-guard-")
                  or suite.name.removeprefix("v08-").replace("-", "_") in extensions.JOURNEYS]
-        self.assertEqual((22, 44), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
-        self.assertEqual(11, len(extensions.MANUAL))
+        self.assertEqual((22, 45), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
+        self.assertEqual(12, len(extensions.MANUAL))
         registered = " ".join(word for suite in cumulative for word in suite.command)
         self.assertTrue(all(reason and Path(path).name not in registered for path, reason in extensions.MANUAL.items()))
         self.assertEqual(55, len(added))

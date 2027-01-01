@@ -869,6 +869,14 @@
     "terminal": "Personal sender: {count} passed, 0 failed, 0 skipped."
   },
   {
+    "id": "v1-055-sender-lists",
+    "count": 36,
+    "mode": "dotnet",
+    "platform": "darwin-arm64",
+    "project": "tests/independent/personal-sender/SenderListChecks/SenderListChecks.csproj",
+    "terminal": "Sender lists: {count} passed, 0 failed, 0 skipped."
+  },
+  {
     "id": "v1-onboarding-practice-check",
     "count": 39,
     "mode": "dotnet",
