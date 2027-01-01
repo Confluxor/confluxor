@@ -14,6 +14,7 @@ internal sealed partial class MacLocalInstallation
     internal string HandoverDirectory { get; init; } = "/Library/Confluxor/ChatGPT/handover";
     internal uint InstallerUserId { get; init; }
 
+    internal string ServicePs { get; init; } = "/bin/ps";
     internal string SystemLaunchctl { get; init; } = "/bin/launchctl";
 
     partial void SelectInstalledSender(Guid deployment, int senderCount, Dictionary<string, string> settings, ref bool selected)
@@ -26,21 +27,32 @@ internal sealed partial class MacLocalInstallation
         selected = true;
     }
 
-    partial void CheckInstalledServices(bool rehearsal, bool closed, CancellationToken token, ref Task? work)
+    partial void CheckInstalledServices(bool rehearsal, bool closed, CancellationToken token, string? previous, ref Task<string>? work)
     {
         if (rehearsal) throw new LocalSetupException("The installed sender requires a production profile.");
-        work = closed ? Task.CompletedTask : RequireInstalledServices(token);
+        work = closed ? Task.FromResult("") : RequireInstalledServices(token, previous);
     }
 
     [SupportedOSPlatform("macos")]
-    private async Task RequireInstalledServices(CancellationToken token)
+    private async Task<string> RequireInstalledServices(CancellationToken token, string? previous = null)
     {
+        var services = new List<string>();
         foreach (var name in new[] { "org.confluxor.credential-guard", "org.confluxor.personal-sender" })
         {
             var job = await Process(SystemLaunchctl, ["print", $"system/{name}"], token);
-            if (job.Code != 0 || OwnedJobPid(job.Output, $"/Library/LaunchDaemons/{name}.plist") is null)
-                throw new LocalSetupException($"The installed service {name} must be running before opening admission or dispatch.");
+            var unavailable = $"The installed service {name} must be running before opening admission or dispatch.";
+            if (job.Code != 0 || OwnedJobPid(job.Output, $"/Library/LaunchDaemons/{name}.plist") is not { } pid)
+                throw new LocalSetupException(unavailable);
+            // These jobs run under other accounts. Process.StartTime requires access the Host lacks.
+            var start = await Process(ServicePs, ["-p", pid.ToString(System.Globalization.CultureInfo.InvariantCulture), "-o", "lstart="], token);
+            if (start.Code != 0 || string.IsNullOrWhiteSpace(start.Output))
+                throw new LocalSetupException(unavailable);
+            services.Add($"{name} {pid} {start.Output.Trim()}");
         }
+        var current = string.Join("\n", services);
+        if (previous != null && current != previous)
+            throw new LocalSetupException("A retained personal service changed during the Build transition.");
+        return current;
     }
 
     partial void InstalledSender(string[] arguments, string bin, Guid deployment, bool rehearsal, CancellationToken token, ref Task? work)

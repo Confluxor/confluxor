@@ -10,7 +10,7 @@ using Confluxor.Worker.Management;
 
 if (!OperatingSystem.IsMacOS())
 {
-    Console.WriteLine("Host start: 0 passed, 0 failed, 38 skipped.");
+    Console.WriteLine("Host start: 0 passed, 0 failed, 68 skipped.");
     return 0;
 }
 if (args.Length != 1 || Directory.EnumerateFileSystemEntries(args[0]).Any()) return 1;
@@ -44,6 +44,14 @@ static async Task<int> Checks(string folder)
         "readable", "link", "no route", "open", "selected", "rehearsal", "locked", "existing epoch",
         "worker settings", "false and absent", "unmanaged", "unnamed", "no epoch", "no versions", "mixed", "text",
         "missing route", "wrong profile", "closed", "guard off", "sender off", "no pid", "origin", "both running",
+        "worker both", "worker none", "worker qualification", "pre admission",
+        "pre dispatch", "pre apply", "pre publication", "pre unnamed",
+        "pre build", "pre qualification", "legacy settings", "legacy unpinned",
+        "legacy open", "legacy missing catalogue", "switch user job", "switch unchanged",
+        "switch guard off", "switch guard no pid", "switch guard origin", "switch guard empty",
+        "switch guard error", "switch guard new pid", "switch guard new start", "switch sender off",
+        "switch sender no pid", "switch sender origin", "switch sender empty", "switch sender error",
+        "switch sender new pid", "switch sender new start",
         "rehearsal start", "switch", "preSubmit", "connect-installed-sender", "enable-installed-sender", "enroll-installed-sender"
     })
     {
@@ -137,15 +145,46 @@ static async Task<int> Checks(string folder)
             [ "$1" = print ] || exit 1
             cat "${2#system/}"
             """, privateMode);
+        var userJobs = Path.Combine(home, "user-jobs");
+        Write(userJobs, $$"""
+            #!/bin/sh
+            [ "$1" = print ] || exit 1
+            [ "$2" = gui/{{me}} ] && exit 0
+            [ "$2" = gui/{{me}}/{{MacLocalInstallation.ServiceLabel("sender-subscription", profile)}} ] || exit 1
+            cat "${0%/*}/user-job"
+            """, privateMode);
+        if (name == "switch user job")
+            Write(Path.Combine(home, "user-job"), $"path = {identity}/{MacLocalInstallation.ServiceLabel("sender-subscription", profile)}.plist");
+        var target = name.StartsWith("switch guard ") ? guard : name.StartsWith("switch sender ") ? sender : null;
+        var ps = Path.Combine(home, "ps");
+        Write(ps, """
+            #!/bin/sh
+            cd "${0%/*}" || exit 1
+            [ "$*" = "-p $2 -o lstart=" ] || exit 1
+            cat "$2"
+            [ ! -f "$2.error" ]
+            """, privateMode);
+        const string started = "Fri Jan  1 10:00:00 2027";
+        string Job(string service, int pid) => $"path = /Library/LaunchDaemons/{service}.plist\npid = {pid}\n";
         foreach (var service in new[] { guard, sender })
         {
             if (name == "closed" || name == "guard off" && service == guard || name == "sender off" && service == sender) continue;
+            if (service == target)
+            {
+                if (name.EndsWith(" off")) continue;
+                if (name.EndsWith(" no pid")) { Write(Path.Combine(home, service), $"path = /Library/LaunchDaemons/{service}.plist"); continue; }
+                if (name.EndsWith(" origin")) { Write(Path.Combine(home, service), $"path = /other/{service}.plist"); continue; }
+            }
+            var pid = target == null ? Environment.ProcessId : service == guard ? 101 : 102;
+            Write(Path.Combine(home, pid.ToString()), service == target && name.EndsWith(" empty") ? "  " : started);
+            if (service == target && name.EndsWith(" error")) Write(Path.Combine(home, $"{pid}.error"), "");
             var origin = name == "origin" ? "/other" : "/Library/LaunchDaemons";
-            Write(Path.Combine(home, service), $"path = {origin}/{service}.plist\n" + (name == "no pid" ? "" : "pid = 123\n"));
+            Write(Path.Combine(home, service), $"path = {origin}/{service}.plist\n" + (name == "no pid" ? "" : $"pid = {pid}\n"));
         }
-        var host = new MacLocalInstallation(root, home, me, name == "unnamed" ? null : profile)
+        var host = new MacLocalInstallation(root, home, me, name is "unnamed" or "pre unnamed" ? null : profile)
         {
-            InstalledRouteFile = route, HandoverDirectory = handover, InstallerUserId = me, SystemLaunchctl = launchctl
+            InstalledRouteFile = route, HandoverDirectory = handover, InstallerUserId = me, SystemLaunchctl = launchctl,
+            Launchctl = userJobs, ServicePs = target == null ? "/bin/ps" : ps
         };
         var catalog = Write(Path.Combine(engineering, "catalog.json"), "{}");
         var fields = new Dictionary<string, object>
@@ -253,22 +292,111 @@ static async Task<int> Checks(string folder)
             credentials.RequireCoverage([gateway]);
             return credentials.Read(provider, model, gateway.CredentialVariable).Contains(secret);
         }
-        if (name == "preSubmit") fields["preSubmit"] = true;
+        const string preDenied = "Personal pre-submit requires a closed named subscription profile without a Build policy.";
+        const string switchDenied = "Switching to Build requires a named personal installation with one pinned subscription receiver.";
+        Task Switch() => host.CheckRun(["switch-personal-build", selection, "--sha256", Pin()]);
+        if (name == "preSubmit" || name.StartsWith("pre ") || name.StartsWith("worker ") || name.StartsWith("legacy "))
+        {
+            managed["REMOTE_SOURCE_POLICY_DIR"] = "remote";
+            managed["GITHUB_PUBLICATION_FILE"] = "publisher.json";
+            managed["PUBLICATION"] = name == "pre publication" ? "enabled" : "disabled";
+            fields["managedSha256"] = Write(Path.Combine(engineering, "managed.json"), JsonSerializer.Serialize(managed));
+            fields["preSubmit"] = true;
+            if (name is "pre admission" or "legacy open") fields["admission"] = true;
+            if (name == "pre dispatch") fields["dispatch"] = true;
+            if (name == "pre apply") fields["guardedApply"] = true;
+            if (name == "pre build") fields["localBuildSha256"] = Write(Path.Combine(engineering, "build.json"), "{}");
+            if (name is "pre qualification" or "legacy settings")
+                fields["qualificationSha256"] = Write(Path.Combine(engineering, "qualification.json"), "{}");
+            var directory = Path.Combine(engineering, "senders", "subscription");
+            if (name.StartsWith("legacy "))
+            {
+                fields.Remove("installedSubscriptionSender");
+                Directory.CreateDirectory(directory, privateMode);
+                var pin = Write(Path.Combine(directory, "native-receiver.json"), name == "legacy missing catalogue" ? "{}" :
+                    """{"qualificationMode":"personal-installed-subscription-catalogue-v1"}""");
+                fields["personalSenders"] = new { subscription = pin };
+                if (name == "legacy unpinned") return await Refused(Switch, switchDenied);
+                if (name == "legacy settings")
+                {
+                    var legacy = Settings();
+                    return legacy["LOCAL_PERSONAL_CATALOGUE_DIRECTORY"] == directory &&
+                        legacy["LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256"] == pin.ToUpperInvariant() &&
+                        legacy.ContainsKey("LOCAL_QUALIFICATION_FILE") && !legacy.ContainsKey("LOCAL_PERSONAL_SENDER_ROUTE_FILE");
+                }
+            }
+            if (name.StartsWith("pre ") || name.StartsWith("legacy "))
+                return await Refused(() => Task.FromResult(Settings()), name switch
+                {
+                    "pre unnamed" => required, "pre apply" => "Guarded apply requires a pinned local Build policy.",
+                    _ => preDenied
+                });
+            const string prefix = "CONFLUXOR_MANAGEMENT_";
+            var env = Settings().ToDictionary(pair => prefix + pair.Key, pair => pair.Value);
+            env[prefix + "LOCAL_IDENTITY_DIRECTORY"] = identity;
+            if (name == "worker both") env[prefix + "LOCAL_PERSONAL_CATALOGUE_DIRECTORY"] = directory;
+            if (name == "worker none") env.Remove(PersonalCatalogueSelection.SenderRouteVariable);
+            if (name == "worker qualification")
+            {
+                env[prefix + "LOCAL_QUALIFICATION_FILE"] = Path.Combine(engineering, "qualification.json");
+                env[prefix + "LOCAL_QUALIFICATION_SHA256"] = catalog;
+            }
+            try
+            {
+                var read = LocalPersonalEngineering.Read(true, null, env.GetValueOrDefault,
+                    ManagementOperationalConfiguration.Read(env.GetValueOrDefault), "personal-and-shared", true, env[prefix + "ENGINEERING_FILE"]);
+                return name == "preSubmit" && read is { PreSubmit: true, Managed: true, AllowLocalApply: false } &&
+                    PersonalCatalogueSelection.ReadLaunch(env.GetValueOrDefault, deployment, me)?.SenderRoute != null &&
+                    await Refused(() => host.CheckRun(["start", "--engineering-profile", selection, "--sha256", Pin()]), incomplete) &&
+                    !File.Exists(calls);
+            }
+            catch (InvalidOperationException error)
+            {
+                return name.StartsWith("worker ") && error.Message ==
+                    "Personal pre-submit requires closed effects and pinned source, receiver, publisher and provisioning.";
+            }
+        }
         var invalid = name switch
         {
             "unmanaged" or "unnamed" or "no epoch" or "no versions" or "mixed" => required,
             "text" => "Engineering selection field must be a boolean: installedSubscriptionSender",
             "missing route" or "wrong profile" => unavailable,
-            "preSubmit" => "Personal pre-submit requires a closed named subscription profile without a Build policy.",
             _ => null
         };
         if (invalid != null) return await Refused(() => Task.FromResult(Settings()), invalid);
         if (name == "enroll-installed-sender") return await Refused(Enrol, closed);
         if (name is "connect-installed-sender" or "enable-installed-sender")
             return await Refused(() => host.CheckRun([name, home, Guid.NewGuid().ToString(), "--closed-sha256", Pin()]), closed);
-        if (name == "switch")
-            return await Refused(() => host.CheckRun(["switch-personal-build", selection, "--sha256", Pin()]),
-                "Switching to Build requires a named personal installation with one pinned subscription receiver.");
+        if (name == "switch" || name.StartsWith("switch "))
+        {
+            bool result;
+            if (name.EndsWith(" new pid") || name.EndsWith(" new start") || name == "switch unchanged")
+            {
+                var before = await host.CheckServices();
+                if (name.EndsWith(" new pid"))
+                {
+                    Write(Path.Combine(home, "103"), started);
+                    Write(Path.Combine(home, target!), Job(target!, 103));
+                }
+                if (name.EndsWith(" new start"))
+                    Write(Path.Combine(home, target == guard ? "101" : "102"), "Fri Jan  1 10:00:01 2027");
+                if (name == "switch unchanged") { await host.CheckServices(before); result = true; }
+                else result = await Refused(() => host.CheckServices(before), "A retained personal service changed during the Build transition.");
+            }
+            else
+            {
+                var expected = name switch
+                {
+                    "switch" => incomplete,
+                    "switch user job" => switchDenied,
+                    _ when name.EndsWith(" origin") => "An existing launchd job has the same label and a different origin. It was left untouched.",
+                    _ => $"The installed service {target} must be running before opening admission or dispatch."
+                };
+                result = await Refused(Switch, expected);
+            }
+            return result && (name == "switch user job" || File.Exists(calls)) &&
+                (!File.Exists(calls) || File.ReadAllLines(calls).All(line => line == $"print system/{guard}" || line == $"print system/{sender}"));
+        }
         var expectedError = name switch
         {
             "closed" or "both running" => incomplete,
@@ -286,6 +414,9 @@ namespace Confluxor.Host
 {
     internal sealed partial class MacLocalInstallation
     {
+        [SupportedOSPlatform("macos")]
+        internal Task<string> CheckServices(string? previous = null) => RequireInstalledServices(CancellationToken.None, previous);
+
         [SupportedOSPlatform("macos")]
         internal Task CheckRun(string[] args) => Run(args, CancellationToken.None);
 
