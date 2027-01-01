@@ -922,6 +922,13 @@
     "command": ["tests/independent/distribution/macos_lifecycle_behaviour_check.py", "-v"]
   },
   {
+    "id": "v1-55-macos-uninstall-chatgpt",
+    "count": 6,
+    "mode": "python",
+    "platform": "posix64",
+    "command": ["tests/independent/distribution/macos_uninstall_chatgpt_check.py", "-v"]
+  },
+  {
     "id": "v1-51-macos-guide",
     "count": 7,
     "mode": "python",

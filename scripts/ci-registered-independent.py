@@ -101,7 +101,8 @@ def plan(reference):
                          and journey not in {*native.NATIVE_DATABASE, native.STAGE_CONTRACT})
             if qualified:
                 group = "qualified"
-            elif file in (native.INGRESS_WINDOW, native.OWNER_APPROVAL, native.SENDER_SETTINGS, native.SENDER_SETUP):
+            elif file in (native.INGRESS_WINDOW, native.OWNER_APPROVAL, native.SENDER_SETTINGS, native.SENDER_SETUP,
+                          *native.SENDER_HOST_PATHS.values()):
                 group = "mac"
             elif file.startswith(("tests/independent/governance/", "governance/tests/")):
                 group = "governance"

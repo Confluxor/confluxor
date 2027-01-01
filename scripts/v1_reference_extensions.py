@@ -19,6 +19,9 @@ STOP_PATH = "tests/independent/emergency-stop/test_stop_path.py"
 OWNER_COMMANDS = "tests/independent/sender-setup/test_owner_commands.py"
 SENDER_SETTINGS = "tests/independent/sender-setup/test_sender_settings.py"
 SENDER_SETUP = "tests/independent/sender-setup/test_sender_setup.py"
+# The Mac Host's side of the installed sender, with exact counts. Most of it needs macOS, so a run on Linux is no full result.
+SENDER_HOST = {"route": 44, "database": 27, "start": 38}
+SENDER_HOST_PATHS = {name: f"tests/independent/sender-setup/test_host_{name}.py" for name in SENDER_HOST}
 # Registered manual checks. They need an input that no disposable fixture may supply,
 # so each names that input instead of being an unattended suite.
 STOPPED_PILOT = "Requires an authorized stopped pilot whose private history holds the exact run shape"
@@ -77,7 +80,7 @@ CREDENTIAL_GUARD = {
 }
 # The installer's checks run in parts, and each part prints its own count. The setup is a macOS program.
 SENDER_SETUP_PARTS = {
-    "simulated": 181, "setup-interrupted": 5, "removal-interrupted": 4, "finish": 188, "lists": 97,
+    "simulated": 187, "setup-interrupted": 5, "removal-interrupted": 4, "finish": 200, "lists": 97,
     "finish-failure": 2, "finish-power-failure-before": 2, "finish-power-failure-after": 2,
     "removal-failure": 2, "removal-power-failure-before": 2, "removal-power-failure-after": 2, "real-macos": 68,
     "real-lists": 78,
@@ -133,7 +136,7 @@ NATIVE_DATABASE = {"imported_reviewed_build", "remote_candidate_export"}
 STAGE_CONTRACT = "qualified_imported_stage"
 GUARD_PATHS = {name: f"tests/independent/credential-guard/test_{name}.py" for name in CREDENTIAL_GUARD}
 PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, OWNER_APPROVAL, EMERGENCY_STOP, OWNER_COMMANDS, SENDER_SETTINGS, SENDER_SETUP,
-                *GUARD_PATHS.values(), *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
+                *SENDER_HOST_PATHS.values(), *GUARD_PATHS.values(), *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
 
 
 def inventory(suite, python):
@@ -168,12 +171,15 @@ def inventory(suite, python):
                 {"checks": r"Emergency stop: (40) passed, 0 failed, 0 skipped\."}, "offline", ("dotnet",))
     yield suite("v1-owner-commands", python + [OWNER_COMMANDS],
                 {"checks": r"Owner commands: (32) passed, 0 failed\."}, "offline", ("dotnet",))
-    # With the exact built HTTPS library it has three more checks. That run is manual, so the library is left out here.
+    # With the exact built HTTPS library it has five more checks. That run is manual, so the library is left out here.
     yield suite("v1-sender-settings", ["env", "-u", "CONFLUXOR_HTTPS_LIBRARY", *python, SENDER_SETTINGS],
-                {"checks": r"Sender settings: (35) passed, 0 failed\."}, "local integration", ("dotnet", "env"))
+                {"checks": r"Sender settings: (37) passed, 0 failed\."}, "local integration", ("dotnet", "env"))
     yield suite("v1-sender-setup", python + [SENDER_SETUP],
                 {part: rf"Sender setup, {part}: ({count}) passed, 0 failed\." for part, count in SENDER_SETUP_PARTS.items()},
                 "local integration", ("dotnet", "cc"))
+    for name, count in SENDER_HOST.items():
+        yield suite("v1-sender-host-" + name, python + [SENDER_HOST_PATHS[name]],
+                    {"checks": rf"Host {name}: ({count}) passed, 0 failed, 0 skipped\."}, "local integration", ("dotnet",))
     yield suite(PERSONAL_CATALOGUE, python + ["scripts/platform/v1-reference-probe.py", PERSONAL_CATALOGUE],
                 {"checks": r"Personal catalogue: (60) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet",))
@@ -209,7 +215,8 @@ def docker_cli(config, *arguments):
 def missing_prerequisite(selector):
     if (selector.startswith("v1-credential-guard-") or selector in {"v1-emergency-stop", "v1-owner-commands"}) and os.name != "posix":
         return "Requires POSIX private storage"
-    if selector in {"v1-owner-approval", "v1-sender-settings", "v1-sender-setup"} and (sys.platform, platform.machine()) != ("darwin", "arm64"):
+    if (selector in {"v1-owner-approval", "v1-sender-settings", "v1-sender-setup"} or selector.startswith("v1-sender-host-")) and \
+            (sys.platform, platform.machine()) != ("darwin", "arm64"):
         return "Requires macOS on Apple Silicon"
     if (selector in {PERSONAL_CATALOGUE, QUALIFICATION_REFRESH, "v1-native-ingress-window"} or selector.removeprefix("native-host-") in HOST_MAC) and \
             sys.platform != "darwin":
