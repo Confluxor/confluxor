@@ -923,11 +923,11 @@
   },
   {
     "id": "v1-005-oauth-revocation-lists",
-    "count": 85,
+    "count": 96,
     "mode": "dotnet",
     "platform": "posix64",
     "project": "tests/independent/crypto/OAuthRevocationLists/OAuthRevocationLists.csproj",
     "envRequired": ["CONFLUXOR_ENGINEERING_CUSTODY"],
-    "terminal": "ChatGPT OAuth revocation lists: 85 passed, 0 failed, 0 skipped."
+    "terminal": "ChatGPT OAuth revocation lists: 96 passed, 0 failed, 0 skipped."
   }
 ]

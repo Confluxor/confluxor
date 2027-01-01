@@ -110,8 +110,34 @@ using (var pki = new Pki(true, now))
                 exit == 1 && asked == 1 && seen == (chosen ? "enabled" : null));
         }
     Directory.Delete(empty, true);
-    Check("only a refresh takes Build policies", ChatGptCredentialStore.Dispatch(
-        ["provider-login", "d", "p", "m", "--build-policies", "i", "h", option], Settings(null)) is null);
+
+    // Any other form of these commands is refused: it never reaches a transport and never starts the Worker host.
+    foreach (var (name, typed) in new (string, string[])[]
+    {
+        ("a repeated option", ["provider-login", "d", "p", "m", option, option]),
+        ("a misspelled option", ["provider-login", "d", "p", "m", option + "s"]),
+        ("an option with a value", ["provider-login", "d", "p", "m", option + "=true"]),
+        ("an option in place of the model", ["provider-login", "d", "p", option]),
+        ("an option before Build policies", ["provider-refresh", "d", "p", "m", option, "--build-policies", "i", "h"]),
+        ("Build policies on a login", ["provider-login", "d", "p", "m", "--build-policies", "i", "h", option]),
+        ("an extra argument to the model check", ["provider-check-registered-model", "d", "p", "m", "extra"]),
+        ("a command with no arguments", ["provider-reauthorize"])
+    })
+    {
+        var asked = 0;
+        var screen = Console.Error;
+        Console.SetError(TextWriter.Null);
+        var refused = ChatGptCredentialStore.Dispatch(typed, Settings(null), _ => { asked++; throw new InvalidOperationException(); });
+        var exit = refused is null ? -1 : await refused;
+        Console.SetError(screen);
+        Check($"{name} is refused", exit == 2 && asked == 0);
+    }
+    Check("another command is left to the program", ChatGptCredentialStore.Dispatch(["provider-logout", "d", "p", "m"], Settings(null)) is null);
+    foreach (var extra in new[] { option + "s", option + "=true" })
+        Check($"the Worker refuses {extra}", (await Worker("provider-login", "/nonexistent/registration", "synthetic",
+            "fixture-model", extra)) is (2, var said) && said.Contains("not accepted", StringComparison.Ordinal));
+    Check("the Worker refuses a repeated option", (await Worker("provider-login", "/nonexistent/registration", "synthetic",
+        "fixture-model", option, option)) is (2, _));
 
     // The Worker program itself accepts the option: both stop at the missing registration, before any request.
     foreach (var (action, refusal) in new[] { ("provider-login", "CredentialStore"), ("provider-check-registered-model", "model verification was unavailable") })

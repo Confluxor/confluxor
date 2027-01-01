@@ -178,19 +178,34 @@ internal sealed class ChatGptCredentialStore
         return saved;
     }
 
-    /// <summary>Runs an OAuth credential command from the command line, or returns null for any other arguments.</summary>
+    /// <summary>Runs an OAuth credential command from the command line, or returns null for another command.
+    /// A misspelled form of one of these commands is refused, so that it never starts the Worker host.</summary>
     internal static Task<int>? Dispatch(string[] arguments, Func<string, string?> environment,
         Func<Func<string, string?>, Func<Uri, HttpMessageHandler>>? configure = null)
     {
+        if (arguments is not ["provider-login" or "provider-reauthorize" or "provider-refresh" or
+            "provider-check-registered-model", ..])
+            return null;
         var (command, setting) = ChatGptOAuthTransport.Command(arguments, environment);
+        // Apart from the one form that takes Build policies, no remaining argument may look like an option.
+        var positional = command is ["provider-refresh", _, _, _, "--build-policies", _, _]
+            ? command.Where((_, index) => index != 4) : command;
+        if (positional.Any(argument => argument.StartsWith("--", StringComparison.Ordinal)))
+            return Refuse();
         if (command is ["provider-check-registered-model", var checkedDirectory, var checkedProvider, var checkedModel])
             return CheckModelAsync(checkedDirectory, checkedProvider, checkedModel, setting, configure);
         if (command is not [("provider-login" or "provider-reauthorize" or "provider-refresh") and var action,
                 var directory, var provider, var model, .. var rest] ||
             !(rest is [] || action == "provider-refresh" && rest is ["--build-policies", _, _]))
-            return null;
+            return Refuse();
         return Run(action, directory, provider, model, setting: setting, configure: configure,
             buildPolicyInventory: rest is [_, var path, var pin] ? (path, pin) : null);
+
+        static Task<int> Refuse()
+        {
+            Console.Error.WriteLine("The command arguments are not accepted. --revocation-download may be given once, as the last argument.");
+            return Task.FromResult(2);
+        }
     }
 
     internal static async Task<int> CheckModelAsync(string directory, string provider, string model,
