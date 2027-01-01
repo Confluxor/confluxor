@@ -15,7 +15,7 @@ using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal => 
 using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, signal => signal.Cancel = true);
 using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal => signal.Cancel = true);
 var layout = new SetupLayout();
-var setup = new SenderSetup(layout, MacTools.Run, self: Environment.ProcessPath);
+var setup = new SenderSetup(layout, MacTools.Run, self: Environment.ProcessPath, patient: MacTools.Ask);
 OwnerCommands Owner()
 {
     var (owner, guard) = setup.Accounts();

@@ -44,7 +44,7 @@ Without the settings, the existing rules apply: one account in the owner's home 
 1. Read the proof from the request header `Confluxor-Sender-Proof`. Exactly one header with 1 to 4096 printable characters is accepted. Anything else is refused with 403 before the permit is read. The proof is then checked once, also when the permit is refused later, so the sender never forgets a newer proof or the time that has passed.
 2. Check the permit, as today, with one difference: a call may last longer than its first proof, which the guard renews while the call runs. The proof must be current now. The permit must end before the owner's confirmation and the certificate do, and may last at most as long as the route allows.
 3. Check the [withdrawal](personal-sender-emergency-stop.md), then the proof against the pinned trust. Its account, model, address, installation and profile must also be those of the sender's configuration.
-4. Ask the guard for the token. It must last until the permit's deadline.
+4. Prepare this call's certificate lists, then ask the guard for the token. It must last until the permit's deadline.
 5. Ask the guard for the connection, naming the dispatch and the hash of the exact permit bytes.
 6. Pass the scheduler's check in the database, as today.
 7. Use up the one-use permit. Immediately before this, the withdrawal, the proof and the deadline are checked again. The proof must also last 15 more seconds, or until the permit's deadline if that is sooner. Otherwise the start was too slow, and the reason is `proof-ends-soon`.
@@ -61,6 +61,14 @@ Without the settings, the existing rules apply: one account in the owner's home 
 **The connection:** `HybridCurlTransport.HandlerOverConnection` lends the open socket to the native function `ox_curl_transfer_connected_v1`. The library works on its own copy and ends the connection before it returns. The sender then closes its socket as usual. One connection carries one request, also when a second one comes while the first is running. A library without that function is refused before a call. The library must be one that works on its own copy: an earlier test build closed the socket itself, under the same function name.
 
 Not built here: renewing a call's proof, and stopping a running call when its proof ends. That needs the renewed proofs from the Worker. Until then only the guard ends such a call, by closing its connection.
+
+### Refreshed certificate lists
+
+Only the guarded sender accepts version 2 of the pinned `transport/selection.json`. It keeps `librarySha256` and `rootSha256` and replaces `revocationsSha256` with `revocationLists`, the plain absolute path of a folder. Version 1 still reads the pinned `revocations.pem` once. The [setup](personal-sender-setup.md#the-certificate-lists) writes version 2 and lets macOS refresh the folder.
+
+Version 2 checks the selection at startup, so the sender can answer questions about earlier calls even with an empty folder. After accepting a proof and before asking for a token, it reads root-owned DER files named with 64 lowercase hex digits and `.crl`. Each file may hold up to 8 MiB. It keeps lists from `thisUpdate` inclusive to `nextUpdate` exclusive and gives that call up to 64 lists and 8 MiB of PEM. An unsafe or damaged file, an unreadable folder, an oversized bundle or no current list from the pinned root leaves the work recorded as “not sent”.
+
+The HTTPS library verifies signatures and scope. If only the intermediate's list has expired or is missing, TLS refuses before sending any request. The permit has already been used, so the outcome stays uncertain. OpenAI may present a certificate whose list was never fetched. Calls then fail until a refresh supplies it. This route has never been tried against real OpenAI.
 
 ## The Worker's public route
 
@@ -132,6 +140,12 @@ dotnet run --project tests/independent/personal-sender/PersonalSenderChecks
 ```
 
 Add `-- identity`, `-- guard`, `-- send`, `-- worker`, `-- start` or `-- launch` for one part. The last two need macOS. The checks run offline as the current user, with made-up values and a stand-in guard, scheduler and provider. The guard uses a real private socket. They cannot create a root-owned file or a second account. The checks are not yet in the registered test inventory, which needs owner approval.
+
+### Refreshed list checks
+
+Run `dotnet run --project tests/independent/personal-sender/SenderListChecks --disable-build-servers -p:UseSharedCompilation=false` and `python3 -I -B tests/independent/personal-sender/test_sender_lists.py --library BRIDGE --library-sha256 HEX --openssl OPENSSL --openssl-sha256 HEX`. The first suite uses Python and OpenSSL to make disposable fixtures. The second needs the reviewed macOS bridge and uses a private socket.
+
+On macOS, the issue #55 changes based on `86a954fffb6e4107cd014a23c12ea6d0f7eb8f39` passed 36 list checks, 10 native checks, 374 existing sender checks and 15 whole-path checks offline, with no failures or skips. All five deliberate faults were detected. Registration is pending. This does not prove a live call or account separation.
 
 ### The whole path
 

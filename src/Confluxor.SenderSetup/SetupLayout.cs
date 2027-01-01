@@ -10,16 +10,17 @@ internal sealed record SetupLayout(string Library = "/Library")
 {
     internal const string GuardAccount = "_confluxorguard", SenderAccount = "_confluxorsender";
     internal const string GuardProgramName = "Confluxor.CredentialGuard", SenderProgramName = "Confluxor.Worker",
-        TlsHelperName = "Confluxor.SubscriptionIngress", OwnerHelperName = "local-identity-signer";
+        TlsHelperName = "Confluxor.SubscriptionIngress", OwnerHelperName = "local-identity-signer",
+        ListsFolderName = "certificate-lists", ListsProgramName = "confluxor-certificate-lists";
     internal const int FirstId = 450, LastId = 499; // macOS keeps these for service accounts.
 
-    /// <summary>Services that this setup owns. A later one, such as the certificate lists, is added here.</summary>
-    internal static readonly string[] Services = [InstalledServices.Sender, InstalledServices.Guard];
+    /// <summary>Services that this setup owns.</summary>
+    internal static readonly string[] Services = [InstalledServices.Sender, InstalledServices.Guard, InstalledServices.Lists];
 
     internal string Base => Path.Combine(Library, "Confluxor");
     /// <summary>What the Mac package put there. The setup copies it, so that updating the app changes nothing here.</summary>
     internal string Package => Path.Combine(Base, "package");
-    /// <summary>The native HTTPS library, OpenAI's root certificate and the revocation list.</summary>
+    /// <summary>The native HTTPS library and OpenAI's root certificate.</summary>
     internal string PackagedTransport => Path.Combine(Package, "transport");
     internal string Root => Path.Combine(Base, "ChatGPT");
     /// <summary>Written first and removed last, so that an interrupted setup can always be undone.</summary>
@@ -44,8 +45,13 @@ internal sealed record SetupLayout(string Library = "/Library")
     internal string NetworkLimit => Path.Combine(Settings, "sender.sb");
     /// <summary>The sender's public description. The Worker reads it too, because it cannot read the sender's own folder.</summary>
     internal string Route => Path.Combine(Settings, "route.json");
-    /// <summary>Reserved for the certificate lists. Only root can change it.</summary>
+    /// <summary>The certificate lists. Only root can change them, and everyone may read them.</summary>
     internal string Lists => Path.Combine(Root, "lists");
+    internal string ListsPrograms => Path.Combine(Programs, ListsFolderName);
+    internal string ListsProgram => Path.Combine(ListsPrograms, ListsProgramName);
+    /// <summary>macOS's rules for the program that refreshes the lists.</summary>
+    internal string ListsLimit => Path.Combine(Settings, "lists.sb");
+    internal string ListsLog => Path.Combine(Logs, "lists.log");
 
     internal string GuardHome => Path.Combine(Root, "guard");
     internal string GuardSignIn => Path.Combine(GuardHome, "sign-in");

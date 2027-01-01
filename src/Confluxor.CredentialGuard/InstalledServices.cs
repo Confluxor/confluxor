@@ -6,12 +6,14 @@ using Confluxor.Worker.Management;
 namespace Confluxor.CredentialGuard;
 
 /// <summary>
-/// The two macOS system services of the personal ChatGPT sender, and macOS's service control. The installer compiles this
+/// The macOS system services of the personal ChatGPT sender, and macOS's service control. The installer compiles this
 /// same file, so it depends only on PosixPrivateStorage, which the installer has too.
 /// </summary>
 internal static class InstalledServices
 {
     internal const string Guard = "org.confluxor.credential-guard", Sender = "org.confluxor.personal-sender";
+    /// <summary>Refreshes the certificate lists. It holds no sign-in and sends no call, so the emergency stop leaves it running.</summary>
+    internal const string Lists = "org.confluxor.certificate-lists";
     /// <summary>
     /// Held by every command that starts or stops the services, from its start to its end. Its folder and the file belong to
     /// root and nobody else can open the file, so no other account can block a command. It is never deleted.
