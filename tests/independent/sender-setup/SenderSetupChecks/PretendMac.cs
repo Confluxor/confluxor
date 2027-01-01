@@ -53,6 +53,7 @@ internal sealed class PretendMac : IDisposable
     internal Func<int, int> Refresh = _ => 0;
     internal int Refreshes;
     internal bool ListsStart = true;
+    internal (int Code, string Output)? PrintDisabled;
     internal static readonly byte[] CertificateList = MadeUpList(DateTimeOffset.UtcNow.AddDays(9));
     /// <summary>What another program does before each step. It has the rights of the sender's account only by agreement.</summary>
     internal Action? Meanwhile;
@@ -160,7 +161,9 @@ internal sealed class PretendMac : IDisposable
 
             case ("/bin/launchctl", ["print", var target]): return (Loaded.Contains(target) || ending.Remove(target) ? 0 : 113, "");
             case ("/bin/launchctl", ["print-disabled", "system"]):
+                if (PrintDisabled is { } answer) return answer;
                 return (0, "\n\tdisabled services = {\n" + string.Concat(Off.Select(name => $"\t\t\"{name}\" => disabled\n")) + "\t}\n");
+            case ("/bin/launchctl", ["disable", var target]): Off.Add(target["system/".Length..]); return (0, "");
             case ("/bin/launchctl", ["enable", var target]): Off.Remove(target["system/".Length..]); return (0, "");
             case ("/bin/launchctl", ["bootstrap", "system", var file]): return (Start(file), "");
             case ("/bin/launchctl", ["bootout", var target]):

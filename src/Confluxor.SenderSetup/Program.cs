@@ -27,7 +27,9 @@ try
     {
         case ["install", ..]:
             var owner = uint.TryParse(Environment.GetEnvironmentVariable("SUDO_UID"), NumberStyles.None, CultureInfo.InvariantCulture, out var caller) ? caller : 0;
-            setup.Install(SetupRequest.Parse(args.AsSpan(1), owner));
+            var request = SetupRequest.Parse(args.AsSpan(1), owner);
+            SenderSetup.AgreeToDownloads(Console.In, Console.Out);
+            setup.Install(request);
             Console.WriteLine("The guard is ready. The sender is not set up yet, so no ChatGPT call can start.");
             Console.WriteLine("Next, without sudo: sender-setup sign-in --key FILE, then sender-setup confirm --key FILE. After that: sudo sender-setup finish --database-ca FILE");
             break;
@@ -55,10 +57,12 @@ try
             return problems.Length == 0 ? 0 : 1;
         case ["uninstall"]: setup.Uninstall(); Console.WriteLine("The ChatGPT setup was removed."); break;
         case ["uninstall", "--session-stays-open"]: setup.Uninstall(leaveSession: true); Console.WriteLine("The ChatGPT setup was removed."); break;
+        case ["downloads", "off"]: Console.WriteLine(setup.Downloads(enabled: false)); break;
+        case ["downloads", "on"]: Console.WriteLine(setup.Downloads(enabled: true)); break;
         case ["status"]: foreach (var line in setup.Status()) Console.WriteLine(line); break;
         default:
             Console.Error.WriteLine($"Usage: {SetupRequest.Usage}\n       sender-setup sign-in --key FILE\n       sender-setup confirm --key FILE\n" +
-                "       sudo sender-setup finish --database-ca FILE\n       sender-setup sign-out\n       sudo sender-setup uninstall [--session-stays-open]\n       sender-setup status");
+                "       sudo sender-setup finish --database-ca FILE\n       sudo sender-setup downloads off|on\n       sender-setup sign-out\n       sudo sender-setup uninstall [--session-stays-open]\n       sender-setup status");
             return 2;
     }
     foreach (var note in setup.Notes) Console.WriteLine(note);
