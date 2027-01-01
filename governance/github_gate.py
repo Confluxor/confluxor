@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -217,7 +218,7 @@ def admin_signoff(repository, author, scope, reader):
     return True
 
 
-def evaluate(repository, repo_id, number, reader, operators, snapshot):
+def evaluate(repository, repo_id, number, reader, operators, snapshot, *, window=None):
     prefix = f"/repos/{repository}"
     pr_path = f"{prefix}/pulls/{number}"
     pr_id, target, base, head, merge, author = snapshot
@@ -263,6 +264,8 @@ def evaluate(repository, repo_id, number, reader, operators, snapshot):
             message = ("Exact protected changes approved by an authorised operator." if passed
                        else "Protected changes require exact approval. See the trusted job summary.")
 
+        if passed and window is not None:
+            window.update(scope=scope, authority="admin" if admin_signed else "owner" if signed else "operator")
     return passed, message
 
 
@@ -294,11 +297,11 @@ def has_result(repository, repo_id, number, snapshot, reader):
         return False
     # The head is written after the merge result, so that write can be lost alone.
     # A disagreement only causes a fresh evaluation. It never supplies a result.
-    if any(run["conclusion"] == "failure" for run in results):
-        return not head_passed(repository, snapshot, reader)
-    if any((run.get("output") or {}).get("summary") == NO_PROTECTED_CHANGES for run in results):
+    if all(run["conclusion"] == "success" and (run.get("output") or {}).get("summary") == NO_PROTECTED_CHANGES
+           for run in results):
         return head_passed(repository, snapshot, reader)
-    return True
+    # A temporary head result surviving an interrupted run is never settled.
+    return not head_passed(repository, snapshot, reader)
 
 
 def discover(repository, repo_id, reader):
@@ -353,6 +356,11 @@ def main():
     # Recheck under the same per-PR lock as normal CI and manual sign-off.
     if scheduled and has_result(repository, repo_id, number, snapshot, reader):
         return 0
+    # The per-PR workflow lock excludes a live window. Retire orphaned passes.
+    if any(run.get("conclusion") == "success" and
+           (run.get("output") or {}).get("summary") == WINDOW_MESSAGE
+           for run in published_runs(repository, snapshot[3], snapshot[1], reader)):
+        withdraw_head_success(repository, repo_id, number, reader, publisher, snapshot)
     result = 1
     try:
         result = publish(repository, repo_id, number, reader, publisher, operators, snapshot)
@@ -383,6 +391,84 @@ def withdraw_head_success(repository, repo_id, number, reader, publisher, snapsh
                        "A later evaluation did not pass. This replaces the earlier result.")
 
 
+MERGE_WINDOW_SECONDS = 90
+WINDOW_MESSAGE = "Temporary protected merge window. Exact approval is being monitored."
+
+
+def live_window(repository, repo_id, number, reader, operators, snapshot, window):
+    """Revalidate authority. Only the synthetic merge ID may vary."""
+    prefix = f"/repos/{repository}"
+    assert_trusted_main(prefix, reader)
+    pr = api(f"{prefix}/pulls/{number}", reader)
+    if pr.get("state") == "closed" and pr.get("merged") is True:
+        return None
+    current = pull_snapshot(pr, repo_id, number)
+    if current[:4] != snapshot[:4] or current[5] != snapshot[5]:
+        raise ValueError("merge window scope changed")
+    if current[4] != snapshot[4]:
+        # Verify both parents and the complete protected delta again, including
+        # the original authority type. Never copy a prior check to another SHA.
+        fresh = {}
+        passed, _ = evaluate(repository, repo_id, number, reader, operators, current, window=fresh)
+        if not passed or fresh != window:
+            raise ValueError("regenerated merge no longer authorised")
+        return current
+    _, target, _, head, _, author = current
+    if any(p["number"] != number and p["head"]["sha"] == head
+           for p in pages(f"{prefix}/pulls", reader, state="open", base=target)):
+        raise ValueError("ambiguous merge window head")
+    scope = window["scope"]
+    if window["authority"] == "operator":
+        valid = authorised(scope, pages(f"{prefix}/pulls/{number}/reviews", reader), operators, author)
+    elif window["authority"] == "admin":
+        valid = admin_signoff(repository, author, scope, reader)
+    elif window["authority"] == "owner":
+        valid = owner_signoff(repository, operators, author, scope, reader)
+    else:
+        raise ValueError("unknown merge authority")
+    if not valid:
+        raise ValueError("merge authority withdrawn")
+    return current
+
+
+class WindowExpired(TimeoutError):
+    pass
+
+
+def expire_window(*_):
+    raise WindowExpired("protected merge window expired")
+
+
+def merge_window(repository, repo_id, number, reader, publisher, operators, snapshot, window):
+    # GitHub checks have no native TTL. Always supersede the temporary result,
+    # including on a lost POST response. Discovery repairs interrupted cleanup.
+    deadline = time.monotonic() + MERGE_WINDOW_SECONDS
+    current = live_window(repository, repo_id, number, reader, operators, snapshot, window)
+    if current is None or time.monotonic() >= deadline:
+        return
+    # The trusted workflow runs on Linux. Bound slow HTTP and Git calls too.
+    previous = signal.signal(signal.SIGALRM, expire_window)
+    terminate = signal.signal(signal.SIGTERM, expire_window)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, max(0.001, deadline - time.monotonic()))
+        record_on_head(repository, repo_id, number, publisher, snapshot, "success", WINDOW_MESSAGE)
+        while (remaining := deadline - time.monotonic()) > 0:
+            time.sleep(min(5, remaining))
+            if time.monotonic() >= deadline:
+                break
+            current = live_window(repository, repo_id, number, reader, operators, current, window)
+            if current is None:
+                break
+    except WindowExpired:
+        pass
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+        signal.signal(signal.SIGTERM, terminate)
+        record_on_head(repository, repo_id, number, publisher, snapshot, "failure",
+                       "Protected merge window closed. Dispatch again for a fresh evaluation.")
+
+
 def publish(repository, repo_id, number, reader, publisher, operators, snapshot):
     prefix = f"/repos/{repository}"
     _, target, _, _, merge, _ = snapshot
@@ -394,7 +480,13 @@ def publish(repository, repo_id, number, reader, publisher, operators, snapshot)
         "external_id": check_id(repo_id, number, snapshot),
     })
     try:
-        passed, message = evaluate(repository, repo_id, number, reader, operators, snapshot)
+        window = {}
+        manual = (os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                  and os.environ.get("GITHUB_RUN_ATTEMPT") == "1")
+        if manual:
+            passed, message = evaluate(repository, repo_id, number, reader, operators, snapshot, window=window)
+        else:
+            passed, message = evaluate(repository, repo_id, number, reader, operators, snapshot)
         assert_trusted_main(prefix, reader)
         if pull_snapshot(api(f"{prefix}/pulls/{number}", reader), repo_id, number) != snapshot:
             raise ValueError("pull request changed during evaluation")
@@ -408,6 +500,15 @@ def publish(repository, repo_id, number, reader, publisher, operators, snapshot)
         # GitHub can regenerate the test merge before a merge completes and then
         # reads the head. Only this result is independent of reviews and sign-offs.
         record_on_head(repository, repo_id, number, publisher, snapshot, "success", message)
+    elif passed and window:
+        try:
+            merge_window(repository, repo_id, number, reader, publisher, operators, snapshot, window)
+        except Exception:
+            api(f"{prefix}/check-runs/{int(check['id'])}", publisher, method="PATCH", body={
+                "status": "completed", "conclusion": "failure",
+                "output": {"title": check_name, "summary": "Protected merge authority could not be confirmed."},
+            })
+            raise
     print(message)
     return int(not passed)
 
