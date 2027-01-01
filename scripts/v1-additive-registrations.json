@@ -929,5 +929,21 @@
     "project": "tests/independent/crypto/OAuthRevocationLists/OAuthRevocationLists.csproj",
     "envRequired": ["CONFLUXOR_ENGINEERING_CUSTODY"],
     "terminal": "ChatGPT OAuth revocation lists: 63 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-055-certificate-lists",
+    "count": 47,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/crypto/CertificateLists/CertificateLists.csproj",
+    "terminal": "Certificate lists: {count} passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-055-certificate-list-refresh",
+    "count": 36,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/crypto/CertificateListRefresh/CertificateListRefresh.csproj",
+    "terminal": "Certificate list refresh: {count} passed, 0 failed, 0 skipped."
   }
 ]

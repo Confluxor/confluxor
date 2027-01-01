@@ -58,7 +58,7 @@ internal static class IssuerRevocationLists
     }
 
     /// <summary>The plain HTTP addresses the certificate names for its issuer's own complete list.</summary>
-    private static List<Uri> Addresses(X509Certificate2 certificate)
+    internal static List<Uri> Addresses(X509Certificate2 certificate)
     {
         List<Uri> found = [];
         if (certificate.Extensions.SingleOrDefault(e => e.Oid?.Value == "2.5.29.31") is not { } extension) return found;
