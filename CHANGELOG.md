@@ -1,5 +1,15 @@
 # Changelog
 
+- The Mac Host also tells the Worker where the installed ChatGPT sender's settings are, so that it can find the guard, and the documents now say that only the guard gets the renewed proofs of a running call (Issue #55).
+
+- The Mac Host enrols the Worker and checks the installed ChatGPT services before opening admission or dispatch (Issue #55).
+
+- The personal ChatGPT setup gives the owner the Worker token and database verifier and checks provider and model names at install time (Issue #55).
+
+- Add offline Mac Host commands to connect and enable the installed ChatGPT sender and match the database certificate address (Issue #55).
+
+- Add a [Mac Host reader](docs/implementation/personal-sender-setup.md) for the personal ChatGPT route (Issue #55). Only the offline checks use it so far.
+
 - The setup of the personal ChatGPT guard and sender now provides the certificate lists (Issue #55). It fetches them once, tells the guard and the sender where they are, and lets macOS refresh them four times a day, as root inside a limit of its own that closes everything it does not need. `finish` refuses when the lists cannot be refreshed, `status` shows until when they are good, and the removal waits for a running refresh. A setup from before must be removed and installed again. It passed its offline checks, and an administrator's test in a virtual Mac with macOS 27.3.1 and a made-up OpenAI with made-up certificates: the refresh as root inside the limit, the regular times, the retry, sudden stops, two power cuts, the emergency stop and the removal. Sleep, the real addresses and a real Mac were not tried yet. [Details](docs/implementation/personal-sender-setup.md#the-certificate-lists)
 
 - Add the second part of the setup for the personal ChatGPT guard and sender (Issue #55): the owner's commands to sign in, confirm and sign out, and an administrator's command that tries the sender's network limit, checks the guard's signed proof, writes the sender's files and the public route, starts the guard again with that route, and starts the sender last. A failure leaves the guard and the sign-in as before. It passed its offline checks, and an administrator's test in a virtual Mac with macOS 27.3.1 and stand-ins for OpenAI, the browser and Touch ID. It has never run on a real Mac. The Worker and the database are not connected, so no ChatGPT call is possible yet. The removal no longer says that ChatGPT is signed in when an emergency stop left its note and nobody ever signed in. [Details](docs/implementation/personal-sender-setup.md)
@@ -37,6 +47,7 @@
 - Add an opt-in for Sign in with ChatGPT, reauthorization and refresh without a manual trust anchor, native bridge or CRL bundle (Issue #46). With `CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled`, when the platform leaves revocation unknown, as macOS does for issuers without OCSP, the Worker reads and verifies the issuer's current lists before it sends the request. This also covers the registered model check. It is off by default: without the setting the transport is unchanged and fetches nothing. Hostname, chain and revocation checks stay mandatory, and the pinned native profile is unchanged. Tested on Linux, macOS 15 and macOS 26 with synthetic certificates and against OpenAI's public sign-in address without an account. A real sign-in is not tested yet.
 - Add the portal panel and Worker API for ChatGPT sign-in, renewal, confirmation, cancel and sign-out (Issue #45). They call a separate credential guard and never receive a credential. The guard (Issue #55) is not available yet, so a normal installation does not show the panel. [ChatGPT sign-in](docs/frontend/v06.1/provider-sign-in.md)
 - Add `provider-logout` to the Worker (Refs #45): the host operator can remove a saved ChatGPT subscription grant locally, with synthetic tests. It does not revoke access at the provider and does not remove an already activated sender copy.
+- The macOS uninstaller refuses to remove the runtime while the ChatGPT setup remains or cannot be checked (Issue #55).
 - Add a macOS runtime uninstaller and stop this installation's running services before an upgrade replaces its files (refs #43). A database that belongs to another installation is left running.
 - macOS: the runtime package installs `Confluxor.app`, which opens the local portal window. Installing an older version replaces the app as well.
 - A portal practice run now finds the command line client that the macOS package installs, and asks for it before setup when it is missing (refs #42).

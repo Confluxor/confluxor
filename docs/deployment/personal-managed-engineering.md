@@ -110,6 +110,87 @@ For a profile which has never been prepared, run `"$host" local --profile
 database through the normal prepare mode. An existing rehearsal profile
 cannot adopt the managed configuration.
 
+## Connect the installed ChatGPT sender
+
+Use a stopped, named production profile with a pinned closed selection and
+no sender selected. Check that setup used this profile's PostgreSQL port.
+The Host cannot see the port given to setup. The sender connects to
+`127.0.0.1`, the address on the Host's database certificate.
+
+Take a fresh, exact private cold copy of the database before each command
+and each retry. Keep earlier copies for recovery.
+
+```sh
+"$host" local --profile "$profile" connect-installed-sender "$cold_database_copy" "$workspace" --closed-sha256 "$selection_digest"
+```
+
+The Host reads the installed route and the private database verifier.
+It prepares the scoped login and opens its loopback rule only after
+verification. Authority stays disabled. If ChatGPT was used and then set
+up again, job history for either provider blocks a changed binding.
+That case needs a separate decision.
+
+Only when authorised, enable the same route with a new cold copy.
+
+```sh
+"$host" local --profile "$profile" enable-installed-sender "$fresh_database_copy" "$workspace" --closed-sha256 "$selection_digest"
+```
+
+Both commands leave services stopped. Save the printed provider,
+qualification and epoch for `withdraw-subscription-authority`, which
+also works after removal.
+
+### Enrol the Worker and select the installed sender
+
+Keep the named production profile stopped. In `engineering/selection.json`,
+set `admission` and `dispatch` to false, keep guarded apply and publication
+closed, and omit `personalSenders` and `installedSubscriptionSender`.
+Do not select a provider epoch yet. Use the SHA-256 of this closed selection.
+
+```sh
+"$host" local --profile "$profile" enroll-installed-sender --closed-sha256 "$selection_digest"
+```
+
+The Host checks the handover token against the installed route before
+writing anything. It passes the token to the Worker through standard input.
+Retry an interrupted enrolment with the same selection. Once the inventory
+exists, a retry reuses its credential version. Setting up ChatGPT again
+creates a new token. An earlier enrolment refuses it and needs a separate
+decision. Preserve the existing inventory and credentials.
+
+After enrolment, add these fields to the existing `engineering/managed.json`.
+Replace the placeholder with the lowercase epoch digest the Host printed.
+
+```json
+{
+  "LOCAL_PROVIDER_EPOCH_FILE": "subscription-handoff/credential-epoch.json",
+  "LOCAL_PROVIDER_EPOCH_SHA256": "<printed epoch digest>",
+  "PROVIDER_CREDENTIAL_VERSIONS": "subscription-handoff/provider-inventory.json",
+  "PROVIDER_CREDENTIAL_DIRECTORY": "subscription-handoff/versions"
+}
+```
+
+In `selection.json`, update `managedSha256` to the lowercase SHA-256 of the
+updated file and set `"installedSubscriptionSender": true`. Leave out
+`personalSenders`. The Host gives the Worker the route path, the path of the
+sender's settings beside it and the enrolled settings pin. Do not pin the route file itself. Certificate renewal changes it.
+Use the absolute selection path and its new lowercase SHA-256.
+
+```sh
+"$host" local --profile "$profile" start --engineering-profile "$selection" --sha256 "$selection_digest"
+```
+
+With admission and dispatch closed, recovery can start after an emergency
+stop without querying either system service. If either is open, the Host
+first checks that the guard and sender have running processes from their
+installed launch daemon files. The Host creates no sender job. `stop` stops
+the Worker and database and leaves both system services alone. Host `status`
+does not yet report them. Rehearsal, `switch-personal-build` and `preSubmit`
+refuse this selection.
+
+**Nothing is sent to ChatGPT yet.** The Worker still lacks short proof
+renewal, so every call is refused.
+
 ## Prepare the existing managed policies
 
 An existing named personal installation can prepare its disabled subscription

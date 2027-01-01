@@ -4,6 +4,8 @@ Status: parts 1 and 2 of 4 are built ([issue #55](https://github.com/Confluxor/c
 
 - **Part 1** passed all 16 checks as an administrator in a virtual Mac with macOS 27.3.1 on 30 and 31 December 2026: real accounts and services, 80 setups and removals killed at different moments, two real restarts, and a withdrawal by the emergency stop. It has never run on a real Mac.
 - **Part 2** passed as an administrator in the same virtual Mac on 31 December 2026, with stand-ins for OpenAI, the browser and Touch ID: the sign-in, the confirmation, `finish`, the running sender, its start after a kill and after a hard power-off, the sign-out, the emergency stop, a hostile program with the sender's account that puts links in the place of its files, and `finish` killed at 25 different moments. Removals stop there while nobody answers [macOS's question](../troubleshooting.md#the-chatgpt-removal-does-not-continue), and work when they are repeated. It has never run on a real Mac.
+- **Part 3** is in progress. The Mac Host reads the [public route](personal-sender.md#the-workers-public-route) and uses the sender's database verifier for [offline connection and separate enablement](../deployment/personal-managed-engineering.md#connect-the-installed-chatgpt-sender). The Host can enrol the Worker and check both system services before opening admission or dispatch. Closed recovery skips those service checks. Host `status` does not yet show either service. On macOS, changes based on `59da448b` passed 25 Host database checks with PostgreSQL stand-ins, 44 Host route checks and 35 sender settings checks. The SQL and installed sender still need verification.
+  On macOS, the changes based on `a9bd8412` passed 38 Host start, 27 Host database, 44 Host route and 37 sender settings checks offline. All nine deliberate faults were detected. The start checks use synthetic credentials and stop at an empty PostgreSQL program directory. They do not prove an installed start or a live call. Test registration is pending.
 - **The certificate lists** passed as an administrator in the same virtual Mac on 31 December 2026, with a made-up OpenAI and made-up certificates: the refresh as root inside its limit, the guard and the sender with good, missing and revoked lists, the regular times, the retry, the emergency stop during a refresh, setups, `finish`, refreshes and removals killed at many moments, a power cut during a setup and one during a refresh, and the removal of a setup from before the lists. Sleep and the real addresses were not tried. It has never run on a real Mac.
 - **A real sign-in was never tried.** The guard now gets the lists that it needs for the real OpenAI, but the refresh has never contacted the real addresses.
 
@@ -32,7 +34,7 @@ The order is `install`, `sign-in`, `confirm`, `finish`.
 
 - The owner is the personal account that runs `sudo`.
 - `--approval-key` is the public key that the [owner's helper](personal-owner-approval-v1.md) prints.
-- `--provider` and `--model` allow only what the [signed proof](personal-sender-proof-v1.md) can name: up to 128 letters, digits and `-._:/`.
+- `--provider` and `--model` must each start with an ASCII letter or digit. Each name can contain up to 128 ASCII letters, digits and `-._:`. Slashes are not allowed.
 - `--key` is the owner's private key file, which the same helper made. It must be named `chatgpt-approval-key` and be in a folder that belongs to the owner and has mode 700.
 - `--database-ca` is the certificate that signed the certificate of the local database, `postgres-ca.pem` in the owner's profile. Only the certificate itself is copied.
 - `status` changes nothing and needs no administrator.
@@ -50,7 +52,7 @@ The order is `install`, `sign-in`, `confirm`, `finish`.
 | `…/guard` with `sign-in`, `proof-key`, `tmp` | guard, 700 | The guard's private files |
 | `…/guard-exit` | guard, 755 | The guard's socket. Every account may connect, and the kernel names the caller |
 | `…/sender` with `socket`, `tmp` | sender, 700 | The sender's private files. After `finish` they include its keys, its certificate for `localhost`, the database password and, in `transport`, the HTTPS library with OpenAI's root certificate and the place of the lists |
-| `…/handover` with `handoff-token` | root, 700; the file: 600 | Only after `finish`: the token that part 3 gives to the Worker |
+| `…/handover` with `handoff-token` and `database-verifier` | root, 755 | After `finish`, the owner holds both files at mode 600. Only root can add, replace or remove entries. |
 | `…/sender-ledger` | sender, 700 | The used permits. The sender refuses to start when this folder is inside its own |
 | `/Library/LaunchDaemons/org.confluxor.credential-guard.plist` | root, 644 | The guard's service |
 | `/Library/LaunchDaemons/org.confluxor.personal-sender.plist` | root, 644 | Only after `finish`: the sender's service, inside its network limit |
@@ -91,7 +93,7 @@ The owner's commands run without `sudo`. They ask the guard and start the owner'
 
 If a step of `finish` fails, it removes the sender's files and service again. The guard then runs as before, and the sign-in stays. After a sudden stop, `status` says so, and `finish` can simply be run again. It never removes the mark of an emergency stop and never switches a service on again.
 
-What part 3 still has to do: give the database password to the database, enrol the Worker with the token, and then delete the `handover` folder. Until then the sender refuses every call.
+In part 3 the Host gives PostgreSQL the SCRAM verifier and enrols the Worker with its own copy of the token. The database password stays with the sender. Both handover files stay until `uninstall`. A new setup changes the token. An earlier enrolment refuses it pending a separate decision. The Worker still lacks short proof renewal, so every call is refused.
 
 `sign-out` ends the session at OpenAI and deletes it here. If OpenAI does not confirm it, the command says that you should also disconnect Confluxor in ChatGPT's settings.
 
