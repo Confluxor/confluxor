@@ -864,7 +864,7 @@
   },
   {
     "id": "v1-onboarding-practice-check",
-    "count": 39,
+    "count": 40,
     "mode": "dotnet",
     "platform": "darwin-arm64",
     "tools": ["git", "docker"],

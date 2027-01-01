@@ -81,6 +81,8 @@ internal sealed partial class MacLocalInstallation
             try
             {
                 if (practiceRefusal is { } refusal) throw new LocalSetupException(refusal);
+                // The window no longer holds the profile, so keep other commands out while its files are written.
+                using var held = HoldInstallation();
                 practiceReady = await ComposePractice(deployment, request, token);
                 practiceError = null;
                 practiceDraft = null;
