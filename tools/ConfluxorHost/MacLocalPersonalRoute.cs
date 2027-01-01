@@ -68,6 +68,8 @@ internal sealed record MacLocalPersonalRoute(string File, Guid Deployment, strin
     internal IReadOnlyDictionary<string, string> WorkerSettings => new Dictionary<string, string>
     {
         ["LOCAL_PERSONAL_SENDER_ROUTE_FILE"] = File,
+        // The setup writes the sender's settings beside the route. They name the guard's socket folder and account.
+        ["LOCAL_PERSONAL_SENDER_SERVICE_FILE"] = Path.Combine(Path.GetDirectoryName(File)!, "service.json"),
         ["LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256"] = EnrolledSettingsSha256
     };
 

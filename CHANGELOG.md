@@ -1,5 +1,7 @@
 # Changelog
 
+- The Mac Host also tells the Worker where the installed ChatGPT sender's settings are, so that it can find the guard, and the documents now say that only the guard gets the renewed proofs of a running call (Issue #55).
+
 - The Mac Host enrols the Worker and checks the installed ChatGPT services before opening admission or dispatch (Issue #55).
 
 - The personal ChatGPT setup gives the owner the Worker token and database verifier and checks provider and model names at install time (Issue #55).

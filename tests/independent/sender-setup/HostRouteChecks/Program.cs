@@ -56,14 +56,20 @@ bool Refused(Func<MacLocalPersonalRoute> read)
 }
 
 File.WriteAllText(path, good);
-Check("all route facts and only the two Worker settings", () =>
+Check("all route facts and only the three Worker settings", () =>
 {
     // Independent SHA-256 of the compact installer identity using Python json and hashlib.
     const string digest = "FD42CA8031501D1411929079FDD503988DF9EC24627109C35BDA99DF87B19D6D";
     var route = Read();
     return route == new MacLocalPersonalRoute(path, deployment, profile, 501, 502, "chatgpt-direct", "model-1", epoch, 5002, digest, enrolled, handoff, permit)
-        && route.WorkerSettings is { Count: 2 } settings && settings["LOCAL_PERSONAL_SENDER_ROUTE_FILE"] == path
-        && settings["LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256"] == enrolled;
+        && route.WorkerSettings is { Count: 3 } settings && settings["LOCAL_PERSONAL_SENDER_ROUTE_FILE"] == path
+        && settings["LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256"] == enrolled
+        && settings["LOCAL_PERSONAL_SENDER_SERVICE_FILE"] == Path.Combine(home, "service.json")
+        // On a real Mac, both paths must be the ones that the setup writes.
+        && (route with { File = MacLocalPersonalRoute.InstalledFile }).WorkerSettings is var installed
+        && installed["LOCAL_PERSONAL_SENDER_ROUTE_FILE"] == new SetupLayout().Route
+        && installed["LOCAL_PERSONAL_SENDER_SERVICE_FILE"] == new SetupLayout().SenderSettings
+        && new SetupLayout().SenderSettings == "/Library/Confluxor/ChatGPT/settings/service.json";
 });
 
 void Reject(string name, string json)

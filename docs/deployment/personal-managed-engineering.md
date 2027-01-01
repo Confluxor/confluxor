@@ -172,8 +172,8 @@ Replace the placeholder with the lowercase epoch digest the Host printed.
 
 In `selection.json`, update `managedSha256` to the lowercase SHA-256 of the
 updated file and set `"installedSubscriptionSender": true`. Leave out
-`personalSenders`. The Host reads the route path and enrolled settings pin
-for the Worker. Do not pin the route file itself. Certificate renewal changes it.
+`personalSenders`. The Host gives the Worker the route path, the path of the
+sender's settings beside it and the enrolled settings pin. Do not pin the route file itself. Certificate renewal changes it.
 Use the absolute selection path and its new lowercase SHA-256.
 
 ```sh

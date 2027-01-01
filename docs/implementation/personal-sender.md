@@ -60,7 +60,7 @@ Without the settings, the existing rules apply: one account in the owner's home 
 
 **The connection:** `HybridCurlTransport.HandlerOverConnection` lends the open socket to the native function `ox_curl_transfer_connected_v1`. The library works on its own copy and ends the connection before it returns. The sender then closes its socket as usual. One connection carries one request, also when a second one comes while the first is running. A library without that function is refused before a call. The library must be one that works on its own copy: an earlier test build closed the socket itself, under the same function name.
 
-Not built here: renewing a call's proof, and stopping a running call when its proof ends. That needs the renewed proofs from the Worker. Until then only the guard ends such a call, by closing its connection.
+**A call that outlasts its first proof:** only the guard gets the renewals, which the Worker asks for. The sender does not get them and does not stop a running call when its first proof ends. The guard does that alone, by closing the connection when the call's last good proof expires. The Worker's part is not built yet.
 
 ### Refreshed certificate lists
 
@@ -118,6 +118,7 @@ The [setup](personal-sender-setup.md) starts this sender inside a network limit 
 
 - `CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256` stays required and must equal `enrolledReceiverSettingsSha256`. The old folder and predecessor settings must be absent.
 - The file must belong to root and name this installation, this profile and the account that runs the Worker.
+- The Mac Host also sets `CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_SENDER_SERVICE_FILE`. It names the sender's settings, `service.json` beside the route file, which hold the guard's socket folder and account. The Worker does not read it yet. The portal's sign-in (issue #45) and the code that asks the guard for proofs will. They must refuse a file that is missing or does not match the route. The Host never sets it together with the folder of a sender that keeps its own token.
 - Only a Build pinned to the lasting route can use it.
 - The Worker can start before the first proof, but no call can start.
 

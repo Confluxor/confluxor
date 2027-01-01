@@ -242,7 +242,8 @@ static async Task<int> Checks(string folder)
         {
             var settings = Settings();
             var expected = MacLocalPersonalRoute.Read(route, deployment, profile, me, me).WorkerSettings;
-            if (settings.Count != baseline.Count + 2 || !baseline.Concat(expected).All(pair => settings.GetValueOrDefault(pair.Key) == pair.Value)) return false;
+            if (settings.Count != baseline.Count + 3 || !baseline.Concat(expected).All(pair => settings.GetValueOrDefault(pair.Key) == pair.Value) ||
+                settings["LOCAL_PERSONAL_SENDER_SERVICE_FILE"] != Path.Combine(home, "service.json")) return false;
             var env = settings.ToDictionary(pair => "CONFLUXOR_MANAGEMENT_" + pair.Key, pair => pair.Value);
             env["CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_DIRECTORY"] = identity;
             var launch = PersonalCatalogueSelection.ReadLaunch(env.GetValueOrDefault, deployment, me)!;

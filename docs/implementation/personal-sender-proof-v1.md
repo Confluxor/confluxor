@@ -117,11 +117,12 @@ Reading the same valid proof again is allowed. The last accepted number is held 
 
 This part is not built here. It is item 3 in the design.
 
-- **Before a call:** ask for a new general proof when less than 20 seconds are left, then call `Verify`. If renewal fails, send nothing, pause the Build and return `AuthorityRenewalPending`.
+- **Before a call:** ask for a new general proof when less than 40 seconds are left, then call `Verify`. If renewal fails, send nothing, pause the Build and return `AuthorityRenewalPending`.
 - **Before the Worker sends a call:** send `announce` to the guard with the dispatch ID, permit hash and permit deadline, after building the exact permit bytes and before `StartQualifiedOperationAsync` in `DedicatedSubscriptionHandoff.SendAsync`. If the guard refuses, nothing was sent and the Build waits.
 - **When a call starts:** call `StartCall` with the dispatch, permit hash and deadline right after a general proof was accepted. That proof covers the start of the call.
-- **During a call:** about every 30 seconds, ask the guard to renew with the dispatch ID, but only while the Build, its grant and the provider are authorised. Give the answer to `Renew` of that call.
-- **Every second:** stop the call when `Current` is false. One refused renewal does not end the call by itself. The call ends when its last good proof expires.
+- **During a call:** check every second. When the call's own proof has less than 30 seconds left, ask the guard to renew with the dispatch ID, but only while the Build, its grant and the provider are authorised. The guard then keeps the call's connection open longer. The sender does not get this proof. Until the sender has connected, the guard answers `not-permitted`. Ask again and do not stop the call for that.
+- **Until the stage has finished:** also keep the general proof fresh, including the checks after the call. The Worker's own checks need it.
+- **End of a call:** the guard alone ends a running call when the call's last good proof expires. One refused renewal does not end the call by itself. `SenderProofCall.Renew` exists and is tested, but in version 1 no program uses it.
 - Each call tracks its own sequence, because proofs for different calls share one counter and can arrive in any order.
 - `routeSha256` must not change on renewal. A changed route is another route, not a renewal.
 - The proof does not replace the checks for withdrawal, sign-out, cancellation, the grant, the one-use permit or funding. A stopped call stays uncertain, keeps its cost hold and is never resent.
