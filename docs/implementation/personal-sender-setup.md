@@ -28,9 +28,13 @@ sudo sender-setup finish --database-ca FILE
 sender-setup sign-out
 sudo sender-setup uninstall [--session-stays-open]
 sender-setup status
+sudo sender-setup downloads off
+sudo sender-setup downloads on
 ```
 
 The order is `install`, `sign-in`, `confirm`, `finish`.
+
+After checking the values, `install` explains the regular downloads and asks you to type `yes`. Only that lowercase word, optionally surrounded by spaces, continues. A script can write it to standard input. Any other answer or no input ends the command with exit code 1 before it changes anything or downloads a list. There is no option to skip the question. Before Touch ID, `confirm` reminds you about the downloads and how to stop them.
 
 - The owner is the personal account that runs `sudo`.
 - `--approval-key` is the public key that the [owner's helper](personal-owner-approval-v1.md) prints.
@@ -66,11 +70,23 @@ The accounts are `_confluxorguard` and `_confluxorsender`, each with its own gro
 
 Before the guard or the sender talks to OpenAI, it checks that OpenAI's certificate was not revoked. The [lists](certificate-lists.md) for this check end after some days, so they must be refreshed.
 
+The Mac briefly connects to `auth.openai.com` and `api.openai.com` over HTTPS to read their certificates. It fetches the signed lists over plain HTTP from the addresses in those certificates and checks the signatures. The servers see the Mac's internet address. The refresh sends no ChatGPT request, sign-in, prompt or source code. This traffic starts only with the ChatGPT setup.
+
 - **`install` fetches them once**, before the guard starts, because the guard needs them for the sign-in. If that fails, the setup stays and says so. The sign-in may not work until macOS has fetched the lists.
 - **macOS refreshes them** at 00:00, 06:00, 12:00 and 18:00 and when the Mac starts. After a failure it tries again 30 minutes after the last start. The virtual Mac showed the times and the retry. A time that was missed during sleep should run when the Mac wakes. That follows macOS's manual and was not tried, because the virtual Mac cannot sleep.
 - **`finish` refreshes them again** and refuses when that is not complete. It has then changed nothing except the lists.
 - **A failed refresh never removes a good list.** When a list has ended, the sender refuses new calls as "not sent" or, if only an intermediate's list is missing, [leaves them uncertain](personal-sender.md#refreshed-certificate-lists). Nobody gets a notification. `status` shows until when the lists are good.
 - **The emergency stop leaves the refresh running.** It has no sign-in and sends no call, and the guard needs current lists to end the session at OpenAI.
+
+### Switching downloads off and on
+
+If you plan to leave ChatGPT, run `sender-setup sign-out` before switching downloads off. Once a required list expires, ChatGPT sign-in and calls stop working. Signing out still deletes the sign-in on this Mac, but OpenAI cannot confirm that the session ended. You must then also disconnect Confluxor in ChatGPT's settings. The certificate checks stay in force. The rest of Confluxor keeps working.
+
+- `sudo sender-setup downloads off` disables the refresh before stopping it. macOS remembers this across restarts. The command keeps the lists, sign-in, guard and sender in place. It and `sender-setup status` show the earliest expiry of the current lists or say that none are good. While off, there are no retries and `finish` refuses before any refresh or change.
+- `sudo sender-setup downloads on` enables the existing service and loads it if needed. Loading it starts a download immediately. Check `sender-setup status` for the result.
+- Both commands work after `install` and after `finish`. Repeat the same command after an interruption. Neither lifts an emergency stop. Uninstalling clears the switch.
+
+### How the refresh is limited
 
 The refresh runs as root, because the sender accepts only root's lists, and with root it can keep every other account from changing them. macOS limits it with `lists.sb`, which closes everything that is not named there. It may read and change only the files of the lists, and read its own program and macOS's own system files. It cannot change the folder itself, make a link in it, read any other file's contents, start another program, send a signal, or set the clock. It may connect to the ports 443 and 80 of other computers, but to no program on this Mac except macOS's name lookup. The limit names ports and not computers, because macOS's rules cannot name an internet host. The program's own .NET must therefore be in its folder `package/certificate-lists`, because it cannot read one that is installed elsewhere on the Mac.
 
@@ -113,7 +129,7 @@ macOS 27 is the only version on which the network limit was tested. Another vers
 
 ## One command at a time
 
-`install`, `finish` and `uninstall` hold the lock `/Library/Confluxor/chatgpt.lock` while they check and change the installation, and refuse at once while another command holds it. The emergency stop's commands use the same lock. macOS frees it when the program ends, also after a crash. Only root can open the file, so nobody else can block a command. The file always stays, also after a removal: a program that still had a deleted file open would not keep out one that makes a new file.
+`install`, `finish`, `downloads off`, `downloads on` and `uninstall` hold the lock `/Library/Confluxor/chatgpt.lock` while they check and change the installation, and refuse at once while another command holds it. The emergency stop's commands use the same lock. macOS frees it when the program ends, also after a crash. Only root can open the file, so nobody else can block a command. The file always stays, also after a removal: a program that still had a deleted file open would not keep out one that makes a new file.
 
 ## When something goes wrong
 
@@ -152,6 +168,8 @@ The record is written before anything else is made, and removed last.
 - A Mac that sleeps longer than the lists last has none that are good when it wakes. The refresh should then run at once.
 
 ## Checks
+
+On macOS, the downloads switch based on `d528300c8a1b42b9d45c9a7e98be69cab78b3b9c` passed 726 checks in `test_sender_setup.py` (190 in `lists`) and 32 in `test_owner_commands.py`. Both exited 0. The real installer refused both `no` and closed input. The switch used simulated service commands, including interruptions and retries. It has not been tried with real service changes, in a virtual Mac or with real list addresses.
 
 ```bash
 python3 -I -B tests/independent/sender-setup/test_sender_setup.py

@@ -109,8 +109,10 @@ internal sealed partial class SenderSetup
     {
         if (InstalledFolder.Exists(at.Withdrawn))
             throw new SetupException("An emergency stop has withdrawn the sender. Uninstall, and set ChatGPT up again when the reason is gone.");
+        var downloadsOff = SwitchedOff(InstalledServices.Lists);
+        if (downloadsOff == true) throw new SetupException(DownloadsOff);
         foreach (var service in SetupLayout.Services)
-            if (SwitchedOff(service) != false) throw new SetupException($"The service {service} is switched off on this Mac, or macOS did not answer. " +
+            if ((service == InstalledServices.Lists ? downloadsOff : SwitchedOff(service)) != false) throw new SetupException($"The service {service} is switched off on this Mac, or macOS did not answer. " +
                 $"If the stop is over, run: sudo launchctl enable {InstalledServices.Target(service)}");
     }
 

@@ -27,7 +27,7 @@ var request = Try(() => SetupRequest.Parse(arguments, PretendMac.Owner));
 
 switch (args[1])
 {
-    case "lists": Lists(); ListsRefusals(); FirstRefresh(); ListsRemoval(); EarlierSetup(); ListsStatus(); break;
+    case "lists": Lists(); ListsRefusals(); FirstRefresh(); ListsRemoval(); EarlierSetup(); ListsStatus(); Downloads(); break;
     case "real-lists": RealListsLimit(args[2], args[3], args[4]); break;
     case "simulated": Values(); Installed(); Refusals(); Strangers(); Removal(); OneAtATime(); break;
     case "setup-interrupted": SetupInterruptions(); break;
@@ -1070,6 +1070,173 @@ void ListsStatus()
     Check("the status names a damaged list", Line().Contains("1 cannot be read", StringComparison.Ordinal));
     File.WriteAllText(Path.Combine(mac.At.Lists, new string('e', 64) + ".crl.new"), "");
     Check("the rest of a stopped refresh is not counted", Line().Contains("1 cannot be read", StringComparison.Ordinal));
+}
+
+void Downloads()
+{
+    const string off = "sudo sender-setup downloads off", on = "sudo sender-setup downloads on";
+    const string label = InstalledServices.Lists, target = "system/" + label;
+    const string declined = "You did not agree, so nothing was changed.";
+    static bool Notice(string text) => new[] { "auth.openai.com", "api.openai.com", "HTTPS", "plain HTTP", "finish",
+        "00:00", "06:00", "12:00", "18:00", "30 minutes", off, "yes" }.All(word => text.Contains(word, StringComparison.Ordinal));
+    foreach (var answer in new[] { "yes", " yes ", "no", "y", "YES", "", null })
+    {
+        using var output = new StringWriter();
+        using var input = new StringReader(answer is null ? "" : answer + "\n");
+        void Ask() => SenderSetup.AgreeToDownloads(input, output);
+        Check($"installation answer '{answer ?? "EOF"}'", answer?.Trim() == "yes" ? Try2(Ask) : Refused(Ask, declined));
+        Check("the notice explains the downloads before asking", Notice(output.ToString()) && output.ToString().TrimEnd().EndsWith("yes", StringComparison.Ordinal));
+    }
+    if (OperatingSystem.IsMacOS())
+    {
+        foreach (var answer in new[] { "no", null })
+        {
+            var start = new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "Confluxor.SenderSetup.dll"), "install", .. arguments])
+                { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            start.Environment["SUDO_UID"] = "501";
+            using var program = Process.Start(start)!;
+            if (answer is not null) program.StandardInput.WriteLine(answer);
+            program.StandardInput.Close();
+            var output = program.StandardOutput.ReadToEnd();
+            var error = program.StandardError.ReadToEnd();
+            program.WaitForExit();
+            Check($"the real installer declines {answer ?? "EOF"} before setup", program.ExitCode == 1 && Notice(output) && error.Trim() == declined);
+        }
+    }
+    using (var mac = NewMac())
+    {
+        var saved = Console.Out;
+        using var output = new StringWriter();
+        bool reminded = false;
+        var owner = new OwnerCommands(mac.At, PretendMac.Owner, new(mac.At.GuardSocket, 502), (_, _) =>
+        {
+            reminded = output.ToString().Contains(off, StringComparison.Ordinal) && output.ToString().Contains("certificate lists", StringComparison.Ordinal);
+            return (0, "");
+        });
+        try { Console.SetOut(output); Try2(() => owner.AskForApproval(OwnerCommands.Confirm, "made-up", Guid.NewGuid())); }
+        finally { Console.SetOut(saved); }
+        Check("the reminder comes before the confirmation helper", reminded);
+    }
+
+    static string Snapshot(PretendMac mac) => mac.Picture() + "\n" + string.Join('\n',
+        Directory.GetFiles(mac.At.Library, "*", SearchOption.AllDirectories).Where(path => path != mac.Lock)
+            .Order(StringComparer.Ordinal).Select(path => path + " " + HashOf(path)));
+    static bool Changed(PretendMac mac, bool enabled) => Try2(() => mac.Setup().Downloads(enabled)) &&
+        mac.Loaded.Contains(target) == enabled && mac.Off.Contains(label) != enabled;
+    foreach (var finished in new[] { false, true })
+    {
+        using var mac = Guarded();
+        File.WriteAllText(Path.Combine(mac.At.GuardSignIn, "chatgpt.json"), "made-up sign-in");
+        if (finished) Finish(mac);
+        mac.PutList("a", PretendMac.MadeUpList(new(2100, 1, 2, 3, 4, 0, TimeSpan.Zero)));
+        var before = Snapshot(mac);
+        mac.Loaded.Remove(target);
+        mac.Off.Add(label);
+        var stopped = Snapshot(mac);
+        mac.Loaded.Add(target);
+        mac.Off.Remove(label);
+        mac.Commands.Clear();
+        var refreshes = mac.Refreshes;
+        string? note = null;
+        Try2(() => note = mac.Setup().Downloads(false));
+        Check($"only the refresh is off (finished {finished})", note != null && Snapshot(mac) == stopped && mac.Refreshes == refreshes);
+        Check("off explains expiry and signing out first", note != null && new[] { "2100-01-02 03:04 UTC", "sign-in", "calls", "sign-out", "sign out first" }
+            .All(word => note.Contains(word, StringComparison.Ordinal)));
+        var disable = mac.Commands.IndexOf("/bin/launchctl disable " + target);
+        Check("disable before bootout", disable >= 0 && disable < mac.Commands.IndexOf("/bin/launchctl bootout " + target));
+        Check("repeating off leaves everything alone", Changed(mac, false) && Snapshot(mac) == stopped);
+        var status = mac.Setup().Status()[^1];
+        Check("off with lists shows expiry and how to restart", status.Contains("2100-01-02 03:04 UTC") && status.Contains("switched off") && status.Contains(on) && !status.Contains("30 minutes"));
+        if (!finished)
+            Check("finish refuses before refresh or changes", Refused(() => Finish(mac), on) && mac.Refreshes == refreshes && Snapshot(mac) == stopped);
+        mac.Commands.Clear();
+        Check("on starts a download and restores the setup", Try2(() => note = mac.Setup().Downloads(true)) && note?.Contains("started") == true && Snapshot(mac) == before);
+        Check("on twice starts only once", Changed(mac, true) && Snapshot(mac) == before && mac.Refreshes == refreshes &&
+            mac.Commands.Count(command => command == "/bin/launchctl bootstrap system " + mac.At.ServiceFile(label)) == 1);
+        if (!finished) Works("finish after on", () => Finish(mac));
+    }
+    using (var mac = NewMac())
+    {
+        mac.Refresh = _ => 3;
+        Install(mac);
+        Check("off without lists", Changed(mac, false));
+        var status = mac.Setup().Status()[^1];
+        Check("off without lists promises no retries", status.Contains("no certificate lists") && status.Contains("switched off") && status.Contains(on) && !status.Contains("30 minutes"));
+        Works("remove while off and install again", () => { Uninstall(mac); Install(mac); });
+        Check("the new setup refreshes", mac.Loaded.Contains(target) && !mac.Off.Contains(label));
+    }
+    foreach (var problem in new[] { "missing", "old", "installing", "removing", "locked", "administrator" })
+    {
+        using var mac = NewMac();
+        if (problem != "missing") Install(mac);
+        if (problem is "old" or "installing" or "removing")
+        {
+            var record = JsonNode.Parse(File.ReadAllText(mac.At.Record))!;
+            if (problem == "old") record["version"] = 1;
+            else record["state"] = problem;
+            File.WriteAllText(mac.At.Record, record.ToJsonString());
+        }
+        using var held = problem == "locked" ? InstalledServices.TryLock(mac.Lock) : null;
+        var setup = problem == "administrator" ? new SenderSetup(mac.At, mac.Run, PosixPrivateStorage.User + 1) : mac.Setup();
+        var before = Snapshot(mac);
+        mac.Commands.Clear();
+        foreach (var enabled in new[] { false, true })
+            Check($"refused {problem}, enabled {enabled}", Refused(() => setup.Downloads(enabled), problem == "administrator" ? "administrator" : "") &&
+                Snapshot(mac) == before && mac.Commands.Count == 0);
+    }
+    using (var mac = Guarded())
+    {
+        Finish(mac);
+        File.WriteAllText(mac.At.Withdrawn, "stopped");
+        foreach (var service in new[] { InstalledServices.Guard, InstalledServices.Sender })
+        {
+            mac.Off.Add(service);
+            mac.Run("/bin/launchctl", "bootout", InstalledServices.Target(service));
+        }
+        var before = Snapshot(mac);
+        Check("neither switch lifts an emergency stop", Changed(mac, false) && mac.Off.Count == 3 && mac.Loaded.Count == 0 &&
+            Changed(mac, true) && Snapshot(mac) == before);
+    }
+    foreach (var enabled in new[] { false, true })
+    {
+        foreach (var stale in new[] { true, false })
+        {
+            using var mac = NewMac();
+            Install(mac);
+            if (enabled) mac.Setup().Downloads(false);
+            mac.PrintDisabled = stale ? mac.Run("/bin/launchctl", "print-disabled", "system") : (1, "");
+            var repeat = enabled ? on : off;
+            var answer = stale ? "the old state" : "no answer";
+            Check($"{repeat} refuses and names the retry when print-disabled gives {answer}",
+                Refused(() => mac.Setup().Downloads(enabled), "Repeat " + repeat) &&
+                mac.Off.Contains(label) != enabled && !mac.Loaded.Contains(target));
+            mac.PrintDisabled = null;
+            Check($"{repeat} works after {answer}", Changed(mac, enabled));
+        }
+        using var sample = NewMac();
+        Install(sample);
+        if (enabled) Changed(sample, false);
+        sample.Commands.Clear();
+        Check($"measure the steps for enabled {enabled}", Changed(sample, enabled));
+        for (int step = 1; step <= sample.Commands.Count; step++)
+        {
+            var command = sample.Commands[step - 1].Split(' ')[1];
+            foreach (var when in new[] { "before", "after", "failure" })
+            {
+                if (when == "failure" && command == "print") continue;
+                using var mac = NewMac();
+                Install(mac);
+                if (enabled) Changed(mac, false);
+                mac.Steps = 0;
+                if (when == "before") mac.CrashBefore = step;
+                if (when == "after") mac.CrashAfter = step;
+                if (when == "failure") mac.FailAt = step;
+                void Switch() => mac.Setup().Downloads(enabled);
+                var interrupted = when == "failure" ? Refused(Switch, enabled ? on : off) : Crashed(Switch);
+                Check($"retry succeeds ({when} {command} at step {step})", interrupted && Changed(mac, enabled));
+            }
+        }
+    }
 }
 
 // macOS's real rules, tried as this user. Nothing outside this Mac is asked, and the refresh program ends before it connects.

@@ -28,7 +28,7 @@ internal sealed class OwnerCommands(SetupLayout at, uint owner, GuardClient guar
         if (kind == Confirm && now.State is "signed-out" or "sign-in-needed") throw new SetupException("Sign in first: sender-setup sign-in --key FILE");
         var operation = Begin(kind, now);
 
-        var code = ask(at.OwnerHelper, "chatgpt-approve", key, at.GuardSettings, kind, operation.ToString("D")).Code;
+        var code = AskForApproval(kind, key, operation);
         if (code != 0)
         {
             // Otherwise the open request would block the next try. The guard ends a confirmation only by itself.
@@ -52,6 +52,12 @@ internal sealed class OwnerCommands(SetupLayout at, uint owner, GuardClient guar
             "cancelled" => "The request was cancelled.",
             _ => "The request failed. Try again."
         });
+    }
+
+    internal int AskForApproval(string kind, string key, Guid operation)
+    {
+        if (kind == Confirm) Console.WriteLine("This setup downloads certificate lists regularly. To stop downloads, run sudo sender-setup downloads off");
+        return ask(at.OwnerHelper, "chatgpt-approve", key, at.GuardSettings, kind, operation.ToString("D")).Code;
     }
 
     /// <summary>Signs out. Returns a note for the owner when OpenAI did not confirm it.</summary>
