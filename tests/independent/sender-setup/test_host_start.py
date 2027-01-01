@@ -17,7 +17,7 @@ class HostStart(unittest.TestCase):
                 capture_output=True, text=True, timeout=900)
         print(result.stdout, result.stderr, sep="")
         self.assertEqual(result.returncode, 0)
-        counts = (38, 0) if sys.platform == "darwin" else (0, 38)
+        counts = (68, 0) if sys.platform == "darwin" else (0, 68)
         self.assertEqual(result.stdout.splitlines()[-1], f"Host start: {counts[0]} passed, 0 failed, {counts[1]} skipped.")
 
 

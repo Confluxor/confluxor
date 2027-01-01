@@ -54,7 +54,9 @@ internal sealed record LocalPersonalEngineering(string CatalogDigest, bool Allow
             Setting("LOCAL_BUILD_FILE") is not null || Setting("LOCAL_BUILD_SHA256") is not null ||
             Setting("LOCAL_SOURCE_POLICY_DIR") is not null || Setting("LOCAL_SOURCE_ARTIFACT_DIR") is null ||
             Setting("REMOTE_SOURCE_POLICY_DIR") is null || Setting("GITHUB_PUBLICATION_FILE") is null ||
-            Setting("LOCAL_PERSONAL_CATALOGUE_DIRECTORY") is null || Setting("LOCAL_PROVISIONING_FILE") is null))
+            (Setting("LOCAL_PERSONAL_CATALOGUE_DIRECTORY") is null) == (Setting("LOCAL_PERSONAL_SENDER_ROUTE_FILE") is null) ||
+            qualification is not null && Setting("LOCAL_PERSONAL_SENDER_ROUTE_FILE") is not null ||
+            Setting("LOCAL_PROVISIONING_FILE") is null))
             throw new InvalidOperationException("Personal pre-submit requires closed effects and pinned source, receiver, publisher and provisioning.");
 
         return new(catalogDigest, localApply == "enabled", gatewayKeyDigest, managed is not null, preSubmit is not null);

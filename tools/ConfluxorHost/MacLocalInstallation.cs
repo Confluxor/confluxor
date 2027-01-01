@@ -21,7 +21,7 @@ namespace Confluxor.Host;
 
 internal sealed partial class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
 {
-    private const string Launchctl = "/bin/launchctl";
+    internal string Launchctl { get; init; } = "/bin/launchctl";
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
     private const string Host = "127.0.0.1";
@@ -144,7 +144,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
     partial void SelectInstalledSender(Guid deployment, int senderCount, Dictionary<string, string> settings, ref bool selected);
 
     [SupportedOSPlatform("macos")]
-    partial void CheckInstalledServices(bool rehearsal, bool closed, CancellationToken token, ref Task? work);
+    partial void CheckInstalledServices(bool rehearsal, bool closed, CancellationToken token, string? previous, ref Task<string>? work);
 
     [SupportedOSPlatform("macos")]
     partial void InstalledSender(string[] arguments, string bin, Guid deployment, bool rehearsal, CancellationToken token, ref Task? work);
@@ -481,7 +481,10 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             throw new LocalSetupException("The installed runtime Worker is missing.");
 
         var registration = identity is not null && arguments.Length == 5 ? ReadLocalRegistration(arguments[4], workerPort) : null;
-        if (switchBuild && (profileName is null || personalSenders is not [{ Kind: "subscription", TransportPin: not null }]))
+        var installed = engineering?.ContainsKey("LOCAL_PERSONAL_SENDER_ROUTE_FILE") == true;
+        if (switchBuild && (profileName is null || (installed
+            ? await JobLoaded(SubscriptionSenderLabel, token)
+            : personalSenders is not [{ Kind: "subscription", TransportPin: not null }])))
             throw new LocalSetupException("Switching to Build requires a named personal installation with one pinned subscription receiver.");
         if (!switchBuild && await JobLoaded(WorkerLabel, token))
             throw new LocalSetupException("Confluxor is already loaded. Run local status, or stop before making a configuration change.");
@@ -493,12 +496,9 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         // publication, so an expired provider grant must not block it. Opening inference re-checks strictly.
         var closedStart = !switchBuild && engineering is not null &&
             engineering.GetValueOrDefault("ADMISSION") == "disabled" && engineering.GetValueOrDefault("DISPATCH") == "disabled";
-        if (engineering?.ContainsKey("LOCAL_PERSONAL_SENDER_ROUTE_FILE") == true)
-        {
-            Task? work = null;
-            CheckInstalledServices(rehearsal, closedStart, token, ref work);
-            await (work ?? throw new LocalSetupException("Installed sender support is unavailable."));
-        }
+        string? installedServices = null;
+        if (installed)
+            installedServices = await ReadInstalledServices(rehearsal, closedStart, token);
         foreach (var sender in personalSenders)
             if ((await Process(Worker, sender.Arguments(closedStart && sender.Kind == "subscription" ? "check-recovery" : "check"), token)).Code != 0)
                 throw new LocalSetupException("The selected personal sender configuration is unavailable. Check its installation, qualification and credential bindings.");
@@ -549,7 +549,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             "CONFLUXOR_MANAGEMENT_" + item.Key, item => item.Value);
         if (switchBuild)
         {
-            await SwitchPersonalBuild(bin, postgresPort, workerPort, personalSenders[0], environment, token);
+            await SwitchPersonalBuild(bin, postgresPort, workerPort, personalSenders.SingleOrDefault(), installedServices, environment, token);
             Console.WriteLine($"Confluxor Build is ready at https://{Host}:{workerPort}.");
             return;
         }
@@ -619,7 +619,15 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
     }
 
     [SupportedOSPlatform("macos")]
-    private async Task SwitchPersonalBuild(string bin, int postgresPort, int workerPort, PersonalSender sender,
+    private Task<string> ReadInstalledServices(bool rehearsal, bool closed, CancellationToken token, string? previous = null)
+    {
+        Task<string>? work = null;
+        CheckInstalledServices(rehearsal, closed, token, previous, ref work);
+        return work ?? throw new LocalSetupException("Installed sender support is unavailable.");
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task SwitchPersonalBuild(string bin, int postgresPort, int workerPort, PersonalSender? sender, string? installedServices,
         Dictionary<string, string> environment, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -627,14 +635,17 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         var stop = deadline.Token;
         var worker = await Observe(WorkerLabel, Worker, [Worker, "manage"]);
         var database = await Observe(DatabaseLabel, Path.Combine(bin, "postgres"), [Path.Combine(bin, "postgres"), "-D", Database]);
-        var receiver = await Observe(sender.Label, Worker, [Worker, .. sender.Arguments("serve")]);
+        ProcessIdentity? receiver = sender is null ? null :
+            (await Observe(sender.Label, Worker, [Worker, .. sender.Arguments("serve")])).Identity;
         var current = JobBlock(worker.Description, "environment").Select(line => line.Split(" => ", 2, StringSplitOptions.None))
             .Where(pair => pair[0].StartsWith("CONFLUXOR_", StringComparison.Ordinal))
             .ToDictionary(pair => pair[0], pair => pair.Length == 2 ? pair[1] : "", StringComparer.Ordinal);
         if (!PersonalBuildTransitionAllowed(current, environment) ||
             await JobLoaded(MeteredSenderLabel, stop) ||
             MacLocalPostgreSql.ReadPostmasterPid(Database, postgresPort) != database.Identity.Id ||
-            new[] { worker.Identity.Id, database.Identity.Id, receiver.Identity.Id }.Distinct().Count() != 3)
+            worker.Identity.Id == database.Identity.Id ||
+            (sender is null ? await JobLoaded(SubscriptionSenderLabel, stop) :
+                receiver?.Id == worker.Identity.Id || receiver?.Id == database.Identity.Id))
             throw new LocalSetupException("The running closed pre-submit installation does not match the selected personal Build.");
 
         await Bootout(WorkerLabel, stop);
@@ -659,7 +670,10 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
 
         async Task RequireUnchangedServices(CancellationToken cancellation)
         {
-            if ((await InspectJob(sender.Label, cancellation)).Process != receiver.Identity ||
+            if (sender is null)
+                await ReadInstalledServices(false, false, cancellation, installedServices);
+            if ((sender is null ? await JobLoaded(SubscriptionSenderLabel, cancellation) :
+                    (await InspectJob(sender.Label, cancellation)).Process != receiver) ||
                 (await InspectJob(DatabaseLabel, cancellation)).Process != database.Identity ||
                 MacLocalPostgreSql.ReadPostmasterPid(Database, postgresPort) != database.Identity.Id ||
                 await JobLoaded(MeteredSenderLabel, cancellation))
@@ -1069,8 +1083,9 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         var preSubmit = Flag("preSubmit");
         if (preSubmit)
         {
-            if (profileName is null || personalSenders is not [{ Kind: "subscription" }] ||
-                !settings.ContainsKey("LOCAL_PERSONAL_CATALOGUE_DIRECTORY") ||
+            var installed = settings.ContainsKey("LOCAL_PERSONAL_SENDER_ROUTE_FILE");
+            if (profileName is null || (installed ? configuration.TryGetProperty("qualificationSha256", out _) :
+                personalSenders is not [{ Kind: "subscription" }] || !settings.ContainsKey("LOCAL_PERSONAL_CATALOGUE_DIRECTORY")) ||
                 !settings.ContainsKey("REMOTE_SOURCE_POLICY_DIR") || !settings.ContainsKey("GITHUB_PUBLICATION_FILE") ||
                 !settings.ContainsKey("LOCAL_PROVISIONING_FILE") || settings.ContainsKey("LOCAL_BUILD_FILE") ||
                 settings["ADMISSION"] != "disabled" || settings["DISPATCH"] != "disabled" ||

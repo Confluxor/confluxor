@@ -185,8 +185,9 @@ stop without querying either system service. If either is open, the Host
 first checks that the guard and sender have running processes from their
 installed launch daemon files. The Host creates no sender job. `stop` stops
 the Worker and database and leaves both system services alone. Host `status`
-does not yet report them. Rehearsal, `switch-personal-build` and `preSubmit`
-refuse this selection.
+does not yet report them. Rehearsal still refuses this selection.
+For a closed start before choosing a task, set `preSubmit: true` and follow
+the [closed pre-submit instructions](#closed-pre-submit-selection).
 
 **Nothing is sent to ChatGPT yet.** The Worker still lacks short proof
 renewal, so every call is refused.
@@ -425,7 +426,10 @@ slot and concurrency capacity and has no provider output-token reservation.
 A named personal profile can use `preSubmit: true` in its pinned native
 selection to validate enrolled receiver custody, protected remote source
 configuration, provisioning and the remote-only publisher target before task
-selection. Keep admission, dispatch, guarded apply and publication disabled.
+selection. Choose either the user's single subscription catalogue receiver
+or `installedSubscriptionSender: true`. With the installed sender, omit
+`qualificationSha256`. Qualification requires a live call with a current proof.
+Keep admission, dispatch, guarded apply and publication disabled.
 The Worker holds no active publisher for this selection and loads no Build
 policy. Personal execution provisioning can still record the pinned capacity
 during startup.
@@ -439,15 +443,21 @@ configuration and ownership paths must be physical directories with no
 shares or symlinks. A launchd Worker can stall on access to a verifier
 directory under Documents even when the invoking CLI can read it. The
 Worker rejects an out-of-profile selection before verifier recovery starts.
-Keep the existing source, provider and native publication controls. When receiver qualification has finished and its
-outcome has been reconciled, a running named personal profile with one pinned
-subscription sender can load the Build selection using
+Keep the existing source, provider and native publication controls. Reconcile
+any previous qualification before switching. Remove `preSubmit` and any
+`qualificationSha256` from the Build selection. Load it in the running named
+profile with
 `ConfluxorHost local --profile NAME switch-personal-build ABSOLUTE_SELECTION --sha256 SHA256`.
-This replaces the management Worker and retains the same PostgreSQL and
-subscription-sender processes. It checks the loaded process owners, images and
-arguments, and rejects changes to the receiver, funding, quarantine or
-publication settings. A startup failure leaves the receiver and database
-available for readback. Inspect the private management log and reconcile any
+The Host replaces only the management Worker. It verifies the owners, images
+and arguments of the user jobs and rejects changes to the receiver, funding,
+quarantine or publication settings. With the installed sender, the user's
+subscription job must be unloaded. The guard and sender must each run from
+their own file in `/Library/LaunchDaemons`. The Host records both process IDs
+and start times before the switch and checks them again after the old Worker
+stops and after the new Worker starts. A changed process or an unreadable
+start time stops the transition. If startup fails, the Host stops only the
+Worker and leaves PostgreSQL and the sender services available for readback.
+Inspect the private management log and reconcile any
 outstanding operation before using the normal stop and closed start to recover.
 Other topology changes use the stopped-pilot lifecycle.
 
