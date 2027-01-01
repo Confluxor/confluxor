@@ -149,14 +149,17 @@ trees without executing them; local approval is not a GitHub merge approval.
 ## Trusted evaluation and exact approval
 
 The [trusted integrity workflow](../.github/workflows/test-integrity.yml)
-runs from main under `pull_request_target` or targeted manual dispatch. It
+runs from main after offline CI, on a schedule or by manual dispatch. It
 fetches the PR head, main and GitHub's test merge into a temporary bare Git
 repository and reads their trees. It never checks out or runs candidate code. A read-only workflow
 token obtains Git refs and GitHub PR/review metadata. A dedicated GitHub App
 token publishes the integrity check on the test merge SHA after verifying its
 parents and matching the protected changes against the proposed head. That is
 the commit checked by the regression jobs. A pass without protected changes is
-also recorded on the PR head; an approved protected change is not. The App has no repository write
+also recorded on the PR head. For an approved protected change, a fresh manual
+dispatch opens a [monitored merge window](verification/ci-integrity-cutover.md#protected-merge-window)
+of up to 90 seconds. Merge while the monitor is running. A rerun or scheduled
+evaluation cannot open a window. The App has no repository write
 authority beyond Checks. [GitHub check commit selection](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#conflicts-between-head-commit-and-test-merge-commit)
 
 The [offline workflow](../.github/workflows/offline-regression.yml) runs
