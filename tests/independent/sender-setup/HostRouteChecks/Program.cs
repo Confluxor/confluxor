@@ -141,7 +141,7 @@ void PlatformChecks()
     using var proof = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     var request = new SetupRequest(me, deployment, profile, "chatgpt-direct", "model-1", "", 5002, 5001);
     var files = SenderFiles.Make(new(new SetupLayout(home), request, me + 1, grant, "ledger-1",
-        proof.ExportSubjectPublicKeyInfo(), permit, permit, permit, permit, [1], [2], [3], [4], DateTimeOffset.UtcNow));
+        proof.ExportSubjectPublicKeyInfo(), permit, permit, permit, permit, [1], [2], [3], DateTimeOffset.UtcNow));
     Check("database host matches the Host certificate", () =>
     {
         MacLocalInstallation.WriteCertificate(home, "postgres");
