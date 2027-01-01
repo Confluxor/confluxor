@@ -274,6 +274,27 @@ grants="$engineering/installation-grants.json"
 "$worker" installation-grants status "$grants" "$owner"
 ```
 
+The portal's ChatGPT sign-in needs the owner's
+`installation.providers.sign-in.read` and
+`installation.providers.sign-in.manage` grants. One command adds these two, and
+only these two, to an activated declaration so that nobody edits the file. It
+grants nothing by itself: review the file, then activate the printed digest. Run
+both steps as the owner, not with `sudo`, and without a pause between them:
+
+```sh
+prepared=$("$worker" installation-grants prepare-provider-sign-in "$grants" "$owner") && echo "$prepared"
+cat "$grants"
+"$worker" installation-grants activate "$grants" "$owner" "${prepared% *}" "${prepared#* }"
+```
+
+`prepare-provider-sign-in` prints the current activation ID and the digest of
+the declaration it wrote. It keeps the other grants, writes the file again in
+compact form, and refuses a declaration that has changes nobody activated.
+Until `activate` succeeds, the declaration has no matching activation and the
+Worker refuses the operations that depend on it. If the second step did not
+run, activate with the two printed values. A portal session keeps the scopes it
+was given, so sign in to the portal again afterwards.
+
 ### Closed pre-submit selection
 
 For an installation using the pinned native HTTPS bridge, set

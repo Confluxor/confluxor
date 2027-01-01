@@ -150,6 +150,41 @@ internal static partial class InstallationGrantActivation
         return receipt.Id;
     }
 
+    /// <summary>
+    /// Writes the active declaration again with the two ChatGPT sign-in grants for the owner of a personal installation,
+    /// so that nobody edits the file by hand. It activates nothing: the owner approves the returned digest with
+    /// <c>activate</c>. A declaration that has changes nobody activated is left as it is.
+    /// </summary>
+    internal static (Guid Activation, string Revision) PrepareProviderSignIn(string path, Guid owner)
+    {
+        using var gate = Hold(path, writer:true);
+        var current = Read(path, owner);
+        var missing = new[] { InstallationManagementApi.ProviderSignInRead, InstallationManagementApi.ProviderSignInManage }
+            .Where(operation => !current.Grants.Contains(new(owner, operation)))
+            .Select(operation => new InstallationManagementApi.Entry(owner, operation)).ToArray();
+        if (missing.Length == 0) return (current.Activation, current.Revision);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new InstallationManagementApi.Manifest(1, owner, [.. current.Grants
+                .Concat(missing).OrderBy(entry => entry.Principal).ThenBy(entry => entry.Operation, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Workspace)]),
+            InstallationManagementApi.Wire.Default.Manifest);
+        if (bytes.Length > 128 * 1024) throw new InvalidDataException("Invalid installation grant file size.");
+        var revision = InstallationManagementApi.Parse(bytes, owner).Revision;
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".pending";
+        Create(temporary, bytes);
+        try
+        {
+            if (OperatingSystem.IsWindows()) WindowsManagementStorage.PublishPrivateInventory(temporary, path);
+            else
+            {
+                using var directory = PosixPrivateStorage.OpenDirectory(Parent(path));
+                File.Move(temporary, path, overwrite:true);
+                PosixPrivateStorage.Sync(directory);
+            }
+        }
+        finally { File.Delete(temporary); }
+        return (current.Activation, revision);
+    }
+
     internal static int Run(string[] args)
     {
         try
@@ -159,6 +194,13 @@ internal static partial class InstallationGrantActivation
                 using var gate = Hold(file, writer:false);
                 var current = Active(file, installation) ?? throw new InvalidDataException("Missing activation.");
                 Console.WriteLine(current.Id.ToString("D"));
+                return 0;
+            }
+            if (args is ["prepare-provider-sign-in", var declaration, var principal] &&
+                Guid.TryParseExact(principal, "D", out var account) && account != Guid.Empty)
+            {
+                var (active, revision) = PrepareProviderSignIn(declaration, account);
+                Console.WriteLine($"{active:D} {revision}");
                 return 0;
             }
             if (args is not ["activate", var path, var id, var expected, var approved] || !Guid.TryParseExact(id, "D", out var deployment))

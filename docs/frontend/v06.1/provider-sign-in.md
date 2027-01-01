@@ -83,6 +83,13 @@ dotnet run --project tests/independent/provider-sign-in/ProviderSignIn.csproj
 cd frontend/portal && npx vitest run tests/provider-sign-in.unit.tsx
 ```
 
+The first also covers adding the two grants with
+`installation-grants prepare-provider-sign-in` and the page's requests while only
+the service file is set (read, sign-in and cancel). Both sides of the guard's
+socket run under one account there, so the socket path and guard account from the
+service file, and the Management host's start, are not exercised. Pull request CI
+runs it.
+
 All use synthetic data. They make no provider call. They do not verify the
 hidden accounts, Touch ID, real OpenAI, a running Management host with the
 guard, stopping the sender or cancelling active calls.

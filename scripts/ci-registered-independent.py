@@ -217,9 +217,11 @@ def main():
         cumulative = reference.cumulative_inventory()
         guard, = (s for s in cumulative if s.name == "v11-authenticated-acceptance-guard")
         applicable.append(guard)
-        # Lightweight pull request regression for the local ChatGPT sign-out.
-        logout, = (s for s in cumulative if s.name == "v1-45-provider-logout")
-        applicable.append(logout)
+        # Lightweight pull request regressions for the local ChatGPT sign-out and
+        # the portal sign-in's connection to the credential guard.
+        for name in ("v1-45-provider-logout", "v1-45-personal-sign-in-guard"):
+            check, = (s for s in cumulative if s.name == name)
+            applicable.append(check)
     if args.group == "offline":
         # Keep the four slowest fixtures on different runners. All remaining
         # selectors retain deterministic round-robin coverage.

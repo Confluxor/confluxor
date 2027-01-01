@@ -1,8 +1,16 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Confluxor.Core;
+using Confluxor.Core.Observability;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
 
@@ -153,6 +161,108 @@ try
         (await new PersonalGuardSignIn(new PersonalGuardClient(socket, me), true).ReadAsync(default)).ActivationPending,
         "The status says when the sender is still waiting for activation");
 
+    // The owner's two sign-in permissions, added without editing the declaration by hand. A personal installation's
+    // deployment is its owner.
+    var grants = Path.Combine(root, "grants.json");
+    var reads = InstallationManagementApi.Providers;
+    var readsScope = InstallationManagementApi.PersonalManagedScopes;
+    Check(Prepare(grants, installation).Code == 2 && !File.Exists(grants), "Without an activated declaration nothing is prepared");
+    Write(new { version = 1, deployment = installation, grants = new[] { new { principal = installation, operation = reads } } });
+    Check(Prepare(grants, installation).Code == 2, "A declaration that was never activated is not prepared");
+    var earlier = InstallationGrantActivation.Activate(grants, installation, InstallationGrantActivation.First, Sha());
+    var before = Sha();
+    Check(Prepare(grants, Guid.NewGuid()).Code == 2 && Sha() == before, "Another owner cannot prepare the declaration");
+    var prepared = Prepare(grants, installation);
+    Check(prepared.Code == 0 && prepared.Output == $"{earlier:D} {Sha()}" && Sha() != before,
+        "Preparing prints the current activation and the digest of the declaration it wrote");
+    Check(Throws(() => readsScope(grants, installation, installation)), "Preparing alone grants nothing");
+    if (!OperatingSystem.IsWindows())
+        Check(File.GetUnixFileMode(grants) == (UnixFileMode.UserRead | UnixFileMode.UserWrite) &&
+            Directory.GetFiles(root, "grants.json.*.pending").Length == 0, "The written declaration stays private and nothing is left over");
+    var activated = InstallationGrantActivation.Activate(grants, installation, earlier.ToString("D"), Sha());
+    var current = InstallationGrantActivation.Read(grants, installation);
+    Check(current.Grants.Select(entry => (entry.Principal, entry.Operation)).Order().SequenceEqual(new[]
+        {
+            (installation, reads), (installation, InstallationManagementApi.ProviderSignInRead),
+            (installation, InstallationManagementApi.ProviderSignInManage)
+        }.Order()), "Activation adds exactly the two sign-in grants and keeps the others");
+    before = Sha();
+    Check(Prepare(grants, installation) is { Code: 0 } repeated && repeated.Output == $"{activated:D} {before}" && Sha() == before &&
+        InstallationGrantActivation.Activate(grants, installation, activated.ToString("D"), before) == activated,
+        "Running both steps again changes nothing");
+    Write(new { version = 1, deployment = installation, grants = new[] { new { principal = installation, operation = reads } } });
+    before = Sha();
+    Check(Prepare(grants, installation).Code == 2 && Sha() == before, "A change that nobody activated is left as it is");
+    Write(new { version = 1, deployment = installation, grants = new[] { new { principal = installation, operation = reads } } });
+    InstallationGrantActivation.Activate(grants, installation, activated.ToString("D"), Sha());
+    var last = Prepare(grants, installation).Output.Split(' ');
+    InstallationGrantActivation.Activate(grants, installation, last[0], last[1]);
+
+    // The portal page's requests, with the service file and no route file, against the guard
+    values[PersonalGuardSignIn.SettingsVariable] = settings;
+    // The settings require the guard under its own account. These checks run both sides under one account, so the
+    // connection names this one and takes from the selection only what the service file decides.
+    var selected = new PersonalGuardSignIn(new PersonalGuardClient(socket, me), Select(true, installation, me, me)!.ActivationPending);
+    var scopes = readsScope(grants, installation, installation);
+    Environment.SetEnvironmentVariable("CONFLUXOR_MANAGEMENT_INSTALLATION_GRANTS_FILE", grants);
+    var identity = new ManagementIdentity(new(new Links(installation), new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical,
+        CryptoRequirement.Classical), TimeProvider.System), [new FixtureIssuer(scopes)], "management");
+    var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
+    builder.Services.AddRouting();
+    builder.Logging.ClearProviders();
+    builder.WebHost.UseKestrel(options => { options.Limits.MaxRequestBodySize = 0; options.Listen(IPAddress.Loopback, 0); });
+    await using var app = builder.Build();
+    await using var registry = new ProviderRegistry();
+    InstallationManagementApi.MapWithInfrastructure(app, identity, new Journal(),
+        ManagementOperationalConfiguration.Read(key => key == "CONFLUXOR_MANAGEMENT_GOVERNANCE_DEPLOYMENT_ID" ? installation.ToString("D") : null),
+        null, _ => Task.FromResult(true), _ => CryptoEvidence.VerifiedClassical, registry, _ => null, null, null, null, null, signInGuard: selected);
+    await app.StartAsync();
+    using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+    {
+        BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()),
+        Timeout = TimeSpan.FromSeconds(15)
+    };
+    var page = await Call(HttpMethod.Get, "", null);
+    Check(page.Code == 200 && page.Root.GetProperty("state").GetString() == "signed-out" && page.Root.GetProperty("activationPending").GetBoolean(),
+        "With the service file alone the page reads the guard's status and says that activation is pending");
+    var operation = Guid.NewGuid();
+    var started = await Call(HttpMethod.Post, "/start", new { version = 1, operation, expectedRevision = page.Root.GetProperty("revision").GetString() });
+    Check(started.Code == 200 && started.Root.GetProperty("attempt").GetProperty("operation").GetGuid() == operation,
+        "With the service file alone a sign-in opens at the guard");
+    var stopped = await Call(HttpMethod.Post, "/cancel", new { version = 1, operation });
+    Check(stopped.Code == 200 && stopped.Root.GetProperty("lastAttempt").GetProperty("result").GetString() == "cancelled",
+        "With the service file alone the sign-in can be cancelled");
+
+    async Task<(int Code, JsonElement Root)> Call(HttpMethod method, string path, object? body)
+    {
+        using var message = new HttpRequestMessage(method, "/api/v1/platform/providers/sign-in" + path);
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "owner");
+        if (body != null) message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+        using var response = await http!.SendAsync(message);
+        var text = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode) return ((int)response.StatusCode, default);
+        using var document = JsonDocument.Parse(text);
+        return ((int)response.StatusCode, document.RootElement.Clone());
+    }
+    void Write(object declaration)
+    {
+        File.WriteAllText(grants, JsonSerializer.Serialize(declaration));
+        File.SetUnixFileMode(grants, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+    string Sha() => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(grants)));
+    static (int Code, string Output) Prepare(string file, Guid owner)
+    {
+        var (output, error) = (Console.Out, Console.Error);
+        using var written = new StringWriter();
+        try
+        {
+            Console.SetOut(written);
+            Console.SetError(TextWriter.Null);
+            return (InstallationGrantActivation.Run(["prepare-provider-sign-in", file, owner.ToString("D")]), written.ToString().Trim());
+        }
+        finally { Console.SetOut(output); Console.SetError(error); }
+    }
+
     Console.WriteLine($"Personal sign-in guard connection: {count} passed, 0 failed, 0 skipped.");
 }
 finally
@@ -182,4 +292,28 @@ static bool Throws(Action act)
 {
     try { act(); return false; }
     catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or InvalidDataException) { return true; }
+}
+
+sealed class Links(Guid owner) : IApiIdentityLinks
+{
+    public ApiIdentityLink? FindVerified(string issuer, string subject) =>
+        issuer == "fixture" && subject == "owner" ? new(owner, ApiIdentityKind.User) : null;
+}
+
+// The token holds the scopes that the Worker derives from the activated declaration.
+sealed class FixtureIssuer(string[] scopes) : IApiIssuerAdapter
+{
+    public string Issuer => "fixture";
+    public VerifiedApiToken? VerifyAccessToken(string bearer)
+    {
+        var now = DateTimeOffset.UtcNow.AddSeconds(-1);
+        return bearer != "owner" ? null : new(Issuer, "owner", "management", scopes.ToImmutableArray(),
+            now, now, now.AddMinutes(2), CryptoEvidence.VerifiedClassical);
+    }
+}
+
+sealed class Journal : IGovernanceDecisionJournal
+{
+    public Task RecordGovernanceDecisionAsync(GovernanceAttribution entry, SecurityDecision classification, CancellationToken token) =>
+        Task.CompletedTask;
 }
