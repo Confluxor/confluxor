@@ -1427,6 +1427,18 @@ at `sender-setup status` again, and then repeat the sign-in or `finish`. If the
 service `org.confluxor.certificate-lists` is not loaded, restart the Mac. Never
 copy a list into the folder by hand.
 
+## ChatGPT stopped after the downloads were switched off
+
+Run `sender-setup status`. If downloads are off, the Mac no longer retries.
+Once a required certificate list expires, ChatGPT sign-in and calls stop working.
+To resume them, run `sudo sender-setup downloads on`, check the status after
+the refresh and retry the command that failed.
+
+Signing out still deletes the sign-in on this Mac, but OpenAI cannot confirm
+that the session ended. You must then also disconnect Confluxor in ChatGPT's
+settings. If you plan to leave ChatGPT, run `sender-setup sign-out` before
+switching downloads off.
+
 ## The ChatGPT removal does not continue
 
 **Symptom.** `sudo sender-setup uninstall` stands still, or stops because
