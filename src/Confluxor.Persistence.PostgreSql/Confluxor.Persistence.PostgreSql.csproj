@@ -8,6 +8,7 @@
     <ProjectReference Include="../Confluxor.Core/Confluxor.Core.csproj" />
     <InternalsVisibleTo Include="Confluxor.Persistence.Tests" />
     <InternalsVisibleTo Include="Confluxor.Worker" />
+    <InternalsVisibleTo Include="ConfluxorHost" />
     <EmbeddedResource Include="../Orchestrix.Persistence.PostgreSql/Migrations/Sql/**/*" WithCulture="false"
                       LogicalName="Orchestrix.Persistence.PostgreSql.Migrations.Sql.%(RecursiveDir)%(Filename)%(Extension)" />
     <PackageReference Include="Npgsql" Version="[10.0.4]" />
