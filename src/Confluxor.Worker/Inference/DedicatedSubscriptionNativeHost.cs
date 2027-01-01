@@ -127,8 +127,8 @@ internal static class DedicatedSubscriptionNativeHost
             var gateway = state.LoadQualification(allowExpiredCatalogue: true, localRecovery: true);
             state.RequirePrivateFiles(gateway);
             var route = gateway.DedicatedSubscriptionRoute;
-            var transport = PersonalSubscriptionTransport.LoadConnected(state.Directory, transportPin, route.Endpoint,
-                route.MaximumResponseStreamBytes, route.TimeoutSeconds, gateway.LocalSubscriptionLimits!.MaximumSerializedBytes);
+            var transport = PersonalSubscriptionTransport.PrepareConnected(state.Directory, transportPin, route.Endpoint,
+                route.MaximumResponseStreamBytes, route.TimeoutSeconds, gateway.LocalSubscriptionLimits!.MaximumSerializedBytes, installer);
             if (checkOnly)
             {
                 Console.WriteLine("Personal sender under its own account: local configuration verified.");
