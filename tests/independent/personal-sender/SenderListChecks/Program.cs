@@ -268,8 +268,10 @@ static async Task WholeCall(Checks checks, PersonalRevocationLists lists, Action
     Task<DedicatedSubscriptionHandoff.Receipt?> Receive(long sequence)
     {
         var proof = (SenderProof.Payload)type.GetMethod("Proof", flags)!.Invoke(fixture, null)!;
-        return (Task<DedicatedSubscriptionHandoff.Receipt?>)type.GetMethod("Receive", flags)!.Invoke(fixture,
-            [SenderProof.Sign(proof with { Sequence = sequence }, signer), false, CancellationToken.None])!;
+        // Only the proof is given. Every other parameter keeps its default, also one that the fixture gets later.
+        var receive = type.GetMethod("Receive", flags)!;
+        return (Task<DedicatedSubscriptionHandoff.Receipt?>)receive.Invoke(fixture,
+            [SenderProof.Sign(proof with { Sequence = sequence }, signer), .. receive.GetParameters().Skip(1).Select(parameter => parameter.DefaultValue)])!;
     }
     var error = Console.Error;
     var log = new StringWriter();
