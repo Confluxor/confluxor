@@ -71,6 +71,7 @@ CREDENTIAL_GUARD = {
     "new_sign_in": ("new sign-in", 89),
     "proof": ("proof", 103 if sys.platform == "darwin" else 99),
     "portal": ("portal", 82),
+    "revocation_lists": ("revocation lists", 20),
 }
 # The installer's checks run in parts, and each part prints its own count. The setup is a macOS program.
 SENDER_SETUP_PARTS = {
