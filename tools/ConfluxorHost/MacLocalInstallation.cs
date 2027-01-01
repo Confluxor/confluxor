@@ -21,7 +21,7 @@ namespace Confluxor.Host;
 
 internal sealed partial class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
 {
-    private const string Launchctl = "/bin/launchctl";
+    internal string Launchctl { get; init; } = "/bin/launchctl";
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
     private const string Host = "127.0.0.1";
@@ -50,6 +50,9 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             Console.WriteLine("       ConfluxorHost local start --engineering-setup");
             Console.WriteLine("       ConfluxorHost local start --engineering-profile ABSOLUTE_FILE --sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME switch-personal-build ABSOLUTE_FILE --sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME enroll-installed-sender --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME connect-installed-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME enable-installed-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enroll-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME narrow-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME restore-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
@@ -138,6 +141,15 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
     }
 
     [SupportedOSPlatform("macos")]
+    partial void SelectInstalledSender(Guid deployment, int senderCount, Dictionary<string, string> settings, ref bool selected);
+
+    [SupportedOSPlatform("macos")]
+    partial void CheckInstalledServices(bool rehearsal, bool closed, CancellationToken token, string? previous, ref Task<string>? work);
+
+    [SupportedOSPlatform("macos")]
+    partial void InstalledSender(string[] arguments, string bin, Guid deployment, bool rehearsal, CancellationToken token, ref Task? work);
+
+    [SupportedOSPlatform("macos")]
     private async Task Run(string[] arguments, CancellationToken token)
     {
         if (arguments is not (["prepare"] or ["prepare", "--postgres-bin", _] or
@@ -146,6 +158,8 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]
             or ["switch-personal-build", _, "--sha256", _]
+            or ["enroll-installed-sender", "--closed-sha256", _]
+            or ["connect-installed-sender" or "enable-installed-sender", _, _, "--closed-sha256", _]
             or ["enroll-personal-receiver", _, _, "--closed-sha256", _]
             or ["narrow-personal-subscription-output" or "restore-personal-subscription-output", _, _, "--closed-sha256", _]
             or ["rebind-disabled-subscription-sender", _, _, _, _, _, _, _, "--closed-sha256", _]
@@ -192,6 +206,13 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             throw new LocalSetupException($"Local preparation is incomplete. Run local prepare again. Any earlier attempt is retained in {root}.");
 
         var (bin, postgresPort, workerPort, rehearsal) = configuration.Value;
+        if (arguments[0] is "enroll-installed-sender" or "connect-installed-sender" or "enable-installed-sender")
+        {
+            Task? work = null;
+            InstalledSender(arguments, bin, deployment, rehearsal, token, ref work);
+            await (work ?? throw new LocalSetupException("Installed sender support is unavailable."));
+            return;
+        }
         if (arguments is ["enroll-personal-receiver", var receiverPin, var inventoryPin, "--closed-sha256", var selectionPin])
         {
             if (profileName is null || rehearsal || WorkerOwnsState() || MacLocalPostgreSql.HasPostmasterFile(Database) ||
@@ -460,7 +481,10 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             throw new LocalSetupException("The installed runtime Worker is missing.");
 
         var registration = identity is not null && arguments.Length == 5 ? ReadLocalRegistration(arguments[4], workerPort) : null;
-        if (switchBuild && (profileName is null || personalSenders is not [{ Kind: "subscription", TransportPin: not null }]))
+        var installed = engineering?.ContainsKey("LOCAL_PERSONAL_SENDER_ROUTE_FILE") == true;
+        if (switchBuild && (profileName is null || (installed
+            ? await JobLoaded(SubscriptionSenderLabel, token)
+            : personalSenders is not [{ Kind: "subscription", TransportPin: not null }])))
             throw new LocalSetupException("Switching to Build requires a named personal installation with one pinned subscription receiver.");
         if (!switchBuild && await JobLoaded(WorkerLabel, token))
             throw new LocalSetupException("Confluxor is already loaded. Run local status, or stop before making a configuration change.");
@@ -472,6 +496,9 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         // publication, so an expired provider grant must not block it. Opening inference re-checks strictly.
         var closedStart = !switchBuild && engineering is not null &&
             engineering.GetValueOrDefault("ADMISSION") == "disabled" && engineering.GetValueOrDefault("DISPATCH") == "disabled";
+        string? installedServices = null;
+        if (installed)
+            installedServices = await ReadInstalledServices(rehearsal, closedStart, token);
         foreach (var sender in personalSenders)
             if ((await Process(Worker, sender.Arguments(closedStart && sender.Kind == "subscription" ? "check-recovery" : "check"), token)).Code != 0)
                 throw new LocalSetupException("The selected personal sender configuration is unavailable. Check its installation, qualification and credential bindings.");
@@ -522,7 +549,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             "CONFLUXOR_MANAGEMENT_" + item.Key, item => item.Value);
         if (switchBuild)
         {
-            await SwitchPersonalBuild(bin, postgresPort, workerPort, personalSenders[0], environment, token);
+            await SwitchPersonalBuild(bin, postgresPort, workerPort, personalSenders.SingleOrDefault(), installedServices, environment, token);
             Console.WriteLine($"Confluxor Build is ready at https://{Host}:{workerPort}.");
             return;
         }
@@ -592,7 +619,15 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
     }
 
     [SupportedOSPlatform("macos")]
-    private async Task SwitchPersonalBuild(string bin, int postgresPort, int workerPort, PersonalSender sender,
+    private Task<string> ReadInstalledServices(bool rehearsal, bool closed, CancellationToken token, string? previous = null)
+    {
+        Task<string>? work = null;
+        CheckInstalledServices(rehearsal, closed, token, previous, ref work);
+        return work ?? throw new LocalSetupException("Installed sender support is unavailable.");
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task SwitchPersonalBuild(string bin, int postgresPort, int workerPort, PersonalSender? sender, string? installedServices,
         Dictionary<string, string> environment, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -600,14 +635,17 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         var stop = deadline.Token;
         var worker = await Observe(WorkerLabel, Worker, [Worker, "manage"]);
         var database = await Observe(DatabaseLabel, Path.Combine(bin, "postgres"), [Path.Combine(bin, "postgres"), "-D", Database]);
-        var receiver = await Observe(sender.Label, Worker, [Worker, .. sender.Arguments("serve")]);
+        ProcessIdentity? receiver = sender is null ? null :
+            (await Observe(sender.Label, Worker, [Worker, .. sender.Arguments("serve")])).Identity;
         var current = JobBlock(worker.Description, "environment").Select(line => line.Split(" => ", 2, StringSplitOptions.None))
             .Where(pair => pair[0].StartsWith("CONFLUXOR_", StringComparison.Ordinal))
             .ToDictionary(pair => pair[0], pair => pair.Length == 2 ? pair[1] : "", StringComparer.Ordinal);
         if (!PersonalBuildTransitionAllowed(current, environment) ||
             await JobLoaded(MeteredSenderLabel, stop) ||
             MacLocalPostgreSql.ReadPostmasterPid(Database, postgresPort) != database.Identity.Id ||
-            new[] { worker.Identity.Id, database.Identity.Id, receiver.Identity.Id }.Distinct().Count() != 3)
+            worker.Identity.Id == database.Identity.Id ||
+            (sender is null ? await JobLoaded(SubscriptionSenderLabel, stop) :
+                receiver?.Id == worker.Identity.Id || receiver?.Id == database.Identity.Id))
             throw new LocalSetupException("The running closed pre-submit installation does not match the selected personal Build.");
 
         await Bootout(WorkerLabel, stop);
@@ -632,7 +670,10 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
 
         async Task RequireUnchangedServices(CancellationToken cancellation)
         {
-            if ((await InspectJob(sender.Label, cancellation)).Process != receiver.Identity ||
+            if (sender is null)
+                await ReadInstalledServices(false, false, cancellation, installedServices);
+            if ((sender is null ? await JobLoaded(SubscriptionSenderLabel, cancellation) :
+                    (await InspectJob(sender.Label, cancellation)).Process != receiver) ||
                 (await InspectJob(DatabaseLabel, cancellation)).Process != database.Identity ||
                 MacLocalPostgreSql.ReadPostmasterPid(Database, postgresPort) != database.Identity.Id ||
                 await JobLoaded(MeteredSenderLabel, cancellation))
@@ -895,6 +936,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             : [$"provider-{action}-personal-{Kind}", Directory, Pin, "--transport-sha256", TransportPin];
     }
 
+    [SupportedOSPlatform("macos")]
     private Dictionary<string, string> ReadEngineeringSettings(string path, string pin, Guid deployment,
         out PersonalSender[] personalSenders)
     {
@@ -910,7 +952,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
                 ("version" or "installation" or "admission" or "dispatch" or "guardedApply" or "preSubmit" or
                 "catalogSha256" or "profilePolicySha256" or "localBuildSha256" or "gatewayTrustKeySha256" or "provisioningSha256" or
                 "qualificationSha256" or "qualificationQuarantineSha256" or "additionalQualificationQuarantineSha256" or "thirdQualificationQuarantineSha256" or "fourthQualificationQuarantineSha256" or "fifthQualificationQuarantineSha256" or "personalOutputSha256" or "subscriptionTransportSha256" or
-                "managedSha256" or "personalSenders" or "subscriptionIngressPredecessorSha256")) ||
+                "managedSha256" or "installedSubscriptionSender" or "personalSenders" or "subscriptionIngressPredecessorSha256")) ||
             !configuration.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var actualVersion) || actualVersion != 1 ||
             String("installation") != deployment.ToString("D"))
@@ -958,6 +1000,12 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         if (String("managedSha256") is { } managedPin)
             AddManagedEngineeringSettings(directory, managedPin, settings);
         personalSenders = ReadPersonalSenders();
+        if (Flag("installedSubscriptionSender"))
+        {
+            var selected = false;
+            SelectInstalledSender(deployment, personalSenders.Length, settings, ref selected);
+            if (!selected) throw new LocalSetupException("Installed sender support is unavailable.");
+        }
         if (configuration.TryGetProperty("subscriptionTransportSha256", out _) &&
             personalSenders is not [{ Kind: "subscription", TransportPin: not null }])
             throw new LocalSetupException("Pinned subscription transport requires the single personal catalogue receiver.");
@@ -1035,8 +1083,9 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         var preSubmit = Flag("preSubmit");
         if (preSubmit)
         {
-            if (profileName is null || personalSenders is not [{ Kind: "subscription" }] ||
-                !settings.ContainsKey("LOCAL_PERSONAL_CATALOGUE_DIRECTORY") ||
+            var installed = settings.ContainsKey("LOCAL_PERSONAL_SENDER_ROUTE_FILE");
+            if (profileName is null || (installed ? configuration.TryGetProperty("qualificationSha256", out _) :
+                personalSenders is not [{ Kind: "subscription" }] || !settings.ContainsKey("LOCAL_PERSONAL_CATALOGUE_DIRECTORY")) ||
                 !settings.ContainsKey("REMOTE_SOURCE_POLICY_DIR") || !settings.ContainsKey("GITHUB_PUBLICATION_FILE") ||
                 !settings.ContainsKey("LOCAL_PROVISIONING_FILE") || settings.ContainsKey("LOCAL_BUILD_FILE") ||
                 settings["ADMISSION"] != "disabled" || settings["DISPATCH"] != "disabled" ||

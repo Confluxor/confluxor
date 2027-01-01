@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- One of the assembly names that the Worker already opens its internals to. -->
+    <AssemblyName>Confluxor.Workflows.Tests</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../src/Confluxor.SenderSetup/SetupFiles.cs;../../../../src/Confluxor.SenderSetup/SetupLayout.cs;../../../../src/Confluxor.SenderSetup/SetupRequest.cs;../../../../src/Confluxor.SenderSetup/SenderFiles.cs" LinkBase="Setup" />
+    <Compile Include="../../../../src/Confluxor.CredentialGuard/InstalledServices.cs" LinkBase="Setup" />
+    <Compile Include="../../../../tools/ConfluxorHost/MacLocalInstallation.cs;../../../../tools/ConfluxorHost/MacLocalPostgreSql.cs;../../../../tools/ConfluxorHost/MacLocalPersonalRoute.cs" LinkBase="Host" />
+    <ProjectReference Include="../../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
+  </ItemGroup>
+</Project>

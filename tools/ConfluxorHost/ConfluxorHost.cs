@@ -7,6 +7,9 @@
 #:include MacLocalInstallation.cs
 #:include MacLocalPractice.cs
 #:include MacLocalPostgreSql.cs
+#:include MacLocalPersonalRoute.cs
+#:include MacLocalInstalledSender.cs
+#:include ../../src/Confluxor.Worker/Management/PosixPrivateStorage.cs
 #:project ../../src/Confluxor.Core/Confluxor.Core.csproj
 #:project ../../src/Confluxor.Providers.Codex/Confluxor.Providers.Codex.csproj
 #:project ../../src/Confluxor.Providers.OpenAICompatible/Confluxor.Providers.OpenAICompatible.csproj

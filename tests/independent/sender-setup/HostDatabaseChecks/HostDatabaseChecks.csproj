@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ConfluxorHost</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../tools/ConfluxorHost/MacLocalInstallation.cs;../../../../tools/ConfluxorHost/MacLocalPostgreSql.cs;../../../../tools/ConfluxorHost/MacLocalPersonalRoute.cs;../../../../tools/ConfluxorHost/MacLocalInstalledSender.cs" LinkBase="Host" />
+    <Compile Include="../../../../src/Confluxor.Worker/Management/PosixPrivateStorage.cs" Link="PosixPrivateStorage.cs" />
+    <ProjectReference Include="../../../../src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj" />
+  </ItemGroup>
+</Project>

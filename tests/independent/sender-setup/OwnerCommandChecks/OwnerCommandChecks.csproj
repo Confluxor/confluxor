@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The assembly name that the guard already opens its internals to. -->
+    <AssemblyName>Confluxor.CredentialGuard.Checks</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The simulated sign-in servers of the guard's own checks. -->
+    <Compile Include="../../credential-guard/CredentialGuardChecks/SignInChecks.cs;../../credential-guard/CredentialGuardChecks/NewSignInChecks.cs" LinkBase="Guard" />
+    <Compile Include="../../../../src/Confluxor.SenderSetup/GuardClient.cs;../../../../src/Confluxor.SenderSetup/OwnerCommands.cs;../../../../src/Confluxor.SenderSetup/SetupLayout.cs;../../../../src/Confluxor.SenderSetup/SetupRequest.cs;../../../../src/Confluxor.SenderSetup/MacAccounts.cs" LinkBase="Setup" />
+    <ProjectReference Include="../../../../src/Confluxor.CredentialGuard/Confluxor.CredentialGuard.csproj" />
+  </ItemGroup>
+</Project>

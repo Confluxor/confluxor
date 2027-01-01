@@ -110,6 +110,88 @@ For a profile which has never been prepared, run `"$host" local --profile
 database through the normal prepare mode. An existing rehearsal profile
 cannot adopt the managed configuration.
 
+## Connect the installed ChatGPT sender
+
+Use a stopped, named production profile with a pinned closed selection and
+no sender selected. Check that setup used this profile's PostgreSQL port.
+The Host cannot see the port given to setup. The sender connects to
+`127.0.0.1`, the address on the Host's database certificate.
+
+Take a fresh, exact private cold copy of the database before each command
+and each retry. Keep earlier copies for recovery.
+
+```sh
+"$host" local --profile "$profile" connect-installed-sender "$cold_database_copy" "$workspace" --closed-sha256 "$selection_digest"
+```
+
+The Host reads the installed route and the private database verifier.
+It prepares the scoped login and opens its loopback rule only after
+verification. Authority stays disabled. If ChatGPT was used and then set
+up again, job history for either provider blocks a changed binding.
+That case needs a separate decision.
+
+Only when authorised, enable the same route with a new cold copy.
+
+```sh
+"$host" local --profile "$profile" enable-installed-sender "$fresh_database_copy" "$workspace" --closed-sha256 "$selection_digest"
+```
+
+Both commands leave services stopped. Save the printed provider,
+qualification and epoch for `withdraw-subscription-authority`, which
+also works after removal.
+
+### Enrol the Worker and select the installed sender
+
+Keep the named production profile stopped. In `engineering/selection.json`,
+set `admission` and `dispatch` to false, keep guarded apply and publication
+closed, and omit `personalSenders` and `installedSubscriptionSender`.
+Do not select a provider epoch yet. Use the SHA-256 of this closed selection.
+
+```sh
+"$host" local --profile "$profile" enroll-installed-sender --closed-sha256 "$selection_digest"
+```
+
+The Host checks the handover token against the installed route before
+writing anything. It passes the token to the Worker through standard input.
+Retry an interrupted enrolment with the same selection. Once the inventory
+exists, a retry reuses its credential version. Setting up ChatGPT again
+creates a new token. An earlier enrolment refuses it and needs a separate
+decision. Preserve the existing inventory and credentials.
+
+After enrolment, add these fields to the existing `engineering/managed.json`.
+Replace the placeholder with the lowercase epoch digest the Host printed.
+
+```json
+{
+  "LOCAL_PROVIDER_EPOCH_FILE": "subscription-handoff/credential-epoch.json",
+  "LOCAL_PROVIDER_EPOCH_SHA256": "<printed epoch digest>",
+  "PROVIDER_CREDENTIAL_VERSIONS": "subscription-handoff/provider-inventory.json",
+  "PROVIDER_CREDENTIAL_DIRECTORY": "subscription-handoff/versions"
+}
+```
+
+In `selection.json`, update `managedSha256` to the lowercase SHA-256 of the
+updated file and set `"installedSubscriptionSender": true`. Leave out
+`personalSenders`. The Host gives the Worker the route path, the path of the
+sender's settings beside it and the enrolled settings pin. Do not pin the route file itself. Certificate renewal changes it.
+Use the absolute selection path and its new lowercase SHA-256.
+
+```sh
+"$host" local --profile "$profile" start --engineering-profile "$selection" --sha256 "$selection_digest"
+```
+
+With admission and dispatch closed, recovery can start after an emergency
+stop without querying either system service. If either is open, the Host
+first checks that the guard and sender have running processes from their
+installed launch daemon files. The Host creates no sender job. `stop` stops
+the Worker and database and leaves both system services alone. Host `status`
+does not yet report them. Rehearsal still refuses this selection.
+For a closed start before choosing a task, set `preSubmit: true` and follow
+the [closed pre-submit instructions](#closed-pre-submit-selection).
+
+**Nothing is sent to ChatGPT yet.** The Worker still lacks short proof
+renewal, so every call is refused.
+
 ## Prepare the existing managed policies
 
 An existing named personal installation can prepare its disabled subscription
@@ -344,7 +426,10 @@ slot and concurrency capacity and has no provider output-token reservation.
 A named personal profile can use `preSubmit: true` in its pinned native
 selection to validate enrolled receiver custody, protected remote source
 configuration, provisioning and the remote-only publisher target before task
-selection. Keep admission, dispatch, guarded apply and publication disabled.
+selection. Choose either the user's single subscription catalogue receiver
+or `installedSubscriptionSender: true`. With the installed sender, omit
+`qualificationSha256`. Qualification requires a live call with a current proof.
+Keep admission, dispatch, guarded apply and publication disabled.
 The Worker holds no active publisher for this selection and loads no Build
 policy. Personal execution provisioning can still record the pinned capacity
 during startup.
@@ -358,15 +443,21 @@ configuration and ownership paths must be physical directories with no
 shares or symlinks. A launchd Worker can stall on access to a verifier
 directory under Documents even when the invoking CLI can read it. The
 Worker rejects an out-of-profile selection before verifier recovery starts.
-Keep the existing source, provider and native publication controls. When receiver qualification has finished and its
-outcome has been reconciled, a running named personal profile with one pinned
-subscription sender can load the Build selection using
+Keep the existing source, provider and native publication controls. Reconcile
+any previous qualification before switching. Remove `preSubmit` and any
+`qualificationSha256` from the Build selection. Load it in the running named
+profile with
 `ConfluxorHost local --profile NAME switch-personal-build ABSOLUTE_SELECTION --sha256 SHA256`.
-This replaces the management Worker and retains the same PostgreSQL and
-subscription-sender processes. It checks the loaded process owners, images and
-arguments, and rejects changes to the receiver, funding, quarantine or
-publication settings. A startup failure leaves the receiver and database
-available for readback. Inspect the private management log and reconcile any
+The Host replaces only the management Worker. It verifies the owners, images
+and arguments of the user jobs and rejects changes to the receiver, funding,
+quarantine or publication settings. With the installed sender, the user's
+subscription job must be unloaded. The guard and sender must each run from
+their own file in `/Library/LaunchDaemons`. The Host records both process IDs
+and start times before the switch and checks them again after the old Worker
+stops and after the new Worker starts. A changed process or an unreadable
+start time stops the transition. If startup fails, the Host stops only the
+Worker and leaves PostgreSQL and the sender services available for readback.
+Inspect the private management log and reconcile any
 outstanding operation before using the normal stop and closed start to recover.
 Other topology changes use the stopped-pilot lifecycle.
 

@@ -1415,3 +1415,76 @@ a corrected runtime.
 `provider-logout` prints one message for every refusal. See the
 [sign-out limits](deployment/provider-credential-references.md#signing-out-of-a-chatgpt-registration). If it reports a
 kept refresh record, treat a newer grant at the provider as possible and review the account's connected apps.
+
+## The personal ChatGPT sender does not reactivate
+
+**Symptom.** `reactivate` answers `Not reactivated.` with a reason.
+
+**Cause and resolution.** After "Wait … more minutes", wait: every permit from
+before the stop must have ended. After "Run withdraw again", an earlier
+withdrawal was not complete, or the guard was started by hand. Run `withdraw`
+again, which starts the 15 minutes anew. Never delete the file `withdrawn` by
+hand. After "Another command is still working", wait until that command has ended.
+[Emergency stop](implementation/personal-sender-emergency-stop.md)
+
+## The ChatGPT setup says that an earlier setup did not finish
+
+**Symptom.** `sender-setup install` refuses because ChatGPT is already set up,
+and `sender-setup status` says that the setup or the removal did not finish.
+
+**Cause.** The Mac or the program stopped suddenly during the work. The record
+`/Library/Confluxor/chatgpt-setup.json` stays until the last step is done.
+
+**Resolution.** Run `sudo sender-setup uninstall`, more than once if needed,
+and then install again. Do not delete the record by hand, because it names the
+accounts to remove. See [the setup](implementation/personal-sender-setup.md).
+
+## Finishing the ChatGPT setup says that the guard gave no proof
+
+**Symptom.** `sudo sender-setup finish` stops with "The guard gave no proof".
+
+**Cause.** Nobody has signed in or confirmed the sign-in, the confirmation is
+older than 30 days, or OpenAI does not offer the model to this account.
+
+**Resolution.** Run `sender-setup sign-in --key FILE` and then
+`sender-setup confirm --key FILE`, both without `sudo`, and finish again. See
+[the first sign-in](implementation/personal-sender-setup.md#the-first-sign-in).
+
+## The ChatGPT setup has no certificate lists
+
+**Symptom.** `sender-setup install` says that the certificate lists could not be
+fetched, `finish` refuses for the same reason, or `status` says that there are
+no lists that are good now. The sign-in or calls do not work.
+
+**Cause.** The Mac could not reach OpenAI's servers or the addresses of the
+lists, which use plain HTTP on port 80. A company network may block that. If
+`lists.log` shows no answer at all, the package may lack .NET in its folder
+`certificate-lists`, because the limit of the refresh lets it read no other one.
+
+**Resolution.** Check the internet connection. macOS tries again every 30 minutes,
+and `sudo cat /Library/Confluxor/ChatGPT/logs/lists.log` shows each answer. Look
+at `sender-setup status` again, and then repeat the sign-in or `finish`. If the
+service `org.confluxor.certificate-lists` is not loaded, restart the Mac. Never
+copy a list into the folder by hand.
+
+## ChatGPT stopped after the downloads were switched off
+
+Run `sender-setup status`. If downloads are off, the Mac no longer retries.
+Once a required certificate list expires, ChatGPT sign-in and calls stop working.
+To resume them, run `sudo sender-setup downloads on`, check the status after
+the refresh and retry the command that failed.
+
+Signing out still deletes the sign-in on this Mac, but OpenAI cannot confirm
+that the session ended. You must then also disconnect Confluxor in ChatGPT's
+settings. If you plan to leave ChatGPT, run `sender-setup sign-out` before
+switching downloads off.
+
+## The ChatGPT removal does not continue
+
+**Symptom.** `sudo sender-setup uninstall` stands still, or stops because
+macOS refused a change to its accounts.
+
+**Cause.** macOS asks whether Terminal may administer the computer. The
+question can be behind another window, and macOS can ask it at every removal.
+
+**Resolution.** Choose Allow, and run the removal again if it has stopped.

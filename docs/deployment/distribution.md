@@ -96,6 +96,9 @@ account first. The database does not run from an installation, so the Worker's
 launch file of its profile tells which installation it belongs to; a database
 without that file is treated as this installation's.
 
+Remove the ChatGPT setup with `sudo sender-setup uninstall` before removing the macOS runtime.
+The uninstaller stops before prompting if the setup record or ChatGPT folder remains, even as a broken link, or if it cannot enter an existing `/Library/Confluxor`.
+
 Stop and remove only the enrolled application service, then remove the binary
 directories or uninstall the corresponding Windows/Debian package. For macOS
 use the package receipt and verified file inventory to identify package-owned
