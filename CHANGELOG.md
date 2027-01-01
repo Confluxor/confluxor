@@ -1,6 +1,9 @@
 # Changelog
 
 - Add a `--revocation-download` option to `provider-login`, `provider-reauthorize`, `provider-refresh` and `provider-check-registered-model`, so that a shell sign-in can read the issuer's revocation lists without an exported setting (Refs #46). Without the option or the setting, nothing changes. Tested with synthetic certificates and credentials only.
+
+- Add an offline library to verify and atomically store issuer revocation lists, prevent rollback after expiry or clock changes, and distinguish save failures from download failures. Add a one-run refresh command for the two OpenAI hosts, tested only with synthetic certificates and loopback. Nothing schedules it yet (Refs #55).
+
 - Evaluate the four function lookups of the runtime schema check once per query instead of once
   per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
   publication window before the Git push started (V08 AT03 and AT06).

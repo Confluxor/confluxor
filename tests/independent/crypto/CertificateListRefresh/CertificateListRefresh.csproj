@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Confluxor.CertificateLists.Refresh.Checks</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/Confluxor.CertificateLists.Refresh/Confluxor.CertificateLists.Refresh.csproj" />
+    <Compile Include="../CertificateLists/Pki.cs" Link="Pki.cs" />
+  </ItemGroup>
+</Project>
