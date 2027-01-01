@@ -46,8 +46,8 @@ principal with the same grants and scopes is refused.
 | `start`, `confirm`, `sign-out` | `version` 1, a new `operation` UUID and the `expectedRevision` from the status |
 | `cancel` | `version` 1 and the `operation` of the sign-in to cancel |
 
-The status has `revision`, `state`, `confirmByUtc`, `attempt`, `lastAttempt`
-and `remoteSignOut`. The state is `signed-out`, `signed-in`,
+The status has `revision`, `state`, `confirmByUtc`, `attempt`, `lastAttempt`,
+`remoteSignOut` and `activationPending`. The state is `signed-out`, `signed-in`,
 `confirmation-needed`, `sign-in-needed` or `signing-out`.
 `attempt` is the open request and `lastAttempt` is the last one that ended. Each
 has a `kind`, `sign-in` or `confirm`. The portal offers no new sign-in or
@@ -70,6 +70,10 @@ app in ChatGPT Settings.
 - A guard that fails, gives no answer in 5 seconds or reports an unknown state
   returns 503. The portal shows this as unavailable, never as signed out.
 - Sign-out reports `signing-out` until the guard reports that it has finished.
+
+## Before activation
+
+The Worker offers sign-in, confirmation, cancellation and sign-out as soon as the guard's settings are named, also while no sender route is set. The status then carries `activationPending: true`, and a confirmed sign-in is shown as "Waiting for activation". No call can start. The route is read at start, so activation ends this state with a Worker restart.
 
 ## Verification
 

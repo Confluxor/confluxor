@@ -11,11 +11,13 @@ namespace Confluxor.Worker.Inference;
 /// account identifier, and an answer in any other form is refused.
 /// </summary>
 [UnsupportedOSPlatform("windows")]
-internal sealed class PersonalGuardSignIn(PersonalGuardClient guard) : IProviderSignInGuard
+internal sealed class PersonalGuardSignIn(PersonalGuardClient guard, bool activationPending) : IProviderSignInGuard
 {
     internal const string SettingsVariable = InstallationManagementApi.SenderServiceVariable;
     // The portal's own deadline. The guard answers each of these requests without waiting for OpenAI.
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
+
+    internal bool ActivationPending => activationPending;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.General)
     {
@@ -44,13 +46,15 @@ internal sealed class PersonalGuardSignIn(PersonalGuardClient guard) : IProvider
         var service = PersonalSenderService.Load(path, installer);
         if (service.Deployment != deployment || service.OwnerUserId != user)
             throw Refused("The personal sender settings belong to another installation or owner.");
-        if (environment(PersonalCatalogueSelection.SenderRouteVariable) is { } routeFile)
+        var routeFile = environment(PersonalCatalogueSelection.SenderRouteVariable);
+        if (routeFile is not null)
         {
             var route = PersonalSenderRoute.Load(routeFile, installer);
             if (!Matches(service, route.Installation, route.Sender.SenderUid))
                 throw Refused("The personal sender route and the sender settings name different senders.");
         }
-        return new(new PersonalGuardClient(service));
+        // Without a route the sender is not set up yet. The route is read at start, so activation needs a restart.
+        return new(new PersonalGuardClient(service), routeFile is null);
 
         static InvalidOperationException Refused(string message) => new(message);
     }
@@ -83,7 +87,8 @@ internal sealed class PersonalGuardSignIn(PersonalGuardClient guard) : IProvider
             if (answer.ValueKind == JsonValueKind.Object && answer.Deserialize<Status>(Json) is { } status)
                 return new(status.Revision, status.State, status.ConfirmBy is { } confirmBy ? Utc(confirmBy) : null,
                     status.Attempt is { } open ? new(open.Kind, open.Operation, Utc(open.Deadline)) : null,
-                    status.LastAttempt is { } ended ? new(ended.Kind, ended.Operation, ended.Result) : null, status.RemoteSignOut);
+                    status.LastAttempt is { } ended ? new(ended.Kind, ended.Operation, ended.Result) : null, status.RemoteSignOut,
+                    activationPending);
         }
         catch (Exception error) when (error is JsonException or ArgumentOutOfRangeException) { }
         throw new PersonalGuardRefusal(PersonalGuardRefusal.InvalidAnswer);

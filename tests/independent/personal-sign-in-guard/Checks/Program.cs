@@ -25,7 +25,7 @@ var host = Path.GetFullPath(Path.Combine(baseFolder, "..", "..", "..", "..", "Gu
 Process? guardProcess = null;
 try
 {
-    var guard = new PersonalGuardSignIn(new PersonalGuardClient(socket, me));
+    var guard = new PersonalGuardSignIn(new PersonalGuardClient(socket, me), false);
     await Refused(() => guard.ReadAsync(default), PersonalGuardRefusal.Unreachable, "Without a guard nothing is reported");
 
     guardProcess = Process.Start(new ProcessStartInfo("dotnet", [host, sockets, kept, installation.ToString()])
@@ -35,7 +35,7 @@ try
     var signedOut = await Read();
     Check(signedOut is { State: "signed-out", Attempt: null, LastAttempt: null, ConfirmByUtc: null, RemoteSignOut: null },
         "The guard's signed-out status is read");
-    await Refused(() => new PersonalGuardSignIn(new PersonalGuardClient(socket, me + 1)).ReadAsync(default),
+    await Refused(() => new PersonalGuardSignIn(new PersonalGuardClient(socket, me + 1), false).ReadAsync(default),
         PersonalGuardRefusal.OtherAccount, "A listener under another account is refused");
 
     var first = Guid.NewGuid();
@@ -83,7 +83,7 @@ try
     {
         stub.Bind(new UnixDomainSocketEndPoint(other));
         stub.Listen(8);
-        var stubbed = new PersonalGuardSignIn(new PersonalGuardClient(other, me));
+        var stubbed = new PersonalGuardSignIn(new PersonalGuardClient(other, me), false);
         async Task<Exception> Failure(string? reply, CancellationToken token = default)
         {
             var served = Task.Run(async () =>
@@ -130,7 +130,8 @@ try
     var values = new Dictionary<string, string> { [PersonalGuardSignIn.SettingsVariable] = settings };
     PersonalGuardSignIn? Select(bool managed, Guid deployment, uint user, uint installer) =>
         PersonalGuardSignIn.Select(name => values.GetValueOrDefault(name), managed, deployment, user, installer);
-    Check(Select(true, installation, me, me) is not null, "A managed installation uses the guard that the settings name");
+    Check(Select(true, installation, me, me) is { ActivationPending: true },
+        "A managed installation uses the guard that the settings name, and without a route it waits for activation");
     Check(Select(false, installation, me, me) is null, "Another installation mode has no sign-in");
     Check(Throws(() => Select(true, Guid.NewGuid(), me, me)), "Settings of another installation are refused");
     Check(Throws(() => Select(true, installation, me + 7, me)), "Settings of another owner are refused");
@@ -148,6 +149,10 @@ try
         !PersonalGuardSignIn.Matches(service, new(Guid.NewGuid(), null), me + 1) &&
         !PersonalGuardSignIn.Matches(service, new(installation, null), me + 9), "A route must name the same sender as the settings");
 
+    Check(!(await Read()).ActivationPending &&
+        (await new PersonalGuardSignIn(new PersonalGuardClient(socket, me), true).ReadAsync(default)).ActivationPending,
+        "The status says when the sender is still waiting for activation");
+
     Console.WriteLine($"Personal sign-in guard connection: {count} passed, 0 failed, 0 skipped.");
 }
 finally
@@ -160,10 +165,10 @@ void Require(bool condition, string message) { if (!condition) throw new Invalid
 void Check(bool condition, string name) { Require(condition, "Failed: " + name); count++; Console.WriteLine("PASS " + name); }
 async Task<string?> Line() => await guardProcess!.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60));
 async Task Owner(string answer) { await guardProcess!.StandardInput.WriteLineAsync(answer); Require(await Line() == "done", "The owner's answer failed."); }
-async Task<ProviderSignInStatus> Read() { var status = await new PersonalGuardSignIn(new PersonalGuardClient(socket, me)).ReadAsync(default); Require(status.Valid, "Invalid status."); return status; }
+async Task<ProviderSignInStatus> Read() { var status = await new PersonalGuardSignIn(new PersonalGuardClient(socket, me), false).ReadAsync(default); Require(status.Valid, "Invalid status."); return status; }
 async Task<ProviderSignInStatus?> Ask(ProviderSignInAction action, Guid operation, string? revision)
 {
-    var status = await new PersonalGuardSignIn(new PersonalGuardClient(socket, me)).RequestAsync(new(action, operation, revision), default);
+    var status = await new PersonalGuardSignIn(new PersonalGuardClient(socket, me), false).RequestAsync(new(action, operation, revision), default);
     Require(status is { Valid: true }, $"{action} gave no valid status.");
     return status;
 }
