@@ -178,14 +178,31 @@ internal sealed class ChatGptCredentialStore
         return saved;
     }
 
-    internal static async Task<int> CheckModelAsync(string directory, string provider, string model)
+    /// <summary>Runs an OAuth credential command from the command line, or returns null for any other arguments.</summary>
+    internal static Task<int>? Dispatch(string[] arguments, Func<string, string?> environment,
+        Func<Func<string, string?>, Func<Uri, HttpMessageHandler>>? configure = null)
+    {
+        var (command, setting) = ChatGptOAuthTransport.Command(arguments, environment);
+        if (command is ["provider-check-registered-model", var checkedDirectory, var checkedProvider, var checkedModel])
+            return CheckModelAsync(checkedDirectory, checkedProvider, checkedModel, setting, configure);
+        if (command is not [("provider-login" or "provider-reauthorize" or "provider-refresh") and var action,
+                var directory, var provider, var model, .. var rest] ||
+            !(rest is [] || action == "provider-refresh" && rest is ["--build-policies", _, _]))
+            return null;
+        return Run(action, directory, provider, model, setting: setting, configure: configure,
+            buildPolicyInventory: rest is [_, var path, var pin] ? (path, pin) : null);
+    }
+
+    internal static async Task<int> CheckModelAsync(string directory, string provider, string model,
+        Func<string, string?>? setting = null,
+        Func<Func<string, string?>, Func<Uri, HttpMessageHandler>>? configure = null)
     {
         try
         {
             if (OperatingSystem.IsWindows()) throw ChatGptRegistration.Invalid();
             var route = new NativeInferenceRoute(provider, NativeInferenceRoute.ChatGpt, model, "registered-oauth", 65536, 8192, 30);
             var store = new ChatGptCredentialStore(directory, route);
-            var transport = ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
+            var transport = (configure ?? (chosen => ChatGptOAuthTransport.Configure(chosen)))(setting ?? Environment.GetEnvironmentVariable);
             var result = await store.ObserveRegisteredModelAsync(TimeProvider.System, transport, CancellationToken.None);
             if (result != ChatGptRegistration.RegisteredModelResult.Visible)
             {
@@ -376,7 +393,9 @@ internal sealed class ChatGptCredentialStore
 
     internal static async Task<int> Run(string action, string directory, string id, string model,
         Func<Uri, HttpMessageHandler>? testTransport = null, Func<Uri, CancellationToken, Task>? testBrowser = null,
-        (string Path, string Pin)? buildPolicyInventory = null, TimeProvider? clock = null)
+        (string Path, string Pin)? buildPolicyInventory = null, TimeProvider? clock = null,
+        Func<string, string?>? setting = null,
+        Func<Func<string, string?>, Func<Uri, HttpMessageHandler>>? configure = null)
     {
         var stage = ChatGptOAuthStage.CredentialStore;
         void Progress(ChatGptOAuthStage current) => stage = current;
@@ -392,7 +411,8 @@ internal sealed class ChatGptCredentialStore
             r.Validate();
             var store = new ChatGptCredentialStore(directory, r);
             stage = ChatGptOAuthStage.TransportConfiguration;
-            var transport = testTransport ?? ChatGptOAuthTransport.Configure(Environment.GetEnvironmentVariable);
+            var transport = testTransport ??
+                (configure ?? (chosen => ChatGptOAuthTransport.Configure(chosen)))(setting ?? Environment.GetEnvironmentVariable);
             stage = ChatGptOAuthStage.CredentialStore;
             var lockPath = Path.Combine(directory, ".registration.lock");
             if (new FileInfo(lockPath).LinkTarget != null) throw ChatGptRegistration.Invalid();

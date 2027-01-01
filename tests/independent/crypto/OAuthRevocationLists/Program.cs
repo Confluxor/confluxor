@@ -63,6 +63,61 @@ using (var pki = new Pki(true, now))
     foreach (var input in new[] { "TRUST_ANCHOR_DER", "TRUST_ANCHOR_SHA256", "CRL_BUNDLE_PEM", "CRL_BUNDLE_SHA256" })
         Check($"the setting cannot be combined with {input}", Rejected(Settings("enabled", input)));
 
+    // The command option selects the same download without anything exported.
+    const string option = "--revocation-download", variable = "CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD";
+    foreach (var typed in new string[][] { ["provider-login", "d", "p", "m"], ["provider-reauthorize", "d", "p", "m"],
+        ["provider-refresh", "d", "p", "m"], ["provider-refresh", "d", "p", "m", "--build-policies", "i", "h"],
+        ["provider-check-registered-model", "d", "p", "m"] })
+    {
+        var (command, setting) = ChatGptOAuthTransport.Command([.. typed, option], Settings(null));
+        var (plain, untouched) = ChatGptOAuthTransport.Command(typed, Settings(null));
+        Check($"the option selects the download for {string.Join(' ', typed)}", command.SequenceEqual(typed) &&
+            setting(variable) == "enabled" && plain.SequenceEqual(typed) && untouched(variable) is null);
+    }
+    Check("the option is refused with a pinned profile",
+        Rejected(ChatGptOAuthTransport.Command(["provider-login", "d", "p", "m", option], Settings(null, "CRL_BUNDLE_PEM")).Setting));
+    Check("the option does not override another exported value",
+        Rejected(ChatGptOAuthTransport.Command(["provider-login", "d", "p", "m", option], Settings("false")).Setting));
+    Check("the option is not accepted on other commands",
+        ChatGptOAuthTransport.Command(["provider-logout", "d", "p", "m", option], Settings(null)) is { Command.Length: 5 });
+    foreach (var (action, held) in new[] { ("provider-login", default(ChatGptRegistration.Session)),
+        ("provider-reauthorize", Prior(now.AddHours(1))), ("provider-refresh", Prior(now.AddSeconds(30))) })
+    {
+        var chosen = await SignIn(pki, action, pki.Lists(), held,
+            setting: ChatGptOAuthTransport.Command([action, "d", "p", "m", option], Settings(null)).Setting);
+        Check($"{action} with the option completes", chosen is { Exit: 0, Kept: false });
+    }
+    // The choice reaches the transport of each command the program dispatches. The transport step stops it there.
+    var custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY") ?? AppContext.BaseDirectory;
+    var empty = Path.Combine(Path.GetFullPath(custody), "oauth-option-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(empty, Private | UnixFileMode.UserExecute);
+    foreach (var action in new[] { "provider-login", "provider-reauthorize", "provider-refresh", "provider-check-registered-model" })
+        foreach (var chosen in new[] { true, false })
+        {
+            var asked = 0;
+            string? seen = null;
+            string[] typed = [action, empty, route.Id, route.Model];
+            var screen = Console.Error;
+            Console.SetError(TextWriter.Null);
+            var exit = await ChatGptCredentialStore.Dispatch(chosen ? [.. typed, option] : typed, Settings(null), setting =>
+            {
+                asked++;
+                seen = setting(variable);
+                throw new InvalidOperationException("Stopped at the transport.");
+            })!;
+            Console.SetError(screen);
+            Check($"{action} {(chosen ? "with" : "without")} the option hands its choice to the transport",
+                exit == 1 && asked == 1 && seen == (chosen ? "enabled" : null));
+        }
+    Directory.Delete(empty, true);
+    Check("only a refresh takes Build policies", ChatGptCredentialStore.Dispatch(
+        ["provider-login", "d", "p", "m", "--build-policies", "i", "h", option], Settings(null)) is null);
+
+    // The Worker program itself accepts the option: both stop at the missing registration, before any request.
+    foreach (var (action, refusal) in new[] { ("provider-login", "CredentialStore"), ("provider-check-registered-model", "model verification was unavailable") })
+        Check($"the Worker accepts the option on {action}", (await Worker(action, "/nonexistent/registration", "synthetic",
+            "fixture-model", option)) is (1, var said) && said.Contains(refusal, StringComparison.OrdinalIgnoreCase));
+
     // Each refusal happens before the authorization code leaves, and the saved credential stays byte for byte.
     await Refused("a revoked server certificate", pki, With(ca, pki.List(pki.Ca, revoked: pki.Leaf)));
     await Refused("a revoked intermediate certificate", pki, With(root, pki.List(pki.Root, revoked: pki.Ca)));
@@ -162,6 +217,27 @@ static bool Throws(Action action)
     catch (AsnContentException) { return true; }
 }
 
+static async Task<(int Exit, string Said)> Worker(params string[] arguments)
+{
+    var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+        { RedirectStandardError = true, RedirectStandardOutput = true };
+    if (Path.GetFileNameWithoutExtension(start.FileName) != "dotnet") start.FileName = "dotnet";
+    start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Confluxor.Worker.dll"));
+    foreach (var argument in arguments) start.ArgumentList.Add(argument);
+    foreach (var name in start.Environment.Keys.Where(key => key.StartsWith("CONFLUXOR_CHATGPT_OAUTH_", StringComparison.Ordinal)).ToArray())
+        start.Environment.Remove(name);
+    using var process = System.Diagnostics.Process.Start(start)!;
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    try
+    {
+        var error = process.StandardError.ReadToEndAsync(limit.Token);
+        var output = process.StandardOutput.ReadToEndAsync(limit.Token);
+        await process.WaitForExitAsync(limit.Token);
+        return (process.ExitCode, await error + await output);
+    }
+    finally { if (!process.HasExited) process.Kill(true); }
+}
+
 ChatGptRegistration.Session Prior(DateTimeOffset expires) => new(route.Id, route.Model, Host, Client, "synthetic-user",
     "synthetic-old-access", "synthetic-old-refresh", expires, Scopes.Split(' '));
 
@@ -186,7 +262,7 @@ async Task<HttpRequestError?> Plain(Pki pki)
 
 async Task<Outcome> SignIn(Pki pki, string action, Dictionary<string, byte[]> lists, ChatGptRegistration.Session? prior = null,
     X509Certificate2? leaf = null, bool trust = true, HttpStatusCode exchange = HttpStatusCode.OK, bool foreignState = false,
-    bool hang = false, int downloads = int.MaxValue, bool download = true)
+    bool hang = false, int downloads = int.MaxValue, bool download = true, Func<string, string?>? setting = null)
 {
     var custody = Environment.GetEnvironmentVariable("CONFLUXOR_ENGINEERING_CUSTODY") ?? AppContext.BaseDirectory;
     var folder = Path.Combine(Path.GetFullPath(custody), "oauth-lists-" + Guid.NewGuid().ToString("N"));
@@ -210,7 +286,7 @@ async Task<Outcome> SignIn(Pki pki, string action, Dictionary<string, byte[]> li
         await using var server = new Issuer(pki, leaf ?? pki.Leaf, target => target.StartsWith("GET", StringComparison.Ordinal)
             ? (HttpStatusCode.OK, Keys()) : (exchange, Tokens(nonce)));
         // Apart from the opt-in, only the trusted root and the network address differ from a real installation.
-        var transport = ChatGptOAuthTransport.Configure(Settings(download ? "enabled" : null), (address, token) =>
+        var transport = ChatGptOAuthTransport.Configure(setting ?? Settings(download ? "enabled" : null), (address, token) =>
         {
             listRequests++;
             if (hang) { token.WaitHandle.WaitOne(TimeSpan.FromSeconds(15)); throw new OperationCanceledException(token); }
