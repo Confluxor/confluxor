@@ -58,6 +58,15 @@ void Values()
         ("equal ports", all => With(all, 11, all[13])), ("a port with a sign", all => With(all, 11, "+4000"))
     })
         Check("refused: " + name, Refused(() => SetupRequest.Parse(change(arguments), PretendMac.Owner)));
+    foreach (var index in new[] { 5, 7 })
+        foreach (var name in new[] { "-name", "a/name" })
+            Check($"refused: {arguments[index - 1]} {name}", Refused(() => SetupRequest.Parse(With(arguments, index, name), PretendMac.Owner),
+                "The provider or the model is not valid."));
+    const string valid = "a.b_c:d-1";
+    Check("punctuation inside both names is allowed", Try(() => SetupRequest.Parse(With(With(arguments, 5, valid), 7, valid), PretendMac.Owner))
+        is { Provider: valid, Model: valid });
+    Check("the database verifier matches the known SCRAM values", SenderFiles.CreateVerifier("pencil"u8.ToArray(), Convert.FromBase64String("W22ZaJ0SNY7soEsUEjb6gQ==")) ==
+        "SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ==$WG5d8oPm3OtcPnkdi4Uo7BkeZkBFzpcXkuLmtbsT4qY=:wfPLwcE6nTWhTAmQ7tl2KeoiWGPlZqQxSrmfPwDl2dU=");
     Check("refused: root as the owner", Refused(() => SetupRequest.Parse(arguments, 0)));
     Check("refused: a service account as the owner", Refused(() => SetupRequest.Parse(arguments, 499)));
 }
@@ -537,10 +546,26 @@ void Finished()
     Check("root gave the files away in a folder that only root can enter, which is gone again", !Path.Exists(at.StagedSender) && !mac.Owners.ContainsKey(at.StagedSender) &&
         mac.Commands.Where(ran => ran.StartsWith("/usr/sbin/chown", StringComparison.Ordinal)).All(ran => ran.StartsWith("/usr/sbin/chown -h ", StringComparison.Ordinal) &&
             !ran.Contains(at.SenderHome + "/", StringComparison.Ordinal) || ran.EndsWith(at.SenderSocketFolder, StringComparison.Ordinal) || ran.EndsWith(at.SenderTemporary, StringComparison.Ordinal)));
-    Folder(mac, at.Handover, "700", null);
+    Folder(mac, at.Handover, "755", null);
+    var verifierPath = Path.Combine(at.Handover, "database-verifier");
+    Check("only the token and verifier wait for the owner", Directory.Exists(at.Handover) &&
+        Directory.GetFileSystemEntries(at.Handover).Order(StringComparer.Ordinal).SequenceEqual([verifierPath, at.HandoffToken]));
+    bool GivenToOwner(string path) => mac.Owners.GetValueOrDefault(path) == "501:501" && mac.Commands.Contains("/usr/sbin/chown -h 501:501 " + path);
     var token = File.Exists(Path.Combine(at.Handover, "handoff-token")) ? File.ReadAllBytes(Path.Combine(at.Handover, "handoff-token")) : [];
-    Check("the Worker's token waits for the next part, for the administrator only", token.Length == 64 && ModeOf(Path.Combine(at.Handover, "handoff-token")) == "600" &&
+    Check("the Worker's token is private to the owner", GivenToOwner(at.HandoffToken) && token.Length == 64 && ModeOf(Path.Combine(at.Handover, "handoff-token")) == "600" &&
         Text(route, "handoffTokenSha256") == Convert.ToHexString(SHA256.HashData(token)));
+    Check("the database verifier is private to the owner", ModeOf(verifierPath) == "600" && GivenToOwner(verifierPath));
+    var verifier = File.Exists(verifierPath) ? File.ReadAllText(verifierPath) : "";
+    var password = File.ReadAllBytes(Path.Combine(at.SenderHome, "database-password"));
+    var salt = new byte[16];
+    Check("the verifier matches the sender's password exactly, without a line break", verifier.Split('$', ':') is ["SCRAM-SHA-256", "4096", var encoded, _, _] &&
+        Convert.TryFromBase64String(encoded, salt, out var size) && size == salt.Length && verifier == SenderFiles.CreateVerifier(password, salt));
+    var passwordText = System.Text.Encoding.ASCII.GetString(password);
+    var tokenText = System.Text.Encoding.ASCII.GetString(token);
+    Check("the handover contains no database password", !tokenText.Contains(passwordText, StringComparison.Ordinal) && !verifier.Contains(passwordText, StringComparison.Ordinal));
+    Check("the verifier stays out of the public route", verifier.Length > 0 && !File.ReadAllText(at.Route).Contains(verifier, StringComparison.Ordinal));
+    Check("no command contains the password, token or verifier", verifier.Length > 0 && mac.Commands.All(ran => !ran.Contains(passwordText, StringComparison.Ordinal) &&
+        !ran.Contains(tokenText, StringComparison.Ordinal) && !ran.Contains(verifier, StringComparison.Ordinal)));
     Check("no secret is in a public file", token.Length == 64 && !File.ReadAllText(at.Route).Contains(System.Text.Encoding.ASCII.GetString(token), StringComparison.Ordinal) &&
         !File.ReadAllText(at.Route).Contains(File.ReadAllText(Path.Combine(at.SenderHome, "database-password")), StringComparison.Ordinal));
     Check("the sender's log is its own", ModeOf(at.SenderLog) == "600" && mac.Owners.GetValueOrDefault(at.SenderLog) == "499:499");
@@ -566,6 +591,20 @@ void Finished()
 
 void FinishRefusals()
 {
+    foreach (var name in new[] { "handoff-token", "database-verifier" })
+    {
+        using var mac = Guarded();
+        var before = mac.Picture();
+        var command = "/usr/sbin/chown -h 501:501 " + Path.Combine(mac.At.Handover, name);
+        mac.Meanwhile = () =>
+        {
+            if (mac.Commands.LastOrDefault() != command) return;
+            mac.FailAt = mac.Steps;
+            mac.Meanwhile = null;
+        };
+        Check($"a failed chown of {name} restores the empty route", Refused(() => Finish(mac), "given to its account") &&
+            !Path.Exists(mac.At.Handover) && !Path.Exists(mac.At.Route) && RouteOf(mac) == SetupFiles.NoRoute && Restored(mac, before));
+    }
     SenderProof.Payload Bound(SenderProof.Payload proof, Func<SenderProof.Binding, SenderProof.Binding> change) => proof with { Binding = change(proof.Binding) };
     var wrong = new string('B', 64);
     using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -723,6 +762,16 @@ void HostileFiles()
 
 void FinishedRemoval()
 {
+    using (var older = NewMac())
+    {
+        var empty = older.Picture();
+        older.Setup().Install(request!);
+        var record = JsonNode.Parse(File.ReadAllText(older.At.Record))!;
+        record["request"]!["model"] = "a/model";
+        File.WriteAllText(older.At.Record, record.ToJsonString());
+        Works("a saved model with a slash can still be removed", () => older.Setup().Uninstall());
+        Check("nothing remains of the setup with a slash", Same(older, empty));
+    }
     using var mac = NewMac();
     var before = mac.Picture();
     Works("a setup for the finished removal", () => { mac.Setup().Install(request!); Finish(mac); });

@@ -27,6 +27,8 @@ internal sealed record SetupRequest(uint OwnerUserId, Guid Deployment, string Pr
             Take("--approval-key"), Port("--sender-port"), Port("--database-port"));
         if (values.Count != 0) throw Wrong();
         request.Check();
+        // Apply the Worker's rule only to new installs so older records can still be removed.
+        if (!WorkerName(request.Provider) || !WorkerName(request.Model)) throw new SetupException("The provider or the model is not valid.");
         return request;
     }
 
@@ -41,6 +43,8 @@ internal sealed record SetupRequest(uint OwnerUserId, Guid Deployment, string Pr
         if (!ValidPort(SenderPort) || !ValidPort(DatabasePort) || SenderPort == DatabasePort)
             throw new SetupException("The two ports must be different and between 1024 and 65535.");
     }
+
+    private static bool WorkerName(string name) => char.IsAsciiLetterOrDigit(name[0]) && !name.Contains('/');
 
     private static SetupException Wrong() => new("Usage: " + Usage);
     private static bool ValidPort(int port) => port is >= 1024 and <= 65535;

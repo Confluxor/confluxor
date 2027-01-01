@@ -12,14 +12,14 @@ internal sealed record SenderFacts(SetupLayout At, SetupRequest Request, uint Se
     byte[] DatabaseAuthority, byte[] Library, byte[] Root, DateTimeOffset Now);
 
 /// <summary>
-/// The sender's private files, its public route, and the token that the Worker gets later. The setup runs as root and may not
+/// The sender's private files, its public route, and the owner's handover files. The setup runs as root and may not
 /// load the Worker, so it writes the Worker's formats itself. The order of the names matters, because the Worker compares
 /// hashes of the same text. SenderSettingsChecks holds every format against the Worker's own code.
 /// </summary>
 /// <param name="Private">Files in the sender's own folder, which hold its secrets.</param>
 /// <param name="RouteSha256">The route's lasting identity, which the guard signs.</param>
 internal sealed record SenderFiles(IReadOnlyList<(string Name, byte[] Contents)> Private, byte[] Route, string RouteSha256,
-    string SettingsSha256, string TransportSha256, byte[] HandoffToken)
+    string SettingsSha256, string TransportSha256, byte[] HandoffToken, byte[] DatabaseVerifier)
 {
     internal const string TransportFolder = "transport", LibraryName = "bridge.dylib", RootName = "root.der";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -37,6 +37,7 @@ internal sealed record SenderFiles(IReadOnlyList<(string Name, byte[] Contents)>
         using var listener = Listener(listenerKey, since);
         string listenerPassword = Secret(), listenerSha256 = Hash(listener.RawData), epoch = Guid.NewGuid().ToString("D");
         var token = Encoding.ASCII.GetBytes(Secret());
+        var password = Encoding.ASCII.GetBytes(Secret());
         var installation = new { request.Deployment, request.Profile };
 
         // The owner's agreed limits for one personal Build.
@@ -90,11 +91,23 @@ internal sealed record SenderFiles(IReadOnlyList<(string Name, byte[] Contents)>
             ("listener.pem", Encoding.ASCII.GetBytes(listener.ExportCertificatePem() + "\n")),
             ("listener.p12", listener.Export(X509ContentType.Pkcs12, listenerPassword)), ("listener-password", Encoding.ASCII.GetBytes(listenerPassword)),
             ("authorization.der", authority), ("permit-authority.pkcs8", permits.ExportPkcs8PrivateKey()), ("handoff-token.sha256", SHA256.HashData(token)),
-            // The next part of the installer gives this password to the database.
-            ("database-password", Encoding.ASCII.GetBytes(Secret())), ("database-ca.pem", facts.DatabaseAuthority),
+            // Only the sender gets the password. The owner gets its PostgreSQL verifier.
+            ("database-password", password), ("database-ca.pem", facts.DatabaseAuthority),
             ($"{TransportFolder}/{LibraryName}", facts.Library), ($"{TransportFolder}/{RootName}", facts.Root),
             ($"{TransportFolder}/selection.json", selection)
-        ], route, lasting, Hash(receiver), Hash(selection), token);
+        ], route, lasting, Hash(receiver), Hash(selection), token, Encoding.ASCII.GetBytes(CreateVerifier(password, RandomNumberGenerator.GetBytes(16))));
+    }
+
+    internal static string CreateVerifier(byte[] password, byte[] salt)
+    {
+        var salted = Rfc2898DeriveBytes.Pbkdf2(password, salt, 4096, HashAlgorithmName.SHA256, 32);
+        try
+        {
+            var storedKey = SHA256.HashData(HMACSHA256.HashData(salted, "Client Key"u8));
+            var serverKey = HMACSHA256.HashData(salted, "Server Key"u8);
+            return $"SCRAM-SHA-256$4096:{Convert.ToBase64String(salt)}${Convert.ToBase64String(storedKey)}:{Convert.ToBase64String(serverKey)}";
+        }
+        finally { CryptographicOperations.ZeroMemory(salted); }
     }
 
     /// <summary>Only the certificate itself, so that a key in the same file is never copied. Null when it cannot sign the database's.</summary>

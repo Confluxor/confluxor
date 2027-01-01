@@ -227,7 +227,7 @@ internal sealed partial class SenderSetup(SetupLayout at, MacTool run, uint inst
             Notes.Add($"Time Machine was not told to leave out {at.Root}. Never restore that folder from a backup.");
     }
 
-    // Call this only where no other account can enter. -h is a second protection: a link itself is given away, not what it names.
+    // Only root may change entries in the parent folder. -h is a second protection: a link itself is given away, not what it names.
     private void GiveTo(uint account, string folder)
     {
         if (run("/usr/sbin/chown", "-h", FormattableString.Invariant($"{account}:{account}"), folder).Code != 0)
