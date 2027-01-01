@@ -27,10 +27,13 @@ internal sealed partial class SenderSetup
         var record = Load() ?? throw new SetupException("ChatGPT is not set up on this Mac.");
         if (record.State == SetupRecord.Ready) throw new SetupException("The setup is already finished.");
         if (record.State is not (SetupRecord.GuardReady or SetupRecord.Finishing)) throw new SetupException("The setup did not finish. Run uninstall, then install again.");
+        if (record.Version != SetupRecord.Current) throw new SetupException("This setup was made by an earlier version, whose certificate list is not renewed. Uninstall, and set ChatGPT up again.");
         RequireNotStopped();
         CheckPackage();
-        var (library, root, revocations) = ReadTransport();
+        var (library, root) = ReadTransport();
         CheckNetworkLimit(record);
+        RequireFreshLists();
+        RequireNotStopped(); // The refresh can take minutes, and the emergency stop does not wait for this command.
         if (record.State == SetupRecord.Finishing) record = PutBack(record); // An earlier try can have stopped anywhere.
         if (!Free(record.Request.SenderPort)) throw new SetupException($"Port {record.Request.SenderPort} is in use.");
         TryNetworkLimit(record);
@@ -39,7 +42,7 @@ internal sealed partial class SenderSetup
         var key = ReadProofKey();
         var account = CheckProof(record, key, measured, SetupFiles.NoRoute, account: null);
         var files = SenderFiles.Make(new(at, record.Request, record.SenderUserId, account, Ledger(), key, measured.Guard, measured.Sender,
-            measured.TlsHelper, measured.NetworkLimit, database, library, root, revocations, DateTimeOffset.UtcNow));
+            measured.TlsHelper, measured.NetworkLimit, database, library, root, DateTimeOffset.UtcNow));
 
         record = record with { State = SetupRecord.Finishing };
         try
@@ -111,15 +114,15 @@ internal sealed partial class SenderSetup
                 $"If the stop is over, run: sudo launchctl enable {InstalledServices.Target(service)}");
     }
 
-    private (byte[] Library, byte[] Root, byte[] Revocations) ReadTransport()
+    private (byte[] Library, byte[] Root) ReadTransport()
     {
         try
         {
             byte[] Read(string name) => PosixPrivateStorage.ReadInstallerFile(Path.Combine(at.PackagedTransport, name), MaximumTransportBytes, installer);
-            return (Read(SenderFiles.LibraryName), Read(SenderFiles.RootName), Read(SenderFiles.RevocationsName));
+            return (Read(SenderFiles.LibraryName), Read(SenderFiles.RootName));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { throw new SetupException("The installed Confluxor package has no HTTPS library or no certificate lists, so the sender cannot be set up yet."); }
+        { throw new SetupException("The installed Confluxor package has no HTTPS library or no root certificate, so the sender cannot be set up yet."); }
     }
 
     private void CheckNetworkLimit(SetupRecord record)

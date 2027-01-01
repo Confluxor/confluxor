@@ -4,13 +4,14 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Confluxor.CredentialGuard;
 using Confluxor.SenderSetup;
 using Confluxor.Worker.Inference;
 using Confluxor.Worker.Management;
 using System.Xml.Linq;
 
-// Usage: FIXTURE simulated|setup-interrupted|removal-interrupted|finish, or FIXTURE finish|removal-failure|power-failure-before|power-failure-after (a stop in the middle of the finish, and then a new finish or a removal), or FIXTURE real-macos GUARD-FOLDER PROBE. The parts do not depend on each other.
+// Usage: FIXTURE simulated|setup-interrupted|removal-interrupted|finish, or FIXTURE finish|removal-failure|power-failure-before|power-failure-after (a stop in the middle of the finish, and then a new finish or a removal), or FIXTURE lists, or FIXTURE real-lists REFRESH-FOLDER PROBE FILE-PROBE, or FIXTURE real-macos GUARD-FOLDER PROBE. The parts do not depend on each other.
 var fixture = args[0];
 int passed = 0, failed = 0, folders = 0;
 using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -26,6 +27,8 @@ var request = Try(() => SetupRequest.Parse(arguments, PretendMac.Owner));
 
 switch (args[1])
 {
+    case "lists": Lists(); ListsRefusals(); FirstRefresh(); ListsRemoval(); EarlierSetup(); ListsStatus(); break;
+    case "real-lists": RealListsLimit(args[2], args[3], args[4]); break;
     case "simulated": Values(); Installed(); Refusals(); Strangers(); Removal(); OneAtATime(); break;
     case "setup-interrupted": SetupInterruptions(); break;
     case "removal-interrupted": RemovalInterruptions(); break;
@@ -103,12 +106,12 @@ void Installed()
     var sender = Json(at.SenderSettings);
     Check("the sender gets its settings", Text(sender, "purpose") == "confluxor-personal-sender-service-v1" && Text(sender, "deployment") == deployment.ToString() &&
         Text(sender, "senderDirectory") == at.SenderHome && Text(sender, "guardSocketDirectory") == at.GuardSocketFolder);
-    Check("only the guard runs", mac.Loaded.SetEquals(["system/" + InstalledServices.Guard]) && !File.Exists(at.ServiceFile(InstalledServices.Sender)));
+    Check("only the guard and the refresh of the lists run", mac.Loaded.SetEquals(["system/" + InstalledServices.Guard, "system/" + InstalledServices.Lists]) && !File.Exists(at.ServiceFile(InstalledServices.Sender)));
     if (OperatingSystem.IsMacOS()) Check("macOS accepts the service file", Exit("/usr/bin/plutil", "-lint", "-s", at.ServiceFile(InstalledServices.Guard)) == 0);
     Check("Time Machine leaves the folder out", mac.Commands.Contains("/usr/bin/tmutil addexclusion " + at.Root));
     var picture = mac.Picture();
     Check("a second setup is refused", Refused(() => mac.Setup().Install(request!)) && mac.Picture() == picture);
-    Check("the status names both services", mac.Setup().Status() is [var line, var one, var two] && line.Contains("guard is set up", StringComparison.Ordinal) &&
+    Check("the status names all services", mac.Setup().Status() is [var line, var one, var two, var three, _] && three.EndsWith(": loaded", StringComparison.Ordinal) && line.Contains("guard is set up", StringComparison.Ordinal) &&
         one.EndsWith("not loaded", StringComparison.Ordinal) && two.EndsWith(": loaded", StringComparison.Ordinal));
     Works("the removal finishes", () => mac.Setup().Uninstall());
     Check("the removal leaves the Mac as it was", Same(mac, before));
@@ -439,7 +442,7 @@ void Removal()
             mac.Off.Add(InstalledServices.Guard); // So it cannot start again.
         };
         Check("the owner hears that the guard did not start again after a late sign-in", Refused(() => mac.Setup().Uninstall(), "did not start again") &&
-            mac.Loaded.Count == 0 && Text(Json(mac.At.Record), "state") == "guard-ready");
+            !mac.Loaded.Contains("system/" + InstalledServices.Guard) && Text(Json(mac.At.Record), "state") == "guard-ready");
         Check("the next removal says what to do when the guard does not run", Refused(() => mac.Setup().Uninstall(), "switched off, so it cannot sign out"));
         Works("the owner can still remove the setup", () => mac.Setup().Uninstall(leaveSession: true));
     }
@@ -518,7 +521,7 @@ void Finished()
     Works("the first sign-in is finished", () => setup.Finish(databaseCa));
     Check("the setup keeps the lock during every command of the finish", mac.Commands.Count > 10 && mac.Unlocked == 0);
     Check("the record says that everything is ready", Text(Json(at.Record), "state") == "ready");
-    Check("the status says that the Worker is still missing", mac.Setup().Status() is [var line, var one, var two] && line.Contains("Worker is not connected", StringComparison.Ordinal) &&
+    Check("the status says that the Worker is still missing", mac.Setup().Status() is [var line, var one, var two, _, _] && line.Contains("Worker is not connected", StringComparison.Ordinal) &&
         one.EndsWith(": loaded", StringComparison.Ordinal) && two.EndsWith(": loaded", StringComparison.Ordinal));
     var route = Json(at.Route);
     Check("the route is public and only the administrator changes it", ModeOf(at.Route) == "644" && !mac.Owners.ContainsKey(at.Route));
@@ -526,7 +529,7 @@ void Finished()
         Text(route.GetProperty("sender"), "senderUid") == "499" && Text(route.GetProperty("sender"), "workerUid") == "501" && Text(route, "port") == $"{senderPort}");
     Check("the guard now signs for the real route", RouteOf(mac) is { Length: 64 } real && real != SetupFiles.NoRoute && real.All(char.IsAsciiHexDigitUpper) && ModeOf(at.GuardSettings) == "644");
     string[] expected = ["authorization.der", "configuration.json", "database-ca.pem", "database-password", "handoff-token.sha256", "listener-password", "listener.p12",
-        "listener.pem", "native-receiver.json", "permit-authority.pkcs8", "socket/receiver.sock", "transport/bridge.dylib", "transport/revocations.pem", "transport/root.der", "transport/selection.json"];
+        "listener.pem", "native-receiver.json", "permit-authority.pkcs8", "socket/receiver.sock", "transport/bridge.dylib", "transport/root.der", "transport/selection.json"];
     Check("the sender has exactly its files", SenderFilesOf(mac).SequenceEqual(expected));
     Check("every file of the sender is private to it", expected.Where(name => name != "socket/receiver.sock").All(name => ModeOf(Path.Combine(at.SenderHome, name)) == "600" &&
         mac.Owners.GetValueOrDefault(Path.Combine(at.StagedSender, name)) == "499:499"));
@@ -592,8 +595,8 @@ void FinishRefusals()
         ("a changed network limit", "network limit", mac => File.AppendAllText(mac.At.NetworkLimit, "(allow network*)\n")),
         ("a sender that refuses its files", "refused its own files", mac => mac.SenderAccepts = false),
         ("a sender that does not start", "sender did not start", mac => mac.SenderStarts = false),
-        ("a package without the HTTPS library", "certificate lists", mac => File.Delete(Path.Combine(mac.At.PackagedTransport, "bridge.dylib"))),
-        ("a package without a revocation list", "certificate lists", mac => File.Delete(Path.Combine(mac.At.PackagedTransport, "revocations.pem"))),
+        ("a package without the HTTPS library", "HTTPS library", mac => File.Delete(Path.Combine(mac.At.PackagedTransport, "bridge.dylib"))),
+        ("a package without the root certificate", "root certificate", mac => File.Delete(Path.Combine(mac.At.PackagedTransport, "root.der"))),
         ("an HTTPS library that others can change", "others can change it", mac => File.SetUnixFileMode(Path.Combine(mac.At.PackagedTransport, "bridge.dylib"), PretendMac.Mode("666"))),
         ("an emergency stop", "emergency stop", mac => File.WriteAllText(mac.At.Withdrawn, "")),
         ("a sender that was switched off", "switched off", mac => mac.Off.Add(InstalledServices.Sender)),
@@ -751,14 +754,14 @@ void FinishInterruptions(string kind, bool remove)
                 if (kind == "failure" && !remove)
                 {
                     // Either everything is as before, or the step did not matter and the sender runs.
-                    var clean = stopped ? Restored(mac, ready) && RouteOf(mac) == SetupFiles.NoRoute : mac.Loaded.Count == 2;
+                    var clean = stopped ? Restored(mac, ready) && RouteOf(mac) == SetupFiles.NoRoute : mac.Loaded.Count == 3;
                     if (!clean) { Console.WriteLine($"  a {kind} at step {step} left something"); continue; }
                 }
                 if (remove)
                 {
                     if (Try2(() => Uninstall(mac)) && Same(mac, empty)) removed++; else Console.WriteLine($"  after a {kind} at step {step}, the removal left something");
                 }
-                else if (Text(Json(mac.At.Record), "state") == "ready" && mac.Loaded.Count == 2 || Try2(() => Finish(mac)) && mac.Loaded.Count == 2 && Text(Json(mac.At.Record), "state") == "ready") again++;
+                else if (Text(Json(mac.At.Record), "state") == "ready" && mac.Loaded.Count == 3 || Try2(() => Finish(mac)) && mac.Loaded.Count == 3 && Text(Json(mac.At.Record), "state") == "ready") again++;
                 else Console.WriteLine($"  after a {kind} at step {step}, the finish does not work again");
             }
         Check($"after a {kind} at any of {tried} steps, " + (remove ? "the setup can be removed" : "finish works again"), steps > 60 && tried > 20 && again + removed == tried);
@@ -779,7 +782,7 @@ void OneAtATime()
     using (InstalledServices.TryLock(mac.Lock) ?? throw new InvalidOperationException())
     {
         Check("a removal is refused while another command runs", Refused(() => mac.Setup().Uninstall(), "Another command") && mac.Commands.Count == 0 && mac.Picture() == picture);
-        Check("the status needs no lock", mac.Setup().Status().Count == 3);
+        Check("the status needs no lock", mac.Setup().Status().Count == 5);
     }
     mac.Unlocked = 0;
     mac.Commands.Clear();
@@ -790,6 +793,295 @@ void OneAtATime()
     File.SetUnixFileMode(mac.Lock, PretendMac.Mode("644"));
     mac.Commands.Clear();
     Check("a lock that others can open is refused", Refused(() => mac.Setup().Install(request!), "cannot be used") && mac.Commands.Count == 0);
+}
+
+// The setup makes the folder, fetches the lists once, and lets macOS refresh them.
+void Lists()
+{
+    using var mac = NewMac();
+    var at = mac.At;
+    var setup = mac.Setup();
+    Works("a setup for the lists' check", () => setup.Install(request!));
+    foreach (var folder in new[] { at.Lists, at.ListsPrograms }) Folder(mac, folder, "755", null);
+    foreach (var file in new[] { at.ListsLimit, at.ServiceFile(InstalledServices.Lists) })
+        Check("only the administrator changes " + Path.GetFileName(file), ModeOf(file) == "644" && !mac.Owners.ContainsKey(file));
+    Check("the refresh program can run", ModeOf(at.ListsProgram) == "755" && !mac.Owners.ContainsKey(at.ListsProgram));
+    Check("the log of the refresh belongs to the administrator", ModeOf(at.ListsLog) == "600" && !mac.Owners.ContainsKey(at.ListsLog));
+    Check("the guard is told where the lists are", Text(Json(at.GuardSettings), "revocationListDirectory") == at.Lists);
+    Check("the setup runs the first refresh itself, without a note", mac.Refreshes == 1 && !setup.Notes.Any(note => note.Contains("list", StringComparison.Ordinal)));
+
+    var plist = File.Exists(at.ServiceFile(InstalledServices.Lists)) ? XDocument.Load(at.ServiceFile(InstalledServices.Lists)).Root!.Element("dict")!.Elements().Chunk(2).ToDictionary(pair => pair[0].Value, pair => pair[1]) : [];
+    string Value(string name) => plist.TryGetValue(name, out var value) ? value.ToString(SaveOptions.DisableFormatting) : "";
+    Check("macOS refreshes four times a day by the clock, because a missed time then runs after sleep", plist.TryGetValue("StartCalendarInterval", out var times) && !plist.ContainsKey("StartInterval") &&
+        times.Elements("dict").Select(time => string.Join(' ', time.Elements().Select(part => part.Value))).SequenceEqual(["Hour 0 Minute 0", "Hour 6 Minute 0", "Hour 12 Minute 0", "Hour 18 Minute 0"]));
+    Check("macOS tries again after a failure, 30 minutes later", Value("KeepAlive") == "<dict><key>SuccessfulExit</key><false /></dict>" && Value("ThrottleInterval") == "<integer>1800</integer>");
+    Check("macOS refreshes when the Mac starts", Value("RunAtLoad") == "<true />");
+    Check("the refresh runs as root", plist.Count > 0 && !plist.ContainsKey("UserName") && !plist.ContainsKey("GroupName"));
+    Check("macOS runs exactly the installed program inside its limit", plist.TryGetValue("ProgramArguments", out var program) &&
+        program.Elements().Select(part => part.Value).SequenceEqual(["/usr/bin/sandbox-exec", "-f", at.ListsLimit, at.ListsProgram, at.Lists]));
+    Check("the refresh has no .NET diagnostics", Value("EnvironmentVariables").Contains("<key>DOTNET_EnableDiagnostics</key><string>0</string>", StringComparison.Ordinal));
+    if (OperatingSystem.IsMacOS()) Check("macOS accepts the service file of the refresh", Exit("/usr/bin/plutil", "-lint", "-s", at.ServiceFile(InstalledServices.Lists)) == 0);
+
+    int Order(string part) => mac.Commands.FindIndex(ran => ran.Contains(part, StringComparison.Ordinal));
+    Check("the lists come before the guard starts", Order(at.ListsProgram) >= 0 && Order(at.ListsProgram) < Order("bootstrap system " + at.ServiceFile(InstalledServices.Guard)));
+
+    var before = Directory.GetFiles(at.Lists);
+    Works("a finish for the lists' check", () => Finish(mac));
+    var selection = Json(Path.Combine(at.SenderHome, "transport/selection.json"));
+    Check("the sender is told where the lists are, and gets no fixed one", Text(selection, "version") == "2" && Text(selection, "revocationLists") == at.Lists && Text(selection, "revocationsSha256") is null &&
+        !File.Exists(Path.Combine(at.SenderHome, "transport/revocations.pem")));
+    Check("the finish refreshes the lists again, and the guard keeps the folder", mac.Refreshes == 2 && Text(Json(at.GuardSettings), "revocationListDirectory") == at.Lists);
+
+    // An emergency stop switches off the other two. The guard still needs the lists to end the session at OpenAI.
+    foreach (var service in new[] { InstalledServices.Guard, InstalledServices.Sender }) { mac.Off.Add(service); mac.Run("/bin/launchctl", "bootout", InstalledServices.Target(service)); }
+    Check("the refresh goes on after an emergency stop", mac.Loaded.SetEquals(["system/" + InstalledServices.Lists]) && before.Length > 0 && before.All(File.Exists));
+}
+
+void ListsRefusals()
+{
+    foreach (var (name, change) in new (string, Action<PretendMac>)[]
+    {
+        ("a package without the refresh program", mac => File.Delete(Path.Combine(mac.At.Package, SetupLayout.ListsFolderName, SetupLayout.ListsProgramName))),
+        ("a refresh program that cannot run", mac => File.SetUnixFileMode(Path.Combine(mac.At.Package, SetupLayout.ListsFolderName, SetupLayout.ListsProgramName), PretendMac.Mode("644"))),
+        ("an existing service file of the refresh", mac => File.WriteAllText(mac.At.ServiceFile(InstalledServices.Lists), "")),
+        ("a loaded refresh", mac => mac.Loaded.Add("system/" + InstalledServices.Lists)),
+        ("a refresh that was switched off", mac => mac.Off.Add(InstalledServices.Lists))
+    })
+    {
+        using var mac = NewMac();
+        change(mac);
+        var before = mac.Picture();
+        Check("refused without a change: " + name, Refused(() => mac.Setup().Install(request!)) && mac.Picture() == before && Harmless(mac.Commands));
+    }
+    using (var mac = NewMac())
+    {
+        mac.ListsStart = false;
+        var before = mac.Picture();
+        Check("undone: a refresh that macOS does not take", Refused(() => mac.Setup().Install(request!), "refresh") && Same(mac, before));
+    }
+    using (var mac = Guarded())
+    {
+        mac.Off.Add(InstalledServices.Lists);
+        var before = mac.Picture();
+        Check("not finished: a refresh that was switched off", Refused(() => Finish(mac), "switched off") && mac.Picture() == before);
+    }
+}
+
+void FirstRefresh()
+{
+    // 1 to 3 are the program's own answers. -1 means that it did not end in time or could not start.
+    foreach (var code in new[] { 1, 2, 3, -1 })
+    {
+        using var mac = NewMac();
+        mac.Refresh = _ => code;
+        var setup = mac.Setup();
+        Works($"the setup stays when the first refresh answers {code}", () => setup.Install(request!));
+        Check($"the guard and the regular refresh run after {code}", Text(Json(mac.At.Record), "state") == "guard-ready" && mac.Loaded.SetEquals(["system/" + InstalledServices.Guard, "system/" + InstalledServices.Lists]));
+        Check($"the administrator hears about {code} and what happens next", setup.Notes.Any(note => note.Contains("certificate lists", StringComparison.Ordinal) && note.Contains("30 minutes", StringComparison.Ordinal) && note.Contains("sign", StringComparison.Ordinal)));
+        var before = mac.Picture();
+        mac.Commands.Clear();
+        Check($"not finished: a refresh that answers {code}", Refused(() => Finish(mac), code == 3 ? "still running" : "certificate lists") && mac.Picture() == before && mac.Proofs == 0 &&
+            !mac.Commands.Any(ran => ran.StartsWith("/bin/launchctl boot", StringComparison.Ordinal) || ran.StartsWith("/usr/bin/sudo", StringComparison.Ordinal)));
+        mac.Refresh = _ => 0;
+        Works($"the finish works when the lists are there after {code}", () => Finish(mac));
+    }
+    using (var mac = Guarded())
+    {
+        mac.Refresh = number => number < 4 ? 3 : 0; // macOS's own refresh ends in the meantime.
+        Works("the finish waits for a refresh that is just running", () => mac.Setup(5).Finish(databaseCa));
+        Check("and then refreshes by itself", mac.Refreshes == 4);
+    }
+    using (var mac = Guarded())
+    {
+        mac.SenderStarts = false;
+        var lists = Directory.GetFileSystemEntries(mac.At.Lists).Length;
+        Check("a finish that is taken back keeps the lists and their refresh", Refused(() => Finish(mac)) && lists > 0 && Directory.GetFileSystemEntries(mac.At.Lists).Length == lists &&
+            mac.Loaded.Contains("system/" + InstalledServices.Lists));
+    }
+    using (var mac = Guarded())
+    {
+        // A refresh can take minutes, and the emergency stop does not wait for another command.
+        mac.Refresh = _ => { File.WriteAllText(mac.At.Withdrawn, ""); return 0; };
+        mac.Commands.Clear();
+        Check("an emergency stop during the refresh ends the finish before it changes anything", Refused(() => Finish(mac), "emergency stop") && File.Exists(mac.At.Withdrawn) &&
+            !mac.Commands.Any(ran => ran.StartsWith("/bin/launchctl boot", StringComparison.Ordinal) || ran.StartsWith("/usr/bin/sudo", StringComparison.Ordinal)));
+    }
+    using (var mac = NewMac())
+    {
+        int quick = 0, patient = 0;
+        (int, string) Count(ref int counter, string program, string[] command) { counter++; return mac.Run(program, command); }
+        new SenderSetup(mac.At, (program, command) => Count(ref quick, program, command), PosixPrivateStorage.User, TimeSpan.FromSeconds(0.15), PretendMac.Self,
+            (program, command) => Count(ref patient, program, command)).Install(request!);
+        Check("only the refresh gets the longer time that it can need", patient == 1 && quick > 30);
+    }
+}
+
+void ListsRemoval()
+{
+    using (var mac = NewMac())
+    {
+        var before = mac.Picture();
+        Works("a setup for a removal during a refresh", () => mac.Setup().Install(request!));
+        var inside = Path.Combine(mac.At.Lists, "refresh.lock");
+        if (!File.Exists(inside)) { Check("the refresh left its lock", false); return; }
+        using (new FileStream(inside, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Check("a removal waits for a refresh that still runs, and says so", Refused(() => mac.Setup().Uninstall(), "refresh"));
+            Check("the folder is still there, and the record too", Directory.Exists(mac.At.Lists) && File.Exists(mac.At.Record));
+        }
+        Works("the removal works when the refresh has ended", () => mac.Setup().Uninstall());
+        Check("nothing is left of the lists", Same(mac, before));
+    }
+    // A killed setup can leave a refresh that has only begun to start, so it has made no lock yet.
+    using (var mac = NewMac())
+    {
+        var before = mac.Picture();
+        Works("a setup for a removal while a refresh starts", () => mac.Setup().Install(request!));
+        var inside = Path.Combine(mac.At.Lists, "refresh.lock");
+        File.Delete(inside);
+        int tries = 0, started = 0, open = 0;
+        mac.Meanwhile = () =>
+        {
+            if (!File.Exists(mac.At.Record) || Text(Json(mac.At.Record), "state") != "removing" || !Directory.Exists(mac.At.Root)) return;
+            tries++;
+            if (mac.Commands[^1].StartsWith("/usr/bin/chflags", StringComparison.Ordinal) && Directory.Exists(mac.At.Lists)) open++;
+            try { using var refresh = new FileStream(inside, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); started++; }
+            catch (IOException) { }
+        };
+        Works("a removal while a refresh starts", () => mac.Setup().Uninstall());
+        Check("no refresh can start once the removal has begun", tries > 5 && started == 0);
+        Check("the refresh's folder is closed before its lock is deleted", tries > 5 && open == 0);
+        mac.Meanwhile = null;
+        Check("nothing is left after a refresh that could not start", Same(mac, before));
+    }
+    using (var mac = NewMac())
+    {
+        Works("a setup for the new lock's check", () => mac.Setup().Install(request!));
+        var inside = Path.Combine(mac.At.Lists, "refresh.lock");
+        File.Delete(inside);
+        var mode = "";
+        mac.Meanwhile = () => { if (mode.Length == 0 && File.Exists(inside)) mode = ModeOf(inside); };
+        Works("a removal for the new lock's check", () => mac.Setup().Uninstall());
+        Check("no other account can hold the removal's lock", mode == "600");
+    }
+    using (var mac = Guarded())
+    {
+        mac.Commands.Clear();
+        Works("a removal for the order's check", () => mac.Setup().Uninstall());
+        int stopped = mac.Commands.IndexOf("/bin/launchctl bootout system/" + InstalledServices.Lists), gone = mac.Commands.LastIndexOf("/bin/launchctl print system/" + InstalledServices.Lists),
+            files = mac.Commands.FindIndex(ran => ran.StartsWith("/usr/bin/chflags", StringComparison.Ordinal));
+        Check("the refresh has ended before the folder is deleted", stopped >= 0 && stopped < gone && gone < files);
+    }
+}
+
+// A setup by the version before the lists: no refresh, one fixed list, and the record's version 1.
+void EarlierSetup()
+{
+    foreach (var state in new[] { "guard-ready", "finishing", "ready" })
+    {
+        using var mac = NewMac();
+        var before = mac.Picture();
+        Works("a setup for the earlier version's check", () => { mac.Setup().Install(request!); if (state != "guard-ready") Finish(mac); });
+        mac.Run("/bin/launchctl", "bootout", InstalledServices.Target(InstalledServices.Lists));
+        foreach (var file in new[] { mac.At.ServiceFile(InstalledServices.Lists), mac.At.ListsLimit, mac.At.ListsLog }) File.Delete(file);
+        foreach (var folder in new[] { mac.At.ListsPrograms, mac.At.Lists }) if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        Directory.CreateDirectory(mac.At.Lists);
+        var record = JsonNode.Parse(File.ReadAllText(mac.At.Record))!;
+        record["version"] = 1;
+        record["state"] = state;
+        File.WriteAllText(mac.At.Record, record.ToJsonString());
+        var picture = mac.Picture();
+        Check($"the status of an earlier setup says that its list is not renewed ({state})", mac.Setup().Status() is { Count: 5 } lines && lines[4].Contains("fixed", StringComparison.Ordinal));
+        Check($"an earlier setup is not finished by this version ({state})", Refused(() => Finish(mac), state == "ready" ? "already" : "earlier version") && mac.Picture() == picture);
+        Works($"an earlier setup can be removed ({state})", () => mac.Setup().Uninstall());
+        Check($"nothing is left of an earlier setup ({state})", Same(mac, before));
+    }
+    using var now = Guarded();
+    Check("a new setup has the new version", Text(Json(now.At.Record), "version") == "2");
+}
+
+void ListsStatus()
+{
+    using (var half = NewMac())
+    {
+        half.CrashBefore = 40; // After the record, and before the guard is ready.
+        Check("an unfinished setup says nothing about lists", Crashed(() => Install(half)) && half.Setup().Status() is { Count: 4 });
+    }
+    using var mac = Guarded();
+    string Line() => mac.Setup().Status()[^1];
+    foreach (var file in Directory.GetFiles(mac.At.Lists)) File.Delete(file);
+    Check("the status says that there is no list, and what that means", Line().Contains("no certificate lists", StringComparison.Ordinal) && Line().Contains("sign", StringComparison.Ordinal));
+    DateTimeOffset first = new(2100, 1, 2, 3, 4, 0, TimeSpan.Zero), later = new(2100, 5, 6, 7, 8, 0, TimeSpan.Zero);
+    mac.PutList("a", PretendMac.MadeUpList(later));
+    mac.PutList("b", PretendMac.MadeUpList(first));
+    Check("the status says until when all lists are good", Line().Contains("2 ", StringComparison.Ordinal) && Line().Contains("2100-01-02 03:04 UTC", StringComparison.Ordinal) && !Line().Contains("2100-05", StringComparison.Ordinal));
+    mac.PutList("c", PretendMac.MadeUpList(DateTimeOffset.UtcNow.AddMinutes(-5)));
+    Check("the status names an ended list", Line().Contains("2100-01-02 03:04 UTC", StringComparison.Ordinal) && Line().Contains("1 ended", StringComparison.Ordinal));
+    mac.PutList("d", [1, 2, 3]);
+    Check("the status names a damaged list", Line().Contains("1 cannot be read", StringComparison.Ordinal));
+    File.WriteAllText(Path.Combine(mac.At.Lists, new string('e', 64) + ".crl.new"), "");
+    Check("the rest of a stopped refresh is not counted", Line().Contains("1 cannot be read", StringComparison.Ordinal));
+}
+
+// macOS's real rules, tried as this user. Nothing outside this Mac is asked, and the refresh program ends before it connects.
+void RealListsLimit(string build, string probe, string fileProbe)
+{
+    using var mac = NewMac();
+    var package = Path.Combine(mac.At.Package, SetupLayout.ListsFolderName);
+    Directory.Delete(package, recursive: true);
+    if (Exit("/bin/cp", "-R", build, package) != 0) throw new InvalidOperationException();
+    // The package has .NET in the program's own folder. The limit opens no other place for it.
+    var library = Path.GetDirectoryName(typeof(object).Assembly.Location)!; // …/shared/Microsoft.NETCore.App/VERSION
+    string dotnet = Path.GetFullPath(Path.Combine(library, "../../..")), runtime = Path.Combine(mac.At.ListsPrograms, "dotnet");
+    foreach (var part in new[] { Path.GetRelativePath(dotnet, library), Path.Combine("host/fxr", Path.GetFileName(library)) })
+    {
+        var target = Path.Combine(package, "dotnet", part);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        if (Exit("/bin/cp", "-R", Path.Combine(dotnet, part), target) != 0) throw new InvalidOperationException();
+    }
+    Works("a setup with the real refresh program", () => { mac.Setup().Install(request!); Finish(mac); });
+    if (!File.Exists(mac.At.ListsLimit)) { Check("the limit of the refresh exists", false); return; }
+    int Limited(params string[] command) => Exit("/usr/bin/env", ["-i", "HOME=/var/empty", "DOTNET_EnableDiagnostics=0", "DOTNET_ROOT=" + runtime,
+        "/usr/bin/sandbox-exec", "-f", mac.At.ListsLimit, mac.At.ListsProgram, .. command]);
+    using (new FileStream(Path.Combine(mac.At.Lists, "refresh.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        Check("the real program starts inside the limit, and sees that another refresh runs", Limited(mac.At.Lists) == 3);
+    Check("the real program refuses a missing folder inside the limit", Limited(mac.At.Lists + "x") == 2);
+
+    void Try(string tool, params (string Name, bool Open, string[] Command)[] tries)
+    {
+        File.Copy(tool, mac.At.ListsProgram, overwrite: true);
+        foreach (var (name, open, command) in tries)
+        {
+            Check($"the limit of the refresh {(open ? "allows" : "blocks")} {name}", Limited(command) == (open ? 0 : 1)); // 1 is EPERM.
+            if (!open) Check($"without the limit nothing blocks {name}", Exit(tool, command) != 1);
+        }
+    }
+    using var here = new TcpListener(IPAddress.Loopback, 0);
+    here.Start();
+    var host = MacTools.Run("/usr/sbin/scutil", "--get", "LocalHostName").Output.Trim() + ".local"; // macOS answers for its own name by itself.
+    File.Delete(mac.At.GuardSocket);
+    using var guard = Listener(mac.At.GuardSocket);
+    // 192.0.2.1 is reserved for documentation, so nothing answers there.
+    Try(probe, ("HTTPS", true, ["tcp", "192.0.2.1", "443"]), ("the plain HTTP of the lists", true, ["tcp", "192.0.2.1", "80"]), ("another port", false, ["tcp", "192.0.2.1", "22"]),
+        ("a UDP packet", false, ["udp", "192.0.2.1", "53"]), ("a program on this Mac", false, ["tcp", "127.0.0.1", $"{((IPEndPoint)here.LocalEndpoint).Port}"]), ("HTTPS on this Mac", false, ["tcp", "127.0.0.1", "443"]),
+        ("a listening port", false, ["listen", "127.0.0.1", $"{FreePort()}"]), ("the guard's socket", false, ["unix", mac.At.GuardSocket]), ("macOS's name lookup", true, ["name", host, ""]), ("another program", false, ["exec", "/usr/bin/true"]));
+    string secret = Path.Combine(mac.At.SenderHome, "database-password"), key = Path.Combine(mac.At.GuardKey, "proof-key.pub");
+    Try(fileProbe, ("a new file in the folder of the lists", true, ["write", Path.Combine(mac.At.Lists, "new")]), ("a new file beside it", false, ["write", Path.Combine(mac.At.Root, "new")]),
+        ("a new file elsewhere", false, ["write", Path.Combine(mac.Home, "new")]), ("a change of its own rules", false, ["write", mac.At.ListsLimit]), ("reading a list", true, ["read", Path.Combine(mac.At.Lists, "new")]),
+        ("reading the sender's password", false, ["read", secret]), ("reading the guard's key folder", false, ["read", key]), ("reading the Worker's token", false, ["read", mac.At.HandoffToken]),
+        ("looking into the owners' home folders", false, ["read", "/Users"]));
+    // It runs as root, so a program that took it over could otherwise do all of this.
+    string list = Path.Combine(mac.At.Lists, "new"), ledger = mac.At.KeptLedger(Guid.NewGuid());
+    File.WriteAllText(ledger, "");
+    Try(fileProbe, ("reading a kept permit ledger", false, ["read", ledger]), ("reading macOS's settings", false, ["read", "/private/etc/hosts"]), ("looking into macOS's own data", false, ["read", "/private/var/db"]),
+        ("looking into the accounts' temporary folders", false, ["read", "/private/var/folders"]), ("another way to the same data", false, ["read", "/System/Volumes/Data/private/etc/hosts"]),
+        ("a signal to another program", false, ["signal", $"{Environment.ProcessId}"]), ("setting the clock", false, ["may", "system-set-time"]), ("changing a kernel setting", false, ["may", "sysctl-write"]),
+        ("restarting the Mac", false, ["may", "system-reboot"]), ("opening a device driver", false, ["may", "iokit-open"]), ("changing the Mac's start settings", false, ["may", "nvram-set"]), ("facts about other programs", false, ["may", "process-info-pidinfo"]), ("a second process", false, ["may", "process-fork"]),
+        ("a list that everyone may read", true, ["mode", list]), ("a program that runs as root for everyone", false, ["setuid", list]), ("a lock on a list", false, ["flags", list]),
+        ("another mode of the folder", false, ["mode", mac.At.Lists]), ("a lock on the folder", false, ["flags", mac.At.Lists]), ("a link among the lists", false, ["link", list + "-link"]),
+        ("a folder among the lists", false, ["folder", list + "-folder"]), ("removing an old list", true, ["remove", list]));
+    foreach (var file in Directory.GetFileSystemEntries(mac.At.Lists)) if (Directory.Exists(file)) Directory.Delete(file); else File.Delete(file);
+    Try(fileProbe, ("removing the folder of the lists", false, ["remove-folder", mac.At.Lists]));
 }
 
 // The stand-ins must answer like macOS's own tools, or a check can pass that fails on a real Mac. These commands only read.

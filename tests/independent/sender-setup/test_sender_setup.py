@@ -16,6 +16,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 CHECKS = HERE / "SenderSetupChecks/SenderSetupChecks.csproj"
 GUARD = HERE.parents[2] / "src/Confluxor.CredentialGuard/Confluxor.CredentialGuard.csproj"
+REFRESH = HERE.parents[2] / "src/Confluxor.CertificateLists.Refresh/Confluxor.CertificateLists.Refresh.csproj"
 BUILD = ["--disable-build-servers", "-p:UseSharedCompilation=false", "-p:TreatWarningsAsErrors=true"]
 
 
@@ -25,13 +26,17 @@ class SenderSetup(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="ss-", dir="/tmp") as folder:
             fixture = Path(folder).resolve()
             checks, guard, probe = fixture / "checks", fixture / "guard", fixture / "probe"
-            parts = [["simulated"], ["setup-interrupted"], ["removal-interrupted"], ["finish"],
+            parts = [["simulated"], ["setup-interrupted"], ["removal-interrupted"], ["finish"], ["lists"],
                      *([f"{then}-{stop}"] for then in ("finish", "removal") for stop in ("failure", "power-failure-before", "power-failure-after"))]
             self.build(CHECKS, checks)
             if sys.platform == "darwin":
                 self.build(GUARD, guard)
                 subprocess.run(["/usr/bin/cc", "-Wall", "-Werror", "-o", str(probe), str(HERE / "probe.c")], check=True, timeout=120)
                 parts.append(["real-macos", str(guard), str(probe)])
+                refresh, files = fixture / "refresh", fixture / "lists-probe"
+                self.build(REFRESH, refresh)
+                subprocess.run(["/usr/bin/cc", "-Wall", "-Werror", "-o", str(files), str(HERE / "lists-probe.c")], check=True, timeout=120)
+                parts.append(["real-lists", str(refresh), str(probe), str(files)])
             else:
                 print("The real guard and the network limit need macOS, so they were not checked.")
             running = []

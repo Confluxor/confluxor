@@ -1,9 +1,11 @@
 # Stored certificate revocation lists (Refs #55)
 
 The library accepts a caller-supplied download function. The refresh command
-uses it. Nothing schedules the command yet. Only the
+uses it. The [setup](personal-sender-setup.md#the-certificate-lists) of the
+personal ChatGPT sender runs the command regularly. The
 [credential guard](personal-credential-guard.md#known-limit-certificate-revocation)
-uses the stored lists to check connections, off by default.
+and the [sender](personal-sender.md#refreshed-certificate-lists) use the stored
+lists to check connections, both only when their settings name the folder.
 
 For each certificate below the root, refresh visits the HTTP addresses accepted
 by the Worker's shared parser. It asks the shared verifier to check the signature,
@@ -68,7 +70,8 @@ The next host still runs if time remains.
 The shared reader stops at the first readable list. If that list has expired,
 it refuses the connection even if another address has a current list.
 
-The installer still needs to check ownership of the folder and its parents.
+The command does not check who owns the folder and its parents. The setup
+gives them to root, and the sender accepts only root's lists.
 OpenAI may present a different certificate later or to a different TLS client.
 If it names an unfetched list, the guard must refuse the connection until a
 refresh obtains it. The connected guard does refuse it. The command has

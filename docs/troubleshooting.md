@@ -1450,6 +1450,23 @@ older than 30 days, or OpenAI does not offer the model to this account.
 `sender-setup confirm --key FILE`, both without `sudo`, and finish again. See
 [the first sign-in](implementation/personal-sender-setup.md#the-first-sign-in).
 
+## The ChatGPT setup has no certificate lists
+
+**Symptom.** `sender-setup install` says that the certificate lists could not be
+fetched, `finish` refuses for the same reason, or `status` says that there are
+no lists that are good now. The sign-in or calls do not work.
+
+**Cause.** The Mac could not reach OpenAI's servers or the addresses of the
+lists, which use plain HTTP on port 80. A company network may block that. If
+`lists.log` shows no answer at all, the package may lack .NET in its folder
+`certificate-lists`, because the limit of the refresh lets it read no other one.
+
+**Resolution.** Check the internet connection. macOS tries again every 30 minutes,
+and `sudo cat /Library/Confluxor/ChatGPT/logs/lists.log` shows each answer. Look
+at `sender-setup status` again, and then repeat the sign-in or `finish`. If the
+service `org.confluxor.certificate-lists` is not loaded, restart the Mac. Never
+copy a list into the folder by hand.
+
 ## The ChatGPT removal does not continue
 
 **Symptom.** `sudo sender-setup uninstall` stands still, or stops because

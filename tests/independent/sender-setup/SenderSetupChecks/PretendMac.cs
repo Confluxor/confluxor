@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Confluxor.CredentialGuard;
@@ -48,6 +49,11 @@ internal sealed class PretendMac : IDisposable
     internal bool LimitHolds = true, SenderAccepts = true, SenderStarts = true;
     internal int Proofs;
     internal Action? SenderChecks;
+    /// <summary>The exit code of the program that refreshes the lists. It gets the number of the refresh, from 1.</summary>
+    internal Func<int, int> Refresh = _ => 0;
+    internal int Refreshes;
+    internal bool ListsStart = true;
+    internal static readonly byte[] CertificateList = MadeUpList(DateTimeOffset.UtcNow.AddDays(9));
     /// <summary>What another program does before each step. It has the rights of the sender's account only by agreement.</summary>
     internal Action? Meanwhile;
     private TcpListener? sender;
@@ -65,7 +71,7 @@ internal sealed class PretendMac : IDisposable
         InstalledFolder.Changing = Changing;
         Directory.CreateDirectory(Path.Combine(folder, "LaunchDaemons"));
         foreach (var (name, program) in new[] { ("guard", SetupLayout.GuardProgramName), ("sender", SetupLayout.SenderProgramName),
-            ("sender", SetupLayout.TlsHelperName), ("sender", SetupLayout.OwnerHelperName) })
+            ("sender", SetupLayout.TlsHelperName), ("sender", SetupLayout.OwnerHelperName), (SetupLayout.ListsFolderName, SetupLayout.ListsProgramName) })
         {
             var place = Path.Combine(At.Package, name);
             Directory.CreateDirectory(Path.Combine(place, "part"));
@@ -74,7 +80,7 @@ internal sealed class PretendMac : IDisposable
             File.WriteAllText(Path.Combine(place, "part", "library.dll"), name);
         }
         Directory.CreateDirectory(At.PackagedTransport);
-        foreach (var name in new[] { "bridge.dylib", "root.der", "revocations.pem" }) File.WriteAllText(Path.Combine(At.PackagedTransport, name), name);
+        foreach (var name in new[] { "bridge.dylib", "root.der" }) File.WriteAllText(Path.Combine(At.PackagedTransport, name), name);
         Home = Path.Combine(folder, "owner-home");
         Directory.CreateDirectory(Home);
         Accounts["/Users/root"] = new() { ["UniqueID"] = "0", ["NFSHomeDirectory"] = "/var/root" };
@@ -166,7 +172,7 @@ internal sealed class PretendMac : IDisposable
                 foreach (var process in started) { process.Kill(); process.WaitForExit(); }
                 if (!Loaded.Remove(target)) return (3, "");
                 if (target.EndsWith(InstalledServices.Guard, StringComparison.Ordinal)) GuardStops?.Invoke();
-                else
+                else if (target.EndsWith(InstalledServices.Sender, StringComparison.Ordinal))
                 {
                     sender?.Stop();
                     Processes.RemoveAll(process => process.Id == senderProcess); // macOS ends the service's program.
@@ -194,6 +200,11 @@ internal sealed class PretendMac : IDisposable
                         return (SenderAccepts ? 0 : 1, "");
                 }
                 goto default;
+            case ("/usr/bin/env", ["-i", "HOME=/var/empty", "DOTNET_EnableDiagnostics=0", "/usr/bin/sandbox-exec", "-f", var limit, var refresher, var folder])
+                when limit == At.ListsLimit && refresher == At.ListsProgram && folder == At.Lists:
+                var code = Refresh(++Refreshes);
+                if (code is 0 or 1) PutList(code == 0 ? "a" : "b", CertificateList);
+                return (code, code == 0 ? "auth.openai.com Saved http://lists.example/a.crl\n" : code == 1 ? "api.openai.com Failed\n" : "");
             // The real tool, but only where the sender's account may delete: in its own folder, wherever a link leads.
             case ("/usr/bin/sudo", ["-n", "-u", var user, "/bin/rm", "-rf", .. var paths]) when user == "#" + Number(SetupLayout.SenderAccount):
                 var mine = paths.Where(path => Path.Exists(Path.GetDirectoryName(path)) && (Followed(Path.GetDirectoryName(path)!) + "/").StartsWith(At.SenderHome + "/", StringComparison.Ordinal)).ToArray();
@@ -245,7 +256,8 @@ internal sealed class PretendMac : IDisposable
     {
         var values = XDocument.Parse(File.ReadAllText(file)).Root!.Element("dict")!.Elements().Chunk(2).ToDictionary(pair => pair[0].Value, pair => pair[1]);
         var label = values["Label"].Value;
-        if (Off.Contains(label) || !Loaded.Add("system/" + label)) return 5;
+        if (Off.Contains(label) || label == InstalledServices.Lists && !ListsStart || !Loaded.Add("system/" + label)) return 5;
+        if (label == InstalledServices.Lists) return 0; // It runs as root, so it has no account of its own.
         var id = Accounts["/Users/" + values["UserName"].Value]["UniqueID"];
         UserSessions.Add(id);
         foreach (var kind in new[] { "open", "locked" }) UserFolders[$"/private/var/folders/zz/{id}{kind}"] = id;
@@ -277,6 +289,26 @@ internal sealed class PretendMac : IDisposable
         foreach (var pair in values["EnvironmentVariables"].Elements().Chunk(2)) start.Environment[pair[0].Value] = pair[1].Value;
         started.Add(Process.Start(start)!);
         return 0;
+    }
+
+    /// <summary>Like the refresh program: a public file, and the lock that it leaves.</summary>
+    internal void PutList(string letter, byte[] list)
+    {
+        var file = Path.Combine(At.Lists, new string(letter[0], 64) + ".crl");
+        File.WriteAllBytes(file, list);
+        File.SetUnixFileMode(file, Mode("644"));
+        File.WriteAllText(Path.Combine(At.Lists, "refresh.lock"), "");
+        File.SetUnixFileMode(Path.Combine(At.Lists, "refresh.lock"), Mode("600"));
+    }
+
+    internal static byte[] MadeUpList(DateTimeOffset end)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var made = new CertificateRequest("CN=made-up issuer", key, HashAlgorithmName.SHA256);
+        made.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        made.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(made.PublicKey, false));
+        using var issuer = made.CreateSelfSigned(end.AddDays(-20), end.AddDays(20));
+        return new CertificateRevocationListBuilder().Build(issuer, 1, end, HashAlgorithmName.SHA256, thisUpdate: end.AddDays(-10));
     }
 
     private static int Real(string program, string[] arguments)

@@ -9,7 +9,7 @@ namespace Confluxor.SenderSetup;
 /// <summary>What the sender's files are made from: this installation, the checked proof, and what really is on this Mac.</summary>
 internal sealed record SenderFacts(SetupLayout At, SetupRequest Request, uint SenderUserId, string AccountSha256, string LedgerIdentity,
     byte[] ProofKey, string GuardSha256, string SenderSha256, string TlsHelperSha256, string NetworkLimitSha256,
-    byte[] DatabaseAuthority, byte[] Library, byte[] Root, byte[] Revocations, DateTimeOffset Now);
+    byte[] DatabaseAuthority, byte[] Library, byte[] Root, DateTimeOffset Now);
 
 /// <summary>
 /// The sender's private files, its public route, and the token that the Worker gets later. The setup runs as root and may not
@@ -21,7 +21,7 @@ internal sealed record SenderFacts(SetupLayout At, SetupRequest Request, uint Se
 internal sealed record SenderFiles(IReadOnlyList<(string Name, byte[] Contents)> Private, byte[] Route, string RouteSha256,
     string SettingsSha256, string TransportSha256, byte[] HandoffToken)
 {
-    internal const string TransportFolder = "transport", LibraryName = "bridge.dylib", RootName = "root.der", RevocationsName = "revocations.pem";
+    internal const string TransportFolder = "transport", LibraryName = "bridge.dylib", RootName = "root.der";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     /// <summary>Every private file that <see cref="Make"/> can return, so that a stopped setup can be put back.</summary>
@@ -82,7 +82,7 @@ internal sealed record SenderFiles(IReadOnlyList<(string Name, byte[] Contents)>
         }));
         var selection = Write(new
         {
-            Version = 1, LibrarySha256 = Hash(facts.Library), RootSha256 = Hash(facts.Root), RevocationsSha256 = Hash(facts.Revocations)
+            Version = 2, LibrarySha256 = Hash(facts.Library), RootSha256 = Hash(facts.Root), RevocationLists = at.Lists
         });
         return new(
         [
@@ -93,7 +93,7 @@ internal sealed record SenderFiles(IReadOnlyList<(string Name, byte[] Contents)>
             // The next part of the installer gives this password to the database.
             ("database-password", Encoding.ASCII.GetBytes(Secret())), ("database-ca.pem", facts.DatabaseAuthority),
             ($"{TransportFolder}/{LibraryName}", facts.Library), ($"{TransportFolder}/{RootName}", facts.Root),
-            ($"{TransportFolder}/{RevocationsName}", facts.Revocations), ($"{TransportFolder}/selection.json", selection)
+            ($"{TransportFolder}/selection.json", selection)
         ], route, lasting, Hash(receiver), Hash(selection), token);
     }
 
