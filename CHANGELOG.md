@@ -1,5 +1,6 @@
 # Changelog
 
+- Let a Mac installation choose the revocation list download for its installed Worker (Refs #46). With `"chatGptRevocationDownload": true` in the pinned engineering selection, Host starts the Worker's service with `CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled`, so the Worker's own renewal of a ChatGPT sign-in can check the issuers' lists without a shell export. It is off by default, needs the single personal catalogue receiver, and a switch to Build cannot change it. Tested with a made-up profile on macOS. A real installation and a real renewal are not tested yet. [How to choose it](docs/deployment/personal-managed-engineering.md#chatgpt-sign-in-renewal)
 - Evaluate the four function lookups of the runtime schema check once per query instead of once
   per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
   publication window before the Git push started (V08 AT03 and AT06).
