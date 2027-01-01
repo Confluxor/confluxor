@@ -164,7 +164,7 @@ def inventory(suite, python):
                 {"checks": r"Owner commands: (32) passed, 0 failed\."}, "offline", ("dotnet",))
     # With the exact built HTTPS library it has three more checks. That run is manual, so the library is left out here.
     yield suite("v1-sender-settings", ["env", "-u", "CONFLUXOR_HTTPS_LIBRARY", *python, SENDER_SETTINGS],
-                {"checks": r"Sender settings: (35) passed, 0 failed\."}, "local integration", ("dotnet", "env"))
+                {"checks": r"Sender settings: (38) passed, 0 failed\."}, "local integration", ("dotnet", "env", "openssl"))
     yield suite("v1-sender-setup", python + [SENDER_SETUP],
                 {part: rf"Sender setup, {part}: ({count}) passed, 0 failed\." for part, count in SENDER_SETUP_PARTS.items()},
                 "local integration", ("dotnet", "cc"))

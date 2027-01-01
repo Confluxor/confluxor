@@ -127,6 +127,7 @@ The record is written before anything else is made, and removed last.
 - The setup trusts root. Another administrator who changes these files or accounts at the same time is not held back by the lock.
 - Time Machine is told to leave the folder out. If it refuses, the setup goes on and says so. Never restore this folder from a backup: an old ledger or an old proof counter would forget what was used.
 - The network limit has one known gap. macOS's certificate service may fetch certificate data from the internet for the sender.
+- The network limit opens UDP port 42 on this Mac for the sender. .NET's TLS on macOS makes a UDP connection to `127.0.0.1:42` before it begins, only because macOS wants an address there, and sends nothing over it ([.NET's source](https://github.com/dotnet/runtime/blob/v10.0.11/src/native/libs/System.Security.Cryptography.Native.Apple/pal_networkframework.m)). Without it the sender cannot reach the database, which needs TLS 1.3. No other UDP port and no address outside this Mac is opened. If another program on this Mac listened at that port, a sender that was taken over could send it data.
 - The guard cannot connect to the real OpenAI yet, see [known limit](personal-credential-guard.md#known-limit-certificate-revocation).
 
 ## Checks
@@ -143,6 +144,6 @@ macOS's account, service and process tools are stand-ins, and the current user p
 
 The second runs the owner's commands against the guard's real parts, with stand-ins for OpenAI, the browser and the helper. The setup's proof is the guard's real one there.
 
-The third builds the Worker. The sender's and the Worker's own code must accept every file that `finish` writes and calculate the same route, and must refuse them when one value differs. On macOS it also reads a pinned file inside the network limit that the setup writes. With `CONFLUXOR_HTTPS_LIBRARY` it also runs the sender's whole check command with the real HTTPS library.
+The third builds the Worker. The sender's and the Worker's own code must accept every file that `finish` writes and calculate the same route, and must refuse them when one value differs. On macOS it also reads a pinned file inside the network limit that the setup writes, and opens the sender's TLS connection to a stand-in for the database there. That connection must fail without the rule for UDP port 42, and the addresses beside that port must stay closed. With `CONFLUXOR_HTTPS_LIBRARY` it also runs the sender's whole check command with the real HTTPS library.
 
 They do **not** show that real accounts, real services, a real restart or the macOS commands that change something behave like the stand-ins. The virtual Mac showed it for both parts. Real Touch ID, a real sign-in, a real ChatGPT call and a real Mac are still open. All three are registered: `v1-owner-commands` for macOS and Linux, `v1-sender-setup` and `v1-sender-settings` for macOS on Apple Silicon. The run with `CONFLUXOR_HTTPS_LIBRARY` is manual.

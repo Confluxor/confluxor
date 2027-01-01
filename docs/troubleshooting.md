@@ -1410,6 +1410,18 @@ older than 30 days, or OpenAI does not offer the model to this account.
 `sender-setup confirm --key FILE`, both without `sudo`, and finish again. See
 [the first sign-in](implementation/personal-sender-setup.md#the-first-sign-in).
 
+## The installed ChatGPT sender cannot reach the database
+
+**Symptom.** Every ChatGPT call fails, and PostgreSQL logs "could not accept SSL
+connection: EOF detected".
+
+**Cause.** The sender's network limit was written by a setup without the rule for
+UDP port 42 on this Mac. .NET's TLS on macOS needs that address.
+
+**Resolution.** Remove the setup and install again with the current one. Do not
+change the limit by hand, because the guard's proof and the setup compare it. See
+[the limits](implementation/personal-sender-setup.md#limits).
+
 ## The ChatGPT removal does not continue
 
 **Symptom.** `sudo sender-setup uninstall` stands still, or stops because

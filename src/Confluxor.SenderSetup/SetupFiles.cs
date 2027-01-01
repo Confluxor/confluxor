@@ -50,6 +50,8 @@ internal static class SetupFiles
         (allow network-outbound (remote unix-socket (path-literal "{at.SenderSocketFolder}/receiver.sock")))
         ;; OPEN 4: the TLS helper's one listening port
         (allow network-bind network-inbound (local tcp "localhost:{request.SenderPort}"))
+        ;; OPEN 5: an address that .NET needs for TLS to the database. It opens a UDP connection to 127.0.0.1:42 and sends nothing over it.
+        (allow network-outbound (remote udp "localhost:42"))
 
         ;; Only the sender and its TLS helper may be started.
         (allow process-exec (literal "{at.SenderProgram}") (literal "{at.TlsHelper}"))

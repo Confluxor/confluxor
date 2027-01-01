@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The sender's own .NET settings. They choose the TLS code of .NET that the network limit must let through. -->
+    <UserRuntimeConfig>$(MSBuildProjectDirectory)/../../../../src/Confluxor.Worker/runtimeconfig.template.json</UserRuntimeConfig>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../../src/Confluxor.SenderSetup/SetupFiles.cs;../../../../src/Confluxor.SenderSetup/SetupLayout.cs;../../../../src/Confluxor.SenderSetup/SetupRequest.cs;../../../../src/Confluxor.SenderSetup/SenderFiles.cs" LinkBase="Setup" />
