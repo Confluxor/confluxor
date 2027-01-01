@@ -3,6 +3,9 @@
 - Filter portal issuer scope mappings to each session or owner registration's required scopes, including the separate governance exception scope. Enforce the 16,384-byte serialized UTF-8 response limit for session and owner registrations. Add backend boundary and large-map coverage plus frontend registration-size and filtered-map checks.
 
 - Add optional per-issuer provider-to-Confluxor scope mapping in the Worker identity adapter. Exact mapped scopes are authorized after existing token verification; unmapped scopes are dropped. Console registrations retain provider scope names and are checked against the issuer map at startup. Auth0 configurations without a map retain pass-through behavior. Backend fixture checks pass. The portal applies the same map to its identity and owner scope checks. Portal unit tests pass. Normal sign-in and workspace access were tested on a live Cognito tenant in a build combined with the #85 sign-in changes, before the portal change. Owner sign-in and installation administration have not been tested live. The full repository regression has not been run locally.
+
+- Add an offline library to verify and atomically store issuer revocation lists, prevent rollback after expiry or clock changes, and distinguish save failures from download failures. Add a one-run refresh command for the two OpenAI hosts, tested only with synthetic certificates and loopback. Nothing schedules it yet (Refs #55).
+
 - Evaluate the four function lookups of the runtime schema check once per query instead of once
   per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
   publication window before the Git push started (V08 AT03 and AT06).
