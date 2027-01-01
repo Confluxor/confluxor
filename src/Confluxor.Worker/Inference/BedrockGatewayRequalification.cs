@@ -199,12 +199,13 @@ public static class BedrockGatewayRequalification
                 return Refused(BedrockReadinessFailureCode.SessionExpired,
                     "Prior qualification envelope has expired; full re-assessment is required.");
 
+            var stsOrPriorStatusCap = request.StagedSessionExpiresAtUtc ?? priorDoc.StatusExpiresAt;
             var nextStatusExpiresAt = Min(
                 now + validity,
                 nextExpiresAt,
                 config.Tariff.ExpiresAt,
                 route.LocalInputAccounting.ExpiresAt,
-                request.StagedSessionExpiresAtUtc ?? DateTimeOffset.MaxValue);
+                stsOrPriorStatusCap);
 
             if (nextStatusExpiresAt < now.Add(MinimumValidityWindow))
                 return Refused(BedrockReadinessFailureCode.SessionExpired,
@@ -332,7 +333,15 @@ public static class BedrockGatewayRequalification
                 return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
                     "Active bedrock-sender.json digest does not match configuration.json.");
 
-            var cred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(credBytes, QualifiedGateway.Json);
+            BedrockSignedTransport.Credential? cred;
+            try
+            {
+                cred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(credBytes, QualifiedGateway.Json);
+            }
+            catch (JsonException)
+            {
+                cred = null;
+            }
             if (cred is null)
                 return ApplyRefused(BedrockReadinessFailureCode.SenderRoleMissingOrDenied,
                     "Active bedrock-sender.json is malformed.");
@@ -342,6 +351,7 @@ public static class BedrockGatewayRequalification
                 cred.AccessKeyId, cred.SecretAccessKey, cred.SessionToken, cred.Expiration, now);
             if (credFailure is { } cf)
                 return ApplyRefused(cf.Code, cf.Message);
+            var stsExpiration = cred.Expiration!.Value;
 
             var authDer = DedicatedProviderSender.Read(root, "authorization.der", MaximumKeyBytes);
             if (!TryExportCanonicalP256Spki(authDer, out var authSpki) ||
@@ -391,6 +401,10 @@ public static class BedrockGatewayRequalification
                 !NonCredentialBindingsMatch(config, newDoc, newMetered))
                 return ApplyRefused(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
                     "New qualification does not match active sender configuration.json.");
+
+            if (newGateway.StatusExpiresAt > stsExpiration)
+                return ApplyRefused(BedrockReadinessFailureCode.SessionExpired,
+                    "New qualification status expiry exceeds the active Bedrock STS credential expiration; re-qualify with --sts-expires-at at or before the STS session expiry.");
 
             string? previousDigest = null;
             using (var existingQualReceipt = PosixPrivateStorage.OpenReceipt(root, "qualification.json"))
@@ -475,19 +489,23 @@ public static class BedrockGatewayRequalification
 
         TimeSpan? validity = null;
         DateTimeOffset? stsExpiresAt = null;
+        bool hasValidity = false;
+        bool hasStsExpiresAt = false;
         for (int i = 8; i < args.Length; i++)
         {
-            if (args[i] == "--validity-seconds" && i + 1 < args.Length &&
+            if (args[i] == "--validity-seconds" && !hasValidity && i + 1 < args.Length &&
                 int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
             {
                 validity = TimeSpan.FromSeconds(seconds);
+                hasValidity = true;
                 i++;
             }
-            else if (args[i] == "--sts-expires-at" && i + 1 < args.Length &&
+            else if (args[i] == "--sts-expires-at" && !hasStsExpiresAt && i + 1 < args.Length &&
                      DateTimeOffset.TryParse(args[i + 1], CultureInfo.InvariantCulture,
                          DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsedExpiry))
             {
                 stsExpiresAt = parsedExpiry;
+                hasStsExpiresAt = true;
                 i++;
             }
             else

@@ -69,6 +69,10 @@ using static FixtureConstants;
     (nameof(Pass1WiringTests.MaxRequestBodySizeZeroAllowsValidPreflightStageRenewAndRejectsOversizedWith413), Pass1WiringTests.MaxRequestBodySizeZeroAllowsValidPreflightStageRenewAndRejectsOversizedWith413),
     (nameof(Pass1WiringTests.SeparateQualifierRequalificationAndAtomicSenderApplyEnforceRoleAndNoPartialWrites), Pass1WiringTests.SeparateQualifierRequalificationAndAtomicSenderApplyEnforceRoleAndNoPartialWrites),
     (nameof(Pass1WiringTests.ConsolePortalAllowsDirectNavigationToAdminBedrockSetupPage), Pass1WiringTests.ConsolePortalAllowsDirectNavigationToAdminBedrockSetupPage),
+    (nameof(Pass1WiringTests.InitialQualificationApplyAndReceiverLoadEnforceStsExpiryCapAndFailClosedOnMissingExpiry), Pass1WiringTests.InitialQualificationApplyAndReceiverLoadEnforceStsExpiryCapAndFailClosedOnMissingExpiry),
+    (nameof(Pass1WiringTests.RequalificationAndApplyEnforceStsCapWithAndWithoutStsExpiresAtFlag), Pass1WiringTests.RequalificationAndApplyEnforceStsCapWithAndWithoutStsExpiresAtFlag),
+    (nameof(Pass1WiringTests.MissingStsOrQualificationExpiryFailsClosedAcrossRequalifyApplyAndReadiness), Pass1WiringTests.MissingStsOrQualificationExpiryFailsClosedAcrossRequalifyApplyAndReadiness),
+    (nameof(Pass1WiringTests.ReadinessApiAndSenderControlComputeEffectiveExpiryMinOfQualificationAndSts), Pass1WiringTests.ReadinessApiAndSenderControlComputeEffectiveExpiryMinOfQualificationAndSts),
 ];
 
 var failed = 0;
@@ -3849,6 +3853,614 @@ private sealed class StubConverseJsonHandler : HttpMessageHandler
         {
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static (byte[] Envelope, byte[] PublicSpki, byte[] PrivatePkcs8, DedicatedSubscriptionNativeHost.Settings Settings, string CertPin, int Port, string LeafPem, string LeafKeyPem)
+        CreateSignedMeteredReceiverArtifacts(
+            BedrockFixtureDirectory fixture,
+            DateTimeOffset now,
+            DateTimeOffset statusExpiresAt,
+            DateTimeOffset envelopeExpiresAt,
+            string? configShaOverride = null,
+            ECDsa? signerOverride = null)
+    {
+        var ownSigner = signerOverride is null ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : null;
+        var qualSigner = signerOverride ?? ownSigner!;
+        using var tlsKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        try
+        {
+            var qualPublicSpki = qualSigner.ExportSubjectPublicKeyInfo();
+            var qualPrivatePkcs8 = qualSigner.ExportPkcs8PrivateKey();
+
+            var certRequest = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=localhost", tlsKey, HashAlgorithmName.SHA256);
+            var san = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+            san.AddDnsName("localhost");
+            certRequest.CertificateExtensions.Add(san.Build());
+            certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension(true, false, 0, true));
+            certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509KeyUsageExtension(
+                System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.DigitalSignature |
+                System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.KeyCertSign, true));
+            certRequest.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension(
+                new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
+            using var leaf = certRequest.CreateSelfSigned(now.AddMinutes(-2), now.AddHours(4));
+            var certPin = Convert.ToHexString(SHA256.HashData(leaf.RawData));
+            var leafPem = leaf.ExportCertificatePem();
+            var leafKeyPem = tlsKey.ExportPkcs8PrivateKeyPem();
+            var dbRootPin = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(leafPem)));
+
+            var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            tcp.Start();
+            var port = ((IPEndPoint)tcp.LocalEndpoint).Port;
+            tcp.Stop();
+
+            var configBytes = File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json"));
+            var config = JsonSerializer.Deserialize<DedicatedProviderSender.Configuration>(configBytes, QualifiedGateway.Json)!;
+            var doc = new QualifiedGateway.Document(
+                6, "dedicated-metered-v1", "bedrock-fixture", SupportedModelId, "metered",
+                $"https://localhost:{port}{DedicatedMeteredHandoff.Path}",
+                certPin, "sts-cap-recipient", "outside", "bounded-charge-v1", true, true,
+                new string('A', 64), null, 1, PriceVersion, "USD", 0.025m, null,
+                config.Route.InputBytes, config.InputTokens, config.Route.OutputTokens, 4096,
+                now, statusExpiresAt, envelopeExpiresAt,
+                [new("direct", "v1", now, 10, 50, true), new("denial", "v1", now, 10, 50, true)],
+                TlsRootDer: leaf.RawData, Native: config.Route,
+                InstrumentPublicKey: fixture.ReconcilerPublicKeyBytes,
+                ModelRevision: SupportedModelRevision, TransportPolicy: "tls13")
+            {
+                BedrockPricing = config.Tariff,
+                DedicatedMetered = new(configShaOverride ?? fixture.InitialConfigurationSha256, config.AuthorizationKeySha256, fixture.PermitAuthorityPublicKeyBytes)
+            };
+            var docPayload = JsonSerializer.SerializeToUtf8Bytes(doc, QualifiedGateway.Json);
+            var envelope = JsonSerializer.SerializeToUtf8Bytes(
+                new QualifiedGateway.Envelope(1, "ES256", docPayload,
+                    qualSigner.SignData(docPayload, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+                QualifiedGateway.Json);
+            var clock = new FakeTimeProvider(now);
+            var loaded = QualifiedGateway.Load(envelope, qualPublicSpki, clock, credentialEpoch: null, retainExpiredMetadata: true);
+            var settings = new DedicatedSubscriptionNativeHost.Settings(
+                Version: 2, Port: port, Deployment: Guid.NewGuid(),
+                QualificationKeySha256: Convert.ToHexString(SHA256.HashData(qualPublicSpki)),
+                ReviewedRuntimeVersion: loaded.ReviewedRuntimeVersion!,
+                ListenerCertificateSha256: certPin, MinimumVerifiedAt: now,
+                DatabaseHost: "127.0.0.1", DatabasePort: 5432, Database: "confluxor_test",
+                DatabaseUsername: "confluxor_sender", DatabaseRootSha256: dbRootPin, AuthorityEpoch: Guid.NewGuid())
+            {
+                MeteredWorkspace = Guid.NewGuid(),
+                BedrockControl = new BedrockSenderControlSettings(
+                    fixture.StagingDirectory, ReconcilerRoleArn, fixture.ReconcilerPublicKeyPath,
+                    ReconcilerPublicKeySha256: fixture.ReconcilerPublicKeySha256)
+            };
+            return (envelope, qualPublicSpki, qualPrivatePkcs8, settings, certPin, port, leafPem, leafKeyPem);
+        }
+        finally
+        {
+            ownSigner?.Dispose();
+        }
+    }
+
+    private static void WritePrivateBytesMode(string dir, string name, byte[] data)
+    {
+        var path = Path.Combine(dir, name);
+        File.WriteAllBytes(path, data);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    private static string RewriteActiveSenderCredential(
+        BedrockFixtureDirectory fixture, DateTimeOffset now, DateTimeOffset? expiration, string mechanism)
+    {
+        var credJson = expiration is { } exp
+            ? JsonSerializer.Serialize(new
+            {
+                accessKeyId = SentinelAccessKeyId,
+                secretAccessKey = SentinelSecretKey,
+                sessionToken = SentinelSessionToken,
+                expiration = exp
+            })
+            : JsonSerializer.Serialize(new
+            {
+                accessKeyId = SentinelAccessKeyId,
+                secretAccessKey = SentinelSecretKey,
+                sessionToken = SentinelSessionToken
+            });
+        fixture.WritePrivateFile(fixture.SenderDirectory, "bedrock-sender.json", credJson);
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(credJson)));
+        return BedrockCredentialActivation.WriteSenderConfigurationForTesting(
+            fixture.SenderDirectory, fixture.LedgerDirectory, ValidAccountId, ValidRegion,
+            SupportedModelId, SupportedModelRevision, PriceVersion, SenderRoleArn,
+            digest, fixture.PermitAuthorityKeySha256, now.AddDays(1),
+            localAccountingMechanism: mechanism);
+    }
+
+    internal static Task InitialQualificationApplyAndReceiverLoadEnforceStsExpiryCapAndFailClosedOnMissingExpiry()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+        using var fixture = new BedrockFixtureDirectory(now, sessionTtl: TimeSpan.FromMinutes(30), localAccountingMechanism: mechanism);
+        using var qualSigner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var stagingQualDir = Path.Combine(fixture.Root, "initial-qual-staging");
+        Directory.CreateDirectory(stagingQualDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var activeQualPath = Path.Combine(fixture.SenderDirectory, "qualification.json");
+
+        // Prepare valid receiver artifacts & qualification exceeding STS expiry (45m > 30m).
+        var overCap = CreateSignedMeteredReceiverArtifacts(
+            fixture, now, statusExpiresAt: now.AddMinutes(45), envelopeExpiresAt: now.AddHours(2), signerOverride: qualSigner);
+        WritePrivateBytesMode(fixture.SenderDirectory, "qualification.der", overCap.PublicSpki);
+        WritePrivateBytesMode(fixture.SenderDirectory, "handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes("init-handoff-token")));
+        WritePrivateBytesMode(fixture.SenderDirectory, BedrockSenderControl.ControlTokenHashFile, SHA256.HashData(Encoding.ASCII.GetBytes("init-control-token")));
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.pem", Encoding.ASCII.GetBytes(overCap.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.key", Encoding.ASCII.GetBytes(overCap.LeafKeyPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "database-ca.pem", Encoding.ASCII.GetBytes(overCap.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "database-password", Encoding.ASCII.GetBytes("synthetic-db-password"));
+        WritePrivateBytesMode(fixture.SenderDirectory, "native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(overCap.Settings, QualifiedGateway.Json));
+
+        var overCapPath = Path.Combine(stagingQualDir, "initial-over-cap.json");
+        WritePrivateBytesMode(stagingQualDir, "initial-over-cap.json", overCap.Envelope);
+
+        // 1. Fresh SenderDirectory (no prior qualification.json): Apply refuses StatusExpiresAt > stsExpiration with zero writes.
+        var refusedOverCap = BedrockGatewayRequalification.Apply(new(
+            fixture.SenderDirectory, overCapPath, UpdateReceiverSettings: true), clock);
+        if (refusedOverCap.Applied || refusedOverCap.FailureCode != BedrockReadinessFailureCode.SessionExpired ||
+            File.Exists(activeQualPath))
+            throw new InvalidOperationException($"Initial Apply exceeding STS expiry must fail closed with zero writes. Code={refusedOverCap.FailureCode}");
+
+        // 2. Missing STS Expiration in bedrock-sender.json: Apply refuses even when qualification StatusExpiresAt is short (20m).
+        var missingExpConfigSha = RewriteActiveSenderCredential(fixture, now, expiration: null, mechanism);
+        var shortQualMissingSts = CreateSignedMeteredReceiverArtifacts(
+            fixture, now, statusExpiresAt: now.AddMinutes(20), envelopeExpiresAt: now.AddHours(2),
+            configShaOverride: missingExpConfigSha, signerOverride: qualSigner);
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.pem", Encoding.ASCII.GetBytes(shortQualMissingSts.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.key", Encoding.ASCII.GetBytes(shortQualMissingSts.LeafKeyPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "database-ca.pem", Encoding.ASCII.GetBytes(shortQualMissingSts.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "native-receiver.json",
+            JsonSerializer.SerializeToUtf8Bytes(shortQualMissingSts.Settings, QualifiedGateway.Json));
+        var shortQualPath = Path.Combine(stagingQualDir, "initial-short.json");
+        WritePrivateBytesMode(stagingQualDir, "initial-short.json", shortQualMissingSts.Envelope);
+
+        var refusedMissingSts = BedrockGatewayRequalification.Apply(new(
+            fixture.SenderDirectory, shortQualPath, UpdateReceiverSettings: true), clock);
+        if (refusedMissingSts.Applied || refusedMissingSts.FailureCode != BedrockReadinessFailureCode.SenderRoleMissingOrDenied ||
+            File.Exists(activeQualPath))
+            throw new InvalidOperationException($"Initial Apply with missing STS expiry must fail closed with zero writes. Code={refusedMissingSts.FailureCode}");
+
+        // Also confirm Selection.LoadQualification() refuses missing STS expiration.
+        WritePrivateBytesMode(fixture.SenderDirectory, "qualification.json", shortQualMissingSts.Envelope);
+        using (var selMissingSts = new DedicatedSubscriptionNativeHost.Selection(fixture.SenderDirectory, clock, metered: true))
+        {
+            ExpectThrows<InvalidDataException>(() => selMissingSts.LoadQualification(),
+                "LoadQualification must fail closed when active bedrock-sender.json omits Expiration.");
+        }
+        File.Delete(activeQualPath);
+
+        // 3. Restore active STS Expiration (30m) and apply a valid qualification (25m <= 30m).
+        var restoredConfigSha = RewriteActiveSenderCredential(fixture, now, expiration: now.AddMinutes(30), mechanism);
+        var validQual = CreateSignedMeteredReceiverArtifacts(
+            fixture, now, statusExpiresAt: now.AddMinutes(25), envelopeExpiresAt: now.AddHours(2),
+            configShaOverride: restoredConfigSha, signerOverride: qualSigner);
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.pem", Encoding.ASCII.GetBytes(validQual.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.key", Encoding.ASCII.GetBytes(validQual.LeafKeyPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "database-ca.pem", Encoding.ASCII.GetBytes(validQual.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "native-receiver.json",
+            JsonSerializer.SerializeToUtf8Bytes(validQual.Settings, QualifiedGateway.Json));
+        var validQualPath = Path.Combine(stagingQualDir, "initial-valid.json");
+        WritePrivateBytesMode(stagingQualDir, "initial-valid.json", validQual.Envelope);
+
+        var appliedValid = BedrockGatewayRequalification.Apply(new(
+            fixture.SenderDirectory, validQualPath, UpdateReceiverSettings: true), clock);
+        if (!appliedValid.Applied || appliedValid.StatusExpiresAtUtc != now.AddMinutes(25))
+            throw new InvalidOperationException($"Valid initial Apply must succeed. Code={appliedValid.FailureCode}, Msg={appliedValid.Message}");
+
+        using (var selValid = new DedicatedSubscriptionNativeHost.Selection(fixture.SenderDirectory, clock, metered: true))
+        {
+            var loaded = selValid.LoadQualification();
+            if (loaded.StatusExpiresAt != now.AddMinutes(25))
+                throw new InvalidOperationException("LoadQualification must accept qualification capped at or before STS expiry.");
+        }
+
+        // 4. Direct qualification.json replacement with StatusExpiresAt > stsExpiration (45m > 30m) must fail LoadQualification()
+        //    while LoadQualification(allowExpiredCatalogue: true) stays readable for metadata/readiness reporting.
+        var overCapRestored = CreateSignedMeteredReceiverArtifacts(
+            fixture, now, statusExpiresAt: now.AddMinutes(45), envelopeExpiresAt: now.AddHours(2),
+            configShaOverride: restoredConfigSha, signerOverride: qualSigner);
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.pem", Encoding.ASCII.GetBytes(overCapRestored.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.key", Encoding.ASCII.GetBytes(overCapRestored.LeafKeyPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "database-ca.pem", Encoding.ASCII.GetBytes(overCapRestored.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "native-receiver.json",
+            JsonSerializer.SerializeToUtf8Bytes(overCapRestored.Settings, QualifiedGateway.Json));
+        WritePrivateBytesMode(fixture.SenderDirectory, "qualification.json", overCapRestored.Envelope);
+        using (var selOverCap = new DedicatedSubscriptionNativeHost.Selection(fixture.SenderDirectory, clock, metered: true))
+        {
+            ExpectThrows<InvalidDataException>(() => selOverCap.LoadQualification(),
+                "LoadQualification must reject qualification whose StatusExpiresAt exceeds active STS Expiration.");
+            var meta = selOverCap.LoadQualification(allowExpiredCatalogue: true);
+            if (meta.StatusExpiresAt != now.AddMinutes(45))
+                throw new InvalidOperationException("allowExpiredCatalogue metadata load should remain available for readiness diagnostics.");
+        }
+        return Task.CompletedTask;
+    }
+
+    internal static Task RequalificationAndApplyEnforceStsCapWithAndWithoutStsExpiresAtFlag()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+        using var fixture = new BedrockFixtureDirectory(now, sessionTtl: TimeSpan.FromMinutes(30), localAccountingMechanism: mechanism);
+        using var qualSigner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var qualDir = Path.Combine(fixture.Root, "requal-cap-qualifier");
+        Directory.CreateDirectory(qualDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        // Prior qualification has StatusExpiresAt = now + 20m, envelope ExpiresAt = now + 2h.
+        var initial = CreateSignedMeteredReceiverArtifacts(
+            fixture, now, statusExpiresAt: now.AddMinutes(20), envelopeExpiresAt: now.AddHours(2), signerOverride: qualSigner);
+        WritePrivateBytesMode(fixture.SenderDirectory, "qualification.json", initial.Envelope);
+        WritePrivateBytesMode(fixture.SenderDirectory, "qualification.der", initial.PublicSpki);
+        WritePrivateBytesMode(fixture.SenderDirectory, "native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(initial.Settings, QualifiedGateway.Json));
+
+        var qualDerCopy = Path.Combine(qualDir, "qualification.der");
+        var qualKeyPath = Path.Combine(qualDir, "qualification-signing.pkcs8");
+        var qualPriorCopy = Path.Combine(qualDir, "prior-qualification.json");
+        var qualConfigCopy = Path.Combine(qualDir, "config-copy.json");
+        var qualOutPath = Path.Combine(qualDir, "new-qualification.json");
+        WritePrivateBytesMode(qualDir, "qualification.der", initial.PublicSpki);
+        WritePrivateBytesMode(qualDir, "qualification-signing.pkcs8", initial.PrivatePkcs8);
+        WritePrivateBytesMode(qualDir, "prior-qualification.json", initial.Envelope);
+
+        // Rotate STS credentials to expire at now + 30m (produces new configuration SHA-256).
+        fixture.StageRenewal(now.AddMinutes(30), "ASIA_REQUAL_CAP_KEY_1", "SECRET_REQUAL_CAP_1", "TOKEN_REQUAL_CAP_1");
+        var renewed = BedrockCredentialActivation.Activate(new(
+            fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            fixture.InitialConfigurationSha256, ValidAccountId, SenderRoleArn), clock);
+        if (!renewed.Activated || renewed.NextConfigurationSha256 is null)
+            throw new InvalidOperationException("Fixture renewal failed.");
+        WritePrivateBytesMode(qualDir, "config-copy.json", File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json")));
+
+        // 1. With --sts-expires-at (now + 25m) < ValidityWindow (now + 50m): capped at now + 25m.
+        var cappedWithFlag = BedrockGatewayRequalification.Requalify(new(
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, renewed.NextConfigurationSha256, SenderRoleArn,
+            StagedSessionExpiresAtUtc: now.AddMinutes(25), ValidityWindow: TimeSpan.FromMinutes(50)), clock);
+        if (!cappedWithFlag.Requalified || cappedWithFlag.StatusExpiresAtUtc != now.AddMinutes(25))
+            throw new InvalidOperationException($"Requalify with --sts-expires-at must cap to 25m. Got {cappedWithFlag.StatusExpiresAtUtc}.");
+
+        // 2. With --sts-expires-at (now + 50m) > active STS (now + 30m): Apply MUST refuse with zero partial writes.
+        var activeQualPath = Path.Combine(fixture.SenderDirectory, "qualification.json");
+        var beforeApplyBytes = File.ReadAllBytes(activeQualPath);
+        var overStsWithFlag = BedrockGatewayRequalification.Requalify(new(
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, renewed.NextConfigurationSha256, SenderRoleArn,
+            StagedSessionExpiresAtUtc: now.AddMinutes(50), ValidityWindow: TimeSpan.FromMinutes(50)), clock);
+        if (!overStsWithFlag.Requalified || overStsWithFlag.StatusExpiresAtUtc != now.AddMinutes(50))
+            throw new InvalidOperationException("Qualifier-side requalify with explicit 50m STS flag should sign at 50m.");
+        var refusedOverApply = BedrockGatewayRequalification.Apply(new(
+            fixture.SenderDirectory, qualOutPath, UpdateReceiverSettings: true), clock);
+        if (refusedOverApply.Applied || refusedOverApply.FailureCode != BedrockReadinessFailureCode.SessionExpired ||
+            !File.ReadAllBytes(activeQualPath).AsSpan().SequenceEqual(beforeApplyBytes))
+            throw new InvalidOperationException($"Apply must refuse StatusExpiresAt > active STS with zero partial writes. Code={refusedOverApply.FailureCode}");
+
+        // 3. Without --sts-expires-at (null): MUST cap at prior StatusExpiresAt (now + 20m), NOT extend to ValidityWindow (50m).
+        var cappedWithoutFlag = BedrockGatewayRequalification.Requalify(new(
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, renewed.NextConfigurationSha256, SenderRoleArn,
+            StagedSessionExpiresAtUtc: null, ValidityWindow: TimeSpan.FromMinutes(50)), clock);
+        if (!cappedWithoutFlag.Requalified || cappedWithoutFlag.StatusExpiresAtUtc != now.AddMinutes(20))
+            throw new InvalidOperationException($"Requalify without --sts-expires-at must cap to prior StatusExpiresAt (20m), never extend. Got {cappedWithoutFlag.StatusExpiresAtUtc}.");
+
+        // 4. Active STS (15m) < prior StatusExpiresAt (20m): Apply refuses requalification produced without flag (zero partial writes).
+        fixture.StageRenewal(now.AddMinutes(15), "ASIA_REQUAL_CAP_KEY_2", "SECRET_REQUAL_CAP_2", "TOKEN_REQUAL_CAP_2");
+        var shorterRenew = BedrockCredentialActivation.Activate(new(
+            fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            renewed.NextConfigurationSha256, ValidAccountId, SenderRoleArn), clock);
+        if (!shorterRenew.Activated || shorterRenew.NextConfigurationSha256 is null)
+            throw new InvalidOperationException("Second fixture renewal failed.");
+        WritePrivateBytesMode(qualDir, "config-copy.json", File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json")));
+        var shorterRequal = BedrockGatewayRequalification.Requalify(new(
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, shorterRenew.NextConfigurationSha256, SenderRoleArn,
+            StagedSessionExpiresAtUtc: null, ValidityWindow: TimeSpan.FromMinutes(50)), clock);
+        if (!shorterRequal.Requalified || shorterRequal.StatusExpiresAtUtc != now.AddMinutes(20))
+            throw new InvalidOperationException("Expected prior StatusExpiresAt cap of 20m.");
+        var refusedShorterApply = BedrockGatewayRequalification.Apply(new(
+            fixture.SenderDirectory, qualOutPath, UpdateReceiverSettings: true), clock);
+        if (refusedShorterApply.Applied || refusedShorterApply.FailureCode != BedrockReadinessFailureCode.SessionExpired ||
+            !File.ReadAllBytes(activeQualPath).AsSpan().SequenceEqual(beforeApplyBytes))
+            throw new InvalidOperationException("Apply must refuse requalification (20m) exceeding shorter active STS (15m) with zero partial writes.");
+
+        // 5. Active STS (25m) >= prior StatusExpiresAt (20m): Apply succeeds.
+        fixture.StageRenewal(now.AddMinutes(25), "ASIA_REQUAL_CAP_KEY_3", "SECRET_REQUAL_CAP_3", "TOKEN_REQUAL_CAP_3");
+        var okRenew = BedrockCredentialActivation.Activate(new(
+            fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            shorterRenew.NextConfigurationSha256, ValidAccountId, SenderRoleArn), clock);
+        if (!okRenew.Activated || okRenew.NextConfigurationSha256 is null)
+            throw new InvalidOperationException("Third fixture renewal failed.");
+        WritePrivateBytesMode(qualDir, "config-copy.json", File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json")));
+        var okRequal = BedrockGatewayRequalification.Requalify(new(
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, okRenew.NextConfigurationSha256, SenderRoleArn,
+            StagedSessionExpiresAtUtc: null, ValidityWindow: TimeSpan.FromMinutes(50)), clock);
+        var okApply = BedrockGatewayRequalification.Apply(new(
+            fixture.SenderDirectory, qualOutPath, UpdateReceiverSettings: true), clock);
+        if (!okApply.Applied || okApply.StatusExpiresAtUtc != now.AddMinutes(20))
+            throw new InvalidOperationException($"Expected Apply to succeed at 20m <= 25m STS. Code={okApply.FailureCode}, Msg={okApply.Message}");
+
+        // 6. CLI argument parser rejects duplicate and malformed --sts-expires-at / --validity-seconds flags.
+        string[] baseArgs = [
+            qualConfigCopy, qualDerCopy, qualKeyPath, qualPriorCopy, qualOutPath,
+            fixture.InitialConfigurationSha256, okRenew.NextConfigurationSha256, SenderRoleArn
+        ];
+        if (BedrockGatewayRequalification.Run([.. baseArgs, "--sts-expires-at", "not-a-timestamp"]) != 2)
+            throw new InvalidOperationException("CLI must reject malformed --sts-expires-at with exit code 2.");
+        if (BedrockGatewayRequalification.Run([.. baseArgs, "--sts-expires-at", now.AddMinutes(10).ToString("O"), "--sts-expires-at", now.AddMinutes(20).ToString("O")]) != 2)
+            throw new InvalidOperationException("CLI must reject duplicate --sts-expires-at with exit code 2.");
+        if (BedrockGatewayRequalification.Run([.. baseArgs, "--validity-seconds", "120", "--validity-seconds", "240"]) != 2)
+            throw new InvalidOperationException("CLI must reject duplicate --validity-seconds with exit code 2.");
+        return Task.CompletedTask;
+    }
+
+    internal static async Task MissingStsOrQualificationExpiryFailsClosedAcrossRequalifyApplyAndReadiness()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+        using var fixture = new BedrockFixtureDirectory(now, sessionTtl: TimeSpan.FromHours(1), localAccountingMechanism: mechanism);
+        using var qualSigner = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var qualDir = Path.Combine(fixture.Root, "missing-exp-qualifier");
+        Directory.CreateDirectory(qualDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        // 1. Expired prior StatusExpiresAt (now - 5m) + omitted --sts-expires-at MUST fail closed with SessionExpired.
+        var expiredPriorClock = new FakeTimeProvider(now.AddMinutes(-20));
+        var expiredPrior = CreateSignedMeteredReceiverArtifacts(
+            fixture, now.AddMinutes(-20), statusExpiresAt: now.AddMinutes(-5), envelopeExpiresAt: now.AddHours(2), signerOverride: qualSigner);
+        _ = expiredPriorClock;
+        WritePrivateBytesMode(qualDir, "qualification.der", expiredPrior.PublicSpki);
+        WritePrivateBytesMode(qualDir, "qualification-signing.pkcs8", expiredPrior.PrivatePkcs8);
+        WritePrivateBytesMode(qualDir, "prior-qualification.json", expiredPrior.Envelope);
+
+        fixture.StageRenewal(now.AddHours(1), "ASIA_MISSING_EXP_KEY_1", "SECRET_MISSING_EXP_1", "TOKEN_MISSING_EXP_1");
+        var renewed = BedrockCredentialActivation.Activate(new(
+            fixture.SenderDirectory, fixture.StagingDirectory, fixture.LedgerDirectory,
+            fixture.InitialConfigurationSha256, ValidAccountId, SenderRoleArn), clock);
+        WritePrivateBytesMode(qualDir, "config-copy.json", File.ReadAllBytes(Path.Combine(fixture.SenderDirectory, "configuration.json")));
+
+        var qualOutPath = Path.Combine(qualDir, "out.json");
+        var refusedExpiredPrior = BedrockGatewayRequalification.Requalify(new(
+            Path.Combine(qualDir, "config-copy.json"),
+            Path.Combine(qualDir, "qualification.der"),
+            Path.Combine(qualDir, "qualification-signing.pkcs8"),
+            Path.Combine(qualDir, "prior-qualification.json"),
+            qualOutPath,
+            fixture.InitialConfigurationSha256,
+            renewed.NextConfigurationSha256!,
+            SenderRoleArn,
+            StagedSessionExpiresAtUtc: null,
+            ValidityWindow: TimeSpan.FromMinutes(20)), clock);
+        if (refusedExpiredPrior.Requalified || refusedExpiredPrior.FailureCode != BedrockReadinessFailureCode.SessionExpired)
+            throw new InvalidOperationException($"Expired prior StatusExpiresAt without --sts-expires-at must fail closed. Code={refusedExpiredPrior.FailureCode}");
+
+        // 2. --sts-expires-at inside 30-second safety margin MUST fail closed with SessionExpired.
+        var refusedSafetyMargin = BedrockGatewayRequalification.Requalify(new(
+            Path.Combine(qualDir, "config-copy.json"),
+            Path.Combine(qualDir, "qualification.der"),
+            Path.Combine(qualDir, "qualification-signing.pkcs8"),
+            Path.Combine(qualDir, "prior-qualification.json"),
+            qualOutPath,
+            fixture.InitialConfigurationSha256,
+            renewed.NextConfigurationSha256!,
+            SenderRoleArn,
+            StagedSessionExpiresAtUtc: now.AddSeconds(10),
+            ValidityWindow: TimeSpan.FromMinutes(20)), clock);
+        if (refusedSafetyMargin.Requalified || refusedSafetyMargin.FailureCode != BedrockReadinessFailureCode.SessionExpired)
+            throw new InvalidOperationException($"--sts-expires-at inside 30s safety margin must fail closed. Code={refusedSafetyMargin.FailureCode}");
+
+        // 3. Readiness fails closed on missing STS Expiration (never falls back to QualificationStatusExpiresAtUtc).
+        var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => new RecordingAwsHandler(now));
+        RewriteActiveSenderCredential(fixture, now, expiration: null, mechanism);
+        var baseReq = fixture.CreateValidRequest(now);
+        var missingStsReport = await evaluator.EvaluateAsync(baseReq with
+        {
+            Custody = baseReq.Custody with
+            {
+                QualificationStatusExpiresAtUtc = now.AddHours(2),
+                RequireQualificationExpiry = true
+            }
+        });
+        if (missingStsReport.State != BedrockSetupState.NotReady ||
+            missingStsReport.SessionState != BedrockSessionState.Missing ||
+            missingStsReport.StsExpiresAtUtc is not null ||
+            missingStsReport.EffectiveExpiresAtUtc is not null ||
+            missingStsReport.ExpiresAtUtc is not null)
+            throw new InvalidOperationException("Missing STS expiration must fail closed with null EffectiveExpiresAtUtc and ExpiresAtUtc.");
+
+        // 4. Persisted readiness store also fails closed when STS expiry is missing and qualification expiry is present.
+        var binding = new BedrockSnapshotBinding("cred-missing", SupportedModelId, ValidAccountId, ValidRegion);
+        var store = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+        store.Record("bedrock-fixture", binding, missingStsReport);
+        var persistedChecks = store.ReadPersistedChecks("bedrock-fixture", now);
+        if (persistedChecks.Any(c => c.Check == "credential-custody" && c.ExpiresAtUtc is not null))
+            throw new InvalidOperationException("Persisted readiness store must fail closed with null ExpiresAtUtc when STS expiry is missing.");
+
+        // 5. Readiness fails closed when RequireQualificationExpiry=true and qualification expiry is missing.
+        RewriteActiveSenderCredential(fixture, now, expiration: now.AddHours(1), mechanism);
+        var missingQualReport = await evaluator.EvaluateAsync(baseReq with
+        {
+            Custody = baseReq.Custody with
+            {
+                QualificationStatusExpiresAtUtc = null,
+                RequireQualificationExpiry = true
+            }
+        });
+        if (missingQualReport.State != BedrockSetupState.NotReady ||
+            missingQualReport.EffectiveExpiresAtUtc is not null ||
+            missingQualReport.ExpiresAtUtc is not null ||
+            !missingQualReport.Findings.Any(f => f.Component == "qualification"))
+            throw new InvalidOperationException("Missing required qualification expiry must fail closed with finding on component 'qualification'.");
+
+        // 6. Readiness fails closed when qualification.json exists on disk but is corrupt/unverifiable.
+        WritePrivateBytesMode(fixture.SenderDirectory, "qualification.json", Encoding.UTF8.GetBytes("{corrupt"));
+        var corruptQualReport = await evaluator.EvaluateAsync(baseReq);
+        if (corruptQualReport.State != BedrockSetupState.NotReady ||
+            corruptQualReport.EffectiveExpiresAtUtc is not null ||
+            corruptQualReport.ExpiresAtUtc is not null ||
+            !corruptQualReport.Findings.Any(f => f.Component == "qualification"))
+            throw new InvalidOperationException("Corrupt qualification.json on disk must fail closed.");
+    }
+
+    internal static async Task ReadinessApiAndSenderControlComputeEffectiveExpiryMinOfQualificationAndSts()
+    {
+        var now = new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        const string mechanism = "exact-utf8-byte-partition-with-bounded-framing-v1";
+        using var fixture = new BedrockFixtureDirectory(now, sessionTtl: TimeSpan.FromMinutes(20), localAccountingMechanism: mechanism);
+        var evaluator = new BedrockSetupReadinessEvaluator(clock, _ => new RecordingAwsHandler(now));
+        var baseReq = fixture.CreateValidRequest(now) with { ProactiveRenewalWindow = TimeSpan.FromMinutes(15) };
+        var maxCall = TimeSpan.FromSeconds(PersonalBuildLimits.Compatibility.ExecutionSeconds);
+
+        // Case A: stsExpiry (20m) < qualificationExpiry (60m) => effective = stsExpiry (20m).
+        var reqStsEarlier = baseReq with
+        {
+            Custody = baseReq.Custody with
+            {
+                QualificationStatusExpiresAtUtc = now.AddMinutes(60),
+                RequireQualificationExpiry = true
+            }
+        };
+        var repA = await evaluator.EvaluateAsync(reqStsEarlier);
+        if (repA.State != BedrockSetupState.Ready ||
+            repA.StsExpiresAtUtc != now.AddMinutes(20) ||
+            repA.QualificationExpiresAtUtc != now.AddMinutes(60) ||
+            repA.EffectiveExpiresAtUtc != now.AddMinutes(20) ||
+            repA.ExpiresAtUtc != now.AddMinutes(20) - maxCall)
+            throw new InvalidOperationException($"Case A mismatch: state={repA.State}, sts={repA.StsExpiresAtUtc}, qual={repA.QualificationExpiresAtUtc}, eff={repA.EffectiveExpiresAtUtc}, usable={repA.ExpiresAtUtc}.");
+
+        // Case B: qualificationExpiry (10m) < stsExpiry (60m) => effective = qualificationExpiry (10m), ExpiringSoon.
+        var activeConfigSha = RewriteActiveSenderCredential(fixture, now, expiration: now.AddMinutes(60), mechanism);
+        var reqQualEarlier = baseReq with
+        {
+            Custody = baseReq.Custody with
+            {
+                QualificationStatusExpiresAtUtc = now.AddMinutes(10),
+                RequireQualificationExpiry = true
+            }
+        };
+        var repB = await evaluator.EvaluateAsync(reqQualEarlier);
+        if (repB.State != BedrockSetupState.ExpiringSoon ||
+            repB.SessionState != BedrockSessionState.ExpiringSoon ||
+            repB.EffectiveExpiresAtUtc != now.AddMinutes(10) ||
+            repB.ExpiresAtUtc != now.AddMinutes(10) - maxCall ||
+            repB.RemainingSessionTtl != TimeSpan.FromMinutes(10))
+            throw new InvalidOperationException($"Case B mismatch: state={repB.State}, session={repB.SessionState}, eff={repB.EffectiveExpiresAtUtc}, ttl={repB.RemainingSessionTtl}.");
+
+        // Persisted store must also cap by effective expiry (10m - 30s), not STS expiry (60m - 30s).
+        var binding = new BedrockSnapshotBinding("cred-eff", SupportedModelId, ValidAccountId, ValidRegion, MaxCallDuration: maxCall);
+        var store = new BedrockPersistedReadinessStore(p => p == "bedrock-fixture" ? binding : null);
+        store.Record("bedrock-fixture", binding, repB);
+        var persistedCustody = store.ReadPersistedChecks("bedrock-fixture", now).Single(c => c.Check == "credential-custody");
+        if (persistedCustody.ExpiresAtUtc != now.AddMinutes(10) - maxCall)
+            throw new InvalidOperationException($"Persisted custody expiry must equal min(qual, sts) - maxCall. Got {persistedCustody.ExpiresAtUtc}.");
+
+        // Case C: qualificationExpiry (20s) <= maxCallDuration (30s) while STS is 60m => Expired / NotReady.
+        var reqQualExpired = baseReq with
+        {
+            Custody = baseReq.Custody with
+            {
+                QualificationStatusExpiresAtUtc = now.AddSeconds(20),
+                RequireQualificationExpiry = true
+            }
+        };
+        var repC = await evaluator.EvaluateAsync(reqQualExpired);
+        if (repC.State != BedrockSetupState.NotReady ||
+            repC.SessionState != BedrockSessionState.Expired ||
+            repC.EffectiveExpiresAtUtc != now.AddSeconds(20) ||
+            !repC.Findings.Any(f => f.Code == BedrockReadinessFailureCode.SessionExpired))
+            throw new InvalidOperationException($"Case C mismatch: state={repC.State}, session={repC.SessionState}, eff={repC.EffectiveExpiresAtUtc}.");
+
+        // HTTP /providers/bedrock/readiness JSON exposes stsExpiresAtUtc, qualificationExpiresAtUtc, effectiveExpiresAtUtc.
+        var workspace = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        var issuers = new TestIssuer(admin, clock);
+        var identity = new ManagementIdentity(
+            new(issuers, new(TimeSpan.FromMinutes(5), CryptoRequirement.Classical, CryptoRequirement.Classical), clock),
+            [issuers], "management");
+        var apiBuilder = WebApplication.CreateEmptyBuilder(new() { Args = [] });
+        apiBuilder.Services.AddRouting();
+        apiBuilder.WebHost.UseKestrel(o => o.Limits.MaxRequestBodySize = 0).UseUrls("http://127.0.0.1:0");
+        await using var apiApp = apiBuilder.Build();
+        BedrockReadinessEndpoint.MapRoutesForTesting(
+            apiApp, identity,
+            (principal, ws) => principal == admin && ws == workspace,
+            ws => ws == workspace ? reqQualEarlier : null,
+            renewalExecutor: null, evaluator, snapshotStore: null, "bedrock-fixture", _ => null,
+            _ => CryptoEvidence.VerifiedClassical, clock);
+        await apiApp.StartAsync();
+        try
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                BaseAddress = new(apiApp.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
+            };
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/configuration/workspaces/{workspace:D}/providers/bedrock/readiness");
+            req.Headers.Authorization = new("Bearer", "admin");
+            using var res = await http.SendAsync(req);
+            var body = await res.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(body);
+            var r = doc.RootElement.GetProperty("report");
+            if (res.StatusCode != HttpStatusCode.OK ||
+                r.GetProperty("stsExpiresAtUtc").GetDateTimeOffset() != now.AddMinutes(60) ||
+                r.GetProperty("qualificationExpiresAtUtc").GetDateTimeOffset() != now.AddMinutes(10) ||
+                r.GetProperty("effectiveExpiresAtUtc").GetDateTimeOffset() != now.AddMinutes(10))
+                throw new InvalidOperationException($"HTTP readiness effective expiry fields mismatch. Body={body}");
+        }
+        finally
+        {
+            await apiApp.StopAsync();
+        }
+
+        // Sender-routed BedrockSenderControl loopback receiver computes effective = min(qual 10m, sts 60m) = 10m.
+        var senderArtifacts = CreateSignedMeteredReceiverArtifacts(
+            fixture, now, statusExpiresAt: now.AddMinutes(10), envelopeExpiresAt: now.AddHours(2),
+            configShaOverride: activeConfigSha);
+        var workerDir = Path.Combine(fixture.Root, "eff-worker");
+        Directory.CreateDirectory(workerDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var controlToken = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("eff-control-token")));
+        WritePrivateBytesMode(fixture.SenderDirectory, "qualification.json", senderArtifacts.Envelope);
+        WritePrivateBytesMode(fixture.SenderDirectory, "qualification.der", senderArtifacts.PublicSpki);
+        WritePrivateBytesMode(fixture.SenderDirectory, "handoff-token.sha256", SHA256.HashData(Encoding.ASCII.GetBytes("eff-handoff-token")));
+        WritePrivateBytesMode(fixture.SenderDirectory, BedrockSenderControl.ControlTokenHashFile, SHA256.HashData(Encoding.ASCII.GetBytes(controlToken)));
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.pem", Encoding.ASCII.GetBytes(senderArtifacts.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "listener.key", Encoding.ASCII.GetBytes(senderArtifacts.LeafKeyPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "database-ca.pem", Encoding.ASCII.GetBytes(senderArtifacts.LeafPem));
+        WritePrivateBytesMode(fixture.SenderDirectory, "database-password", Encoding.ASCII.GetBytes("synthetic-db-password"));
+        WritePrivateBytesMode(fixture.SenderDirectory, "native-receiver.json", JsonSerializer.SerializeToUtf8Bytes(senderArtifacts.Settings, QualifiedGateway.Json));
+        WritePrivateBytesMode(workerDir, "ca.pem", Encoding.ASCII.GetBytes(senderArtifacts.LeafPem));
+        WritePrivateBytesMode(workerDir, "control.token", Encoding.ASCII.GetBytes(controlToken));
+
+        using var sel = new DedicatedSubscriptionNativeHost.Selection(fixture.SenderDirectory, clock, metered: true);
+        var loaded = sel.LoadQualification();
+        sel.RequirePrivateFiles(loaded);
+        await using var senderApp = DedicatedSubscriptionNativeHost.BuildMetered(
+            sel, (_, _, _, _, _, _, _, _) => Task.FromResult<Task<HttpResponseMessage>?>(null),
+            bedrockControlTransport: _ => new RecordingAwsHandler(now));
+        await senderApp.StartAsync();
+        try
+        {
+            var client = new BedrockSenderControlClient(
+                new Uri($"https://localhost:{senderArtifacts.Port}/"), senderArtifacts.CertPin,
+                Path.Combine(workerDir, "ca.pem"), Path.Combine(workerDir, "control.token"),
+                expectedAccountId: ValidAccountId, expectedSenderRoleArn: SenderRoleArn);
+            var controlReport = await client.EvaluateReadinessAsync();
+            if (controlReport.StsExpiresAtUtc != now.AddMinutes(60) ||
+                controlReport.QualificationExpiresAtUtc != now.AddMinutes(10) ||
+                controlReport.EffectiveExpiresAtUtc != now.AddMinutes(10) ||
+                controlReport.State != BedrockSetupState.ExpiringSoon)
+                throw new InvalidOperationException($"Sender control report mismatch: state={controlReport.State}, sts={controlReport.StsExpiresAtUtc}, qual={controlReport.QualificationExpiresAtUtc}, eff={controlReport.EffectiveExpiresAtUtc}.");
+        }
+        finally
+        {
+            await senderApp.StopAsync();
         }
     }
 }

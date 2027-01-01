@@ -479,6 +479,28 @@ internal static class DedicatedSubscriptionNativeHost
                     socketDirectory is not null && PosixPrivateStorage.Identity(ledger) == PosixPrivateStorage.Identity(socketDirectory))
                     throw Refused();
 
+                if (metered is not null && !allowExpiredCatalogue)
+                {
+                    if (configuration.Sender is not { } senderBinding)
+                        throw Refused();
+                    byte[] senderCredBytes = DedicatedProviderSender.Read(DirectoryHandle, "bedrock-sender.json", 16384);
+                    if (!string.Equals(DedicatedProviderSender.Digest(senderCredBytes), senderBinding.CredentialSha256, StringComparison.OrdinalIgnoreCase))
+                        throw Refused();
+                    BedrockSignedTransport.Credential? senderCred;
+                    try
+                    {
+                        senderCred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(senderCredBytes, QualifiedGateway.Json);
+                    }
+                    catch (JsonException)
+                    {
+                        throw Refused();
+                    }
+                    if (senderCred?.Expiration is not { } stsExpiration ||
+                        stsExpiration <= clock.GetUtcNow() ||
+                        gateway.StatusExpiresAt > stsExpiration)
+                        throw Refused();
+                }
+
                 latestVerified = gateway.VerifiedAt;
                 latestDigest = gateway.EvidenceDigest;
                 return gateway;

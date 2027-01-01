@@ -6,6 +6,7 @@ import {
   bedrockReadinessPath,
   bedrockRenewPath,
   bedrockStagePath,
+  computeEffectiveBedrockExpiry,
   decodeBedrockReadiness,
   decodeBedrockRenewal,
   decodeBedrockStage,
@@ -61,6 +62,9 @@ const baseReport = (overrides: Record<string, unknown> = {}) => ({
   guidance: [readOnlyGuidance],
   evaluatedAtUtc: now,
   expiresAtUtc: futureExpiry,
+  stsExpiresAtUtc: futureExpiry,
+  qualificationExpiresAtUtc: futureExpiry,
+  effectiveExpiresAtUtc: futureExpiry,
   currentConfigurationSha256: digestA,
   qualifiedConfigurationSha256: digestA,
   configuredTarget: {
@@ -197,6 +201,10 @@ describe('Bedrock setup guided fresh and renewal workflows', () => {
       localAccountingVerified: false,
       custodyVerified: false,
       expiresAtUtc: null,
+      stsExpiresAtUtc: null,
+      qualificationExpiresAtUtc: null,
+      effectiveExpiresAtUtc: null,
+      qualifiedConfigurationSha256: null,
     })));
     expect(calls).toEqual([]);
     expect(screen.getAllByText(/non-AWS/i).length).toBeGreaterThan(0);
@@ -613,5 +621,106 @@ describe('Bedrock setup guided preflight, digest surfacing, and STS staging (Fin
     expect(document.body.textContent).not.toContain(tempKey);
     expect(document.body.textContent).not.toContain(tempSecret);
     expect(document.body.textContent).not.toContain(tempToken);
+  });
+});
+
+describe('Bedrock setup effective expiry cap (STS vs qualification)', () => {
+  const earlierExpiry = '2026-12-27T12:25:00Z';
+  const laterExpiry = '2026-12-27T14:45:00Z';
+
+  it('displays effective expiry as STS expiry when STS expires earlier than qualification expiry', async () => {
+    const decoded = decodeBedrockReadiness(
+      baseResponse({}, {
+        stsExpiresAtUtc: earlierExpiry,
+        qualificationExpiresAtUtc: laterExpiry,
+        effectiveExpiresAtUtc: laterExpiry, // Intentionally uncapped to verify client-side min() cap.
+        expiresAtUtc: laterExpiry,
+      }),
+      workspace,
+    );
+    expect(computeEffectiveBedrockExpiry(decoded.report!)).toBe(earlierExpiry);
+
+    mountBedrock(() => jsonReply(baseResponse({}, {
+      stsExpiresAtUtc: earlierExpiry,
+      qualificationExpiresAtUtc: laterExpiry,
+      effectiveExpiresAtUtc: laterExpiry,
+      expiresAtUtc: laterExpiry,
+    })));
+    fireEvent.click(screen.getByRole('button', { name: /check bedrock readiness/i }));
+    await screen.findByText('Ready (local checks)', { selector: '.badge' });
+
+    expect(screen.getByText('Effective expiry').nextElementSibling?.textContent).toContain('2026-12-27 12:25:00 UTC');
+    expect(screen.getByText('Last usable expiry').nextElementSibling?.textContent).toContain('2026-12-27 12:25:00 UTC');
+    expect(document.body.textContent).not.toContain('2026-12-27 14:45:00 UTC');
+  });
+
+  it('displays effective expiry as qualification expiry when qualification expires earlier than STS expiry', async () => {
+    const decoded = decodeBedrockReadiness(
+      baseResponse({}, {
+        stsExpiresAtUtc: laterExpiry,
+        qualificationExpiresAtUtc: earlierExpiry,
+        effectiveExpiresAtUtc: earlierExpiry,
+        expiresAtUtc: earlierExpiry,
+      }),
+      workspace,
+    );
+    expect(computeEffectiveBedrockExpiry(decoded.report!)).toBe(earlierExpiry);
+
+    mountBedrock(() => jsonReply(baseResponse({}, {
+      stsExpiresAtUtc: laterExpiry,
+      qualificationExpiresAtUtc: earlierExpiry,
+      effectiveExpiresAtUtc: earlierExpiry,
+      expiresAtUtc: earlierExpiry,
+    })));
+    fireEvent.click(screen.getByRole('button', { name: /check bedrock readiness/i }));
+    await screen.findByText('Ready (local checks)', { selector: '.badge' });
+
+    expect(screen.getByText('Effective expiry').nextElementSibling?.textContent).toContain('2026-12-27 12:25:00 UTC');
+    expect(screen.getByText('Last usable expiry').nextElementSibling?.textContent).toContain('2026-12-27 12:25:00 UTC');
+    expect(document.body.textContent).not.toContain('2026-12-27 14:45:00 UTC');
+  });
+
+  it('fails closed to unknown when STS expiry or required qualification expiry is missing', async () => {
+    const missingSts = decodeBedrockReadiness(
+      baseResponse({}, {
+        state: 'notReady',
+        sessionState: 'missing',
+        stsExpiresAtUtc: null,
+        qualificationExpiresAtUtc: laterExpiry,
+        effectiveExpiresAtUtc: laterExpiry,
+        expiresAtUtc: laterExpiry,
+      }),
+      workspace,
+    );
+    expect(computeEffectiveBedrockExpiry(missingSts.report!)).toBeNull();
+
+    const missingQual = decodeBedrockReadiness(
+      baseResponse({}, {
+        state: 'notReady',
+        sessionState: 'active',
+        stsExpiresAtUtc: laterExpiry,
+        qualificationExpiresAtUtc: null,
+        effectiveExpiresAtUtc: laterExpiry,
+        expiresAtUtc: laterExpiry,
+        qualifiedConfigurationSha256: digestA,
+      }),
+      workspace,
+    );
+    expect(computeEffectiveBedrockExpiry(missingQual.report!)).toBeNull();
+
+    mountBedrock(() => jsonReply(baseResponse({}, {
+      state: 'notReady',
+      sessionState: 'missing',
+      stsExpiresAtUtc: null,
+      qualificationExpiresAtUtc: laterExpiry,
+      effectiveExpiresAtUtc: laterExpiry,
+      expiresAtUtc: laterExpiry,
+    })));
+    fireEvent.click(screen.getByRole('button', { name: /check bedrock readiness/i }));
+    await screen.findByText('Not ready', { selector: '.badge' });
+
+    expect(screen.getByText(/Not recorded \(unknown\)/i)).toBeTruthy();
+    expect(screen.getByText('Last usable expiry').nextElementSibling?.textContent).toBe('Not recorded');
+    expect(document.body.textContent).not.toContain('2026-12-27 14:45:00 UTC');
   });
 });

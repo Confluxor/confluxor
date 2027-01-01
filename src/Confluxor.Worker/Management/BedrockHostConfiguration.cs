@@ -536,7 +536,9 @@ public sealed class BedrockHostConfiguration
             ExpectedAuthorityKeySha256: gateway?.Evidence.DedicatedMetered?.AuthorityKeySha256,
             ExpectedReconcilerKeySha256: gateway?.Evidence.InstrumentPublicKey is { } instrKey
                 ? Convert.ToHexString(SHA256.HashData(instrKey))
-                : null);
+                : null,
+            QualificationStatusExpiresAtUtc: gateway?.StatusExpiresAt,
+            RequireQualificationExpiry: gateway?.Evidence.DedicatedMetered is not null);
 
         return new BedrockReadinessRequest(
             accountId,

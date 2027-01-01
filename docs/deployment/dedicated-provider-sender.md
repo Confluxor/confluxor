@@ -444,14 +444,31 @@ never resides on the sender or Worker account):
    prior `qualification.json` to the separate qualifier account. Run
    `Confluxor.Worker provider-requalify-bedrock-gateway` with the qualifier's
    `0600` private signing key and the expected sender role ARN (preserving all
-   non-credential bindings and never extending envelope, tariff,
-   local-accounting, or STS expiry).
+   non-credential bindings). Passing `--sts-expires-at ISO8601` caps
+   `StatusExpiresAt` at `min(now + validity, prior.ExpiresAt, tariff.ExpiresAt,
+   localAccounting.ExpiresAt, --sts-expires-at)` and fails closed if the
+   resulting window is within 30 seconds. Omitting `--sts-expires-at` never
+   silently extends validity: `StatusExpiresAt` is capped at the prior
+   qualification's `StatusExpiresAt` (failing closed with `SessionExpired` if
+   expired or within 30 seconds). Duplicate or malformed `--sts-expires-at`
+   flags are rejected.
 2. Transfer the newly signed qualification JSON to the sender account and run
    `Confluxor.Worker provider-apply-bedrock-qualification` (optionally with
-   `--update-receiver-settings`). `native-receiver.json` is fully validated
-   before `qualification.json` is published, preventing partial writes on
-   refusal.
+   `--update-receiver-settings`). For both initial qualification and
+   requalification, apply validates active `bedrock-sender.json` (failing closed
+   on missing or expired STS expiry), refuses with zero partial writes if
+   `StatusExpiresAt` exceeds the active STS credential expiration, and fully
+   validates `native-receiver.json` before publishing `qualification.json`.
+   `provider-check-metered-receiver` and active `/v1/dedicated-metered` dispatch
+   enforce the same STS expiry cap and fail closed when STS expiry is missing.
 3. Update database enrollment/selection pins and reload the receiver and Worker.
+
+Readiness evaluation (`/providers/bedrock/readiness`, including sender-routed
+control mode) and the portal Bedrock setup view
+(`/console/admin/{workspace}/bedrock-setup`) compute and display
+`effectiveExpiresAtUtc = min(qualificationExpiresAtUtc, stsExpiresAtUtc)` and
+fail closed (never silently extending validity) whenever a required STS or
+qualification expiry is missing.
 
 Sender-side CLI staging and activation remain available via
 `provider-stage-bedrock-sender` and `provider-activate-bedrock-sender`.

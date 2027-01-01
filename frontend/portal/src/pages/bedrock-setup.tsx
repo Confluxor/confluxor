@@ -3,6 +3,8 @@ import { ApiError, digest, utcTimestamp } from '../api';
 import {
   activateBedrockRenewal,
   bedrockReadinessPath,
+  computeEffectiveBedrockExpiry,
+  computeLastUsableBedrockExpiry,
   decodeBedrockReadiness,
   isChinaAwsRegion,
   isValidAwsAccountId,
@@ -66,8 +68,10 @@ const instant = (value: string) => (
   <time dateTime={value}>{new Date(value).toISOString().slice(0, 19).replace('T', ' ')} UTC</time>
 );
 
-function isExpiredAtEvaluation(report: BedrockReadinessReport): boolean {
-  return report.expiresAtUtc !== null && Date.parse(report.expiresAtUtc) <= Date.parse(report.evaluatedAtUtc);
+function isExpiredAtEvaluation(report: BedrockReadinessReport, effectiveExpiry: string | null): boolean {
+  const evaluatedAt = Date.parse(report.evaluatedAtUtc);
+  return (report.expiresAtUtc !== null && Date.parse(report.expiresAtUtc) <= evaluatedAt) ||
+    (effectiveExpiry !== null && Date.parse(effectiveExpiry) <= evaluatedAt);
 }
 
 export function BedrockSetup({ workspace }: { workspace: string }) {
@@ -120,7 +124,9 @@ export function BedrockSetup({ workspace }: { workspace: string }) {
   }, []);
 
   const report = view.error ? undefined : view.data?.report ?? undefined;
-  const expired = report ? isExpiredAtEvaluation(report) : false;
+  const effectiveExpiry = report ? computeEffectiveBedrockExpiry(report) : null;
+  const lastUsableExpiry = report ? computeLastUsableBedrockExpiry(report, effectiveExpiry) : null;
+  const expired = report ? isExpiredAtEvaluation(report, effectiveExpiry) : false;
 
   const eligibleRegions = report?.configuredTarget?.eligibleRegions.length
     ? report.configuredTarget.eligibleRegions
@@ -306,7 +312,8 @@ export function BedrockSetup({ workspace }: { workspace: string }) {
                   : `Invalid (${report.stagedRenewal.message ?? report.stagedRenewal.failureCode})`)
                 : 'Not staged'}</dd></div>
               <div><dt>Evaluated at</dt><dd>{instant(report.evaluatedAtUtc)}</dd></div>
-              <div><dt>Last usable expiry</dt><dd>{report.expiresAtUtc ? instant(report.expiresAtUtc) : 'Not recorded (unknown)'}</dd></div>
+              <div><dt>Effective expiry</dt><dd>{effectiveExpiry ? instant(effectiveExpiry) : 'Not recorded (unknown)'}</dd></div>
+              <div><dt>Last usable expiry</dt><dd>{lastUsableExpiry ? instant(lastUsableExpiry) : 'Not recorded'}</dd></div>
               <div><dt>Remaining session TTL</dt><dd>{report.remainingSessionTtl ?? 'Not recorded'}</dd></div>
             </dl>
 

@@ -72,7 +72,20 @@ public sealed class BedrockPersistedReadinessStore : IProviderPersistedReadiness
             throw new ArgumentOutOfRangeException(nameof(binding), "Route maxCallDuration cannot be negative.");
 
         DateTimeOffset? lastUsableAtUtc;
-        if (report.RemainingSessionTtl is { } ttl)
+        if ((report.StsExpiresAtUtc is null && report.QualificationExpiresAtUtc is not null) ||
+            (report.RemainingSessionTtl is null && report.ExpiresAtUtc is null))
+        {
+            lastUsableAtUtc = null;
+        }
+        else if (report.EffectiveExpiresAtUtc is { } effectiveExpiry)
+        {
+            var duration = routeDuration ?? DefaultSenderDeadlineWindow;
+            var fromEffective = effectiveExpiry - duration;
+            lastUsableAtUtc = report.ExpiresAtUtc is { } reportExp && reportExp < fromEffective
+                ? reportExp
+                : fromEffective;
+        }
+        else if (report.RemainingSessionTtl is { } ttl)
         {
             if (routeDuration is { } duration)
             {

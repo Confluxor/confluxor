@@ -883,13 +883,13 @@
   },
   {
     "id": "v1-008-bedrock-setup-portal",
-    "count": 18,
+    "count": 21,
     "mode": "frontend",
     "command": ["node_modules/.bin/vitest", "run", "tests/bedrock-setup.unit.tsx"]
   },
   {
     "id": "v1-008-bedrock-setup-backend",
-    "count": 52,
+    "count": 56,
     "mode": "dotnet",
     "platform": "posix64",
     "project": "tests/independent/bedrock-setup/BedrockSetupReadiness.csproj",
