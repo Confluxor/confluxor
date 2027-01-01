@@ -77,7 +77,7 @@ CREDENTIAL_GUARD = {
 }
 # The installer's checks run in parts, and each part prints its own count. The setup is a macOS program.
 SENDER_SETUP_PARTS = {
-    "simulated": 181, "setup-interrupted": 5, "removal-interrupted": 4, "finish": 188, "lists": 97,
+    "simulated": 181, "setup-interrupted": 5, "removal-interrupted": 4, "finish": 188, "lists": 190,
     "finish-failure": 2, "finish-power-failure-before": 2, "finish-power-failure-after": 2,
     "removal-failure": 2, "removal-power-failure-before": 2, "removal-power-failure-after": 2, "real-macos": 68,
     "real-lists": 78,

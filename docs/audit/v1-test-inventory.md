@@ -104,7 +104,7 @@ workflow would fail on the help tests. The local selector above is unaffected.
 | --- | --- | --- |
 | `tests/independent/emergency-stop/test_emergency_stop.py` | `v1-emergency-stop` (40 checks) in `scripts/v1_reference_extensions.py` | macOS and Linux: CI group `offline` on Linux, and the cumulative runner. The real program refuses with another message on Linux, because the stop works on macOS only |
 | `tests/independent/sender-setup/test_owner_commands.py` | `v1-owner-commands` (32 checks) | macOS and Linux: CI group `offline` on Linux, and the cumulative runner |
-| `tests/independent/sender-setup/test_sender_setup.py` | `v1-sender-setup` (633 checks in 13 parts, each with its exact count) | macOS on Apple Silicon only: CI group `mac`, and the cumulative runner. It uses `chflags`, the real guard and macOS's network limit |
+| `tests/independent/sender-setup/test_sender_setup.py` | `v1-sender-setup` (726 checks in 13 parts, each with its exact count) | macOS on Apple Silicon only: CI group `mac`, and the cumulative runner. It uses `chflags`, the real guard and macOS's network limit |
 | `tests/independent/sender-setup/test_sender_settings.py` | `v1-sender-settings` (35 checks) | macOS on Apple Silicon only: CI group `mac`, and the cumulative runner. The sender refuses to start on any other system, so its refusals would prove nothing there |
 | The same test with `CONFLUXOR_HTTPS_LIBRARY` (38 checks) | None. The registered run always leaves the library out | By hand on a Mac with the exact built curl bridge. Never counted as passed |
 | `tests/independent/emergency-stop/test_stop_path.py` (5 checks) | `MANUAL` in the same file | By hand on a Mac with the exact built curl bridge and OpenSSL. Never counted as passed |
