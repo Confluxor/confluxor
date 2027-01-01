@@ -110,6 +110,36 @@ For a profile which has never been prepared, run `"$host" local --profile
 database through the normal prepare mode. An existing rehearsal profile
 cannot adopt the managed configuration.
 
+## Connect the installed ChatGPT sender
+
+Use a stopped, named production profile with a pinned closed selection and
+no sender selected. Check that setup used this profile's PostgreSQL port.
+The Host cannot see the port given to setup. The sender connects to
+`127.0.0.1`, the address on the Host's database certificate.
+
+Take a fresh, exact private cold copy of the database before each command
+and each retry. Keep earlier copies for recovery.
+
+```sh
+"$host" local --profile "$profile" connect-installed-sender "$cold_database_copy" "$workspace" --closed-sha256 "$selection_digest"
+```
+
+The Host reads the installed route and the private database verifier.
+It prepares the scoped login and opens its loopback rule only after
+verification. Authority stays disabled. If ChatGPT was used and then set
+up again, job history for either provider blocks a changed binding.
+That case needs a separate decision.
+
+Only when authorised, enable the same route with a new cold copy.
+
+```sh
+"$host" local --profile "$profile" enable-installed-sender "$fresh_database_copy" "$workspace" --closed-sha256 "$selection_digest"
+```
+
+Both commands leave services stopped. Save the printed provider,
+qualification and epoch for `withdraw-subscription-authority`, which
+also works after removal. Worker enrolment is still pending.
+
 ## Prepare the existing managed policies
 
 An existing named personal installation can prepare its disabled subscription

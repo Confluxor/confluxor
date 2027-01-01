@@ -77,9 +77,28 @@ internal static class MacLocalPostgreSql
             workspace, provider, qualification, epoch, rehearsal, null, enabled, token);
 
     [SupportedOSPlatform("macos")]
-    internal static async Task PrepareSubscriptionLogin(string bin, string databaseDirectory, string backup,
-        Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
-        string receiverDirectory, CancellationToken token)
+    internal static Task ConnectInstalledSubscriptionSender(string bin, string databaseDirectory, string backup, Guid deployment,
+        Guid workspace, string provider, string qualification, Guid epoch, string verifier, CancellationToken token)
+    {
+        if (verifier is null || verifier.Split('$') is not ["SCRAM-SHA-256", var parameters, var keys] ||
+            parameters.Split(':') is not ["4096", var salt] || keys.Split(':') is not [var stored, var server] ||
+            !Canonical(salt, 16) || !Canonical(stored, 32) || !Canonical(server, 32))
+            throw new LocalSetupException("Invalid installed sender database verifier.");
+
+        return WithSubscriptionIngress(databaseDirectory, false, () =>
+            ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace, provider,
+                qualification, epoch, false, () => verifier, null, token, installed: true));
+
+        static bool Canonical(string text, int length)
+        {
+            Span<byte> bytes = stackalloc byte[length];
+            return Convert.TryFromBase64String(text, bytes, out var count) && count == length &&
+                Convert.ToBase64String(bytes) == text;
+        }
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static async Task WithSubscriptionIngress(string databaseDirectory, bool rehearsal, Func<Task> configure)
     {
         var roles = rehearsal ? Identity.Test : Identity.Production;
         var hba = Path.Combine(databaseDirectory, "pg_hba.conf");
@@ -89,8 +108,7 @@ internal static class MacLocalPostgreSql
         var current = File.ReadAllText(hba);
         if (current != closed && current != scoped)
             throw new LocalSetupException("Subscription login requires the exact local PostgreSQL ingress policy.");
-        await ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace, provider,
-            qualification, epoch, rehearsal, CreateVerifier, null, token);
+        await configure();
         if (current != scoped)
         {
             var staged = hba + "." + Guid.NewGuid().ToString("N");
@@ -99,6 +117,16 @@ internal static class MacLocalPostgreSql
                 throw new LocalSetupException("PostgreSQL ingress changed during subscription login preparation.");
             File.Move(staged, hba, overwrite: true);
         }
+    }
+
+    [SupportedOSPlatform("macos")]
+    internal static async Task PrepareSubscriptionLogin(string bin, string databaseDirectory, string backup,
+        Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
+        string receiverDirectory, CancellationToken token)
+    {
+        await WithSubscriptionIngress(databaseDirectory, rehearsal, () =>
+            ConfigureSubscriptionSender(bin, databaseDirectory, backup, deployment, workspace, provider,
+                qualification, epoch, rehearsal, CreateVerifier, null, token));
 
         string CreateVerifier()
         {
@@ -835,7 +863,7 @@ internal static class MacLocalPostgreSql
         Guid deployment, Guid workspace, string provider, string qualification, Guid epoch, bool rehearsal,
         Func<string>? prepareVerifier, bool? authorityEnabled, CancellationToken token,
         string? previousQualification = null, PersonalQualificationQuarantine[]? quarantines = null, AcceptedAuthorRebind? accepted = null,
-        PersonalOutputAdmission? mixed = null)
+        PersonalOutputAdmission? mixed = null, bool installed = false)
     {
         const string login = SubscriptionSender;
         if (workspace == Guid.Empty || epoch == Guid.Empty || qualification.Length != 64 ||
@@ -888,7 +916,7 @@ internal static class MacLocalPostgreSql
             """;
         var loginReady = authorityEnabled is not null || previousQualification is not null ? "rolcanlogin" : loginVerifier is null ? "NOT rolcanlogin" :
             $"rolcanlogin AND EXISTS (SELECT FROM pg_authid WHERE oid=pg_roles.oid AND rolpassword='{loginVerifier}')";
-        var change = loginVerifier is null ? $"""
+        var enroll = $"""
             IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{login}')
                 AND NOT EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}') THEN
                 CREATE ROLE {login} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
@@ -899,12 +927,35 @@ internal static class MacLocalPostgreSql
                     (login_role,deployment_id,workspace_id,provider_ref,qualification_sha256,authority_epoch,enabled)
                     VALUES ('{login}','{deployment:D}','{workspace:D}','{provider}','{qualification}','{epoch:D}',false);
             END IF;
-            """ : $"""
+            """;
+        var change = loginVerifier is null ? enroll : $"""
             IF EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {selectedScope})
                 AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND NOT rolcanlogin AND {narrow}) THEN
                 ALTER ROLE {login} LOGIN PASSWORD '{loginVerifier}';
             END IF;
             """;
+        if (installed)
+            change = $"""
+                IF EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}'
+                    AND (enabled OR deployment_id<>'{deployment:D}' OR workspace_id<>'{workspace:D}')) THEN
+                    RAISE EXCEPTION 'Conflicting installed sender authority';
+                END IF;
+                {enroll}
+                IF EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND NOT ({exact})) THEN
+                    IF EXISTS (SELECT FROM orchestration.subscription_sender_authority a
+                        JOIN orchestration.scheduled_jobs j ON j.provider_id IN (a.provider_ref,'{provider}')
+                        WHERE a.login_role='{login}') THEN
+                        RAISE EXCEPTION 'Subscription sender has scheduler history';
+                    END IF;
+                    UPDATE orchestration.subscription_sender_authority
+                    SET provider_ref='{provider}', qualification_sha256='{qualification}', authority_epoch='{epoch:D}'
+                    WHERE login_role='{login}' AND NOT enabled AND deployment_id='{deployment:D}' AND workspace_id='{workspace:D}';
+                END IF;
+                IF EXISTS (SELECT FROM orchestration.subscription_sender_authority WHERE login_role='{login}' AND {selectedScope})
+                    AND EXISTS (SELECT FROM pg_roles WHERE rolname='{login}' AND {narrow}) THEN
+                    ALTER ROLE {login} LOGIN PASSWORD '{loginVerifier}';
+                END IF;
+                """;
         if (authorityEnabled is not null)
             change = $"""
                 UPDATE orchestration.subscription_sender_authority SET enabled={authorityEnabled.Value.ToString().ToLowerInvariant()}
@@ -953,7 +1004,7 @@ internal static class MacLocalPostgreSql
                 THEN 'scope_exact' ELSE 'refused' END AS enrollment_result;
             """;
         var mutation = transaction.ReplaceLineEndings(" ") + "\n" + readback.ReplaceLineEndings(" ") + "\n";
-        if (previousQualification is not null)
+        if (installed || previousQualification is not null)
             mutation = "BEGIN;\n" + mutation + "COMMIT;\n";
         var operation = await Process(Path.Combine(bin, "postgres"), ["--single", "-D", databaseDirectory, database],
             token, mutation);

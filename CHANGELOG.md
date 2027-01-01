@@ -1,5 +1,7 @@
 # Changelog
 
+- Add offline Mac Host commands to connect and enable the installed ChatGPT sender and match the database certificate address (Issue #55).
+
 - Add a [Mac Host reader](docs/implementation/personal-sender-setup.md) for the personal ChatGPT route (Issue #55). Only the offline checks use it so far.
 
 - Add the second part of the setup for the personal ChatGPT guard and sender (Issue #55): the owner's commands to sign in, confirm and sign out, and an administrator's command that tries the sender's network limit, checks the guard's signed proof, writes the sender's files and the public route, starts the guard again with that route, and starts the sender last. A failure leaves the guard and the sign-in as before. It passed its offline checks, and an administrator's test in a virtual Mac with macOS 27.3.1 and stand-ins for OpenAI, the browser and Touch ID. It has never run on a real Mac. The Worker and the database are not connected, so no ChatGPT call is possible yet. The removal no longer says that ChatGPT is signed in when an emergency stop left its note and nobody ever signed in. [Details](docs/implementation/personal-sender-setup.md)

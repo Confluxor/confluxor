@@ -62,7 +62,7 @@ internal sealed record SenderFiles(IReadOnlyList<(string Name, byte[] Contents)>
         var receiver = Write(new
         {
             Version = 1, Port = request.SenderPort, request.Deployment, QualificationKeySha256 = Nothing, ReviewedRuntimeVersion = Nothing,
-            ListenerCertificateSha256 = listenerSha256, MinimumVerifiedAt = since, DatabaseHost = "localhost", request.DatabasePort,
+            ListenerCertificateSha256 = listenerSha256, MinimumVerifiedAt = since, DatabaseHost = "127.0.0.1", request.DatabasePort,
             Database = "orchestrix", DatabaseUsername = "confluxor_personal_subscription_sender", DatabaseRootSha256 = Hash(facts.DatabaseAuthority),
             AuthorityEpoch = epoch, MacTlsIngressPath = at.TlsHelper, MacTlsIngressSha256 = facts.TlsHelperSha256, MacSocketDirectory = at.SenderSocketFolder,
             PersonalInstallation = installation, QualificationMode = "personal-installed-subscription-catalogue-v1"

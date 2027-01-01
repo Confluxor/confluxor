@@ -117,7 +117,7 @@ Check("writable parent", () => InvalidPath(Path.Combine(folder, "route.json")));
 Check("parent traversal", () => InvalidPath(Path.Combine(folder, "..", "route.json")));
 Check("default installer", () => Refused(() => MacLocalPersonalRoute.Read(path, deployment, profile, 501)));
 
-if (args.Length == 2 || !OperatingSystem.IsMacOS()) skipped = 7;
+if (args.Length == 2 || !OperatingSystem.IsMacOS()) skipped = 8;
 else
 {
     try { PlatformChecks(); }
@@ -142,6 +142,14 @@ void PlatformChecks()
     var request = new SetupRequest(me, deployment, profile, "chatgpt-direct", "model-1", "", 5002, 5001);
     var files = SenderFiles.Make(new(new SetupLayout(home), request, me + 1, grant, "ledger-1",
         proof.ExportSubjectPublicKeyInfo(), permit, permit, permit, permit, [1], [2], [3], [4], DateTimeOffset.UtcNow));
+    Check("database host matches the Host certificate", () =>
+    {
+        MacLocalInstallation.WriteCertificate(home, "postgres");
+        using var certificate = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(
+            File.ReadAllText(Path.Combine(home, "postgres.pem")));
+        var receiver = files.Private.Single(file => file.Name == "native-receiver.json");
+        return certificate.MatchesHostname(JsonNode.Parse(receiver.Contents)!["databaseHost"]!.GetValue<string>());
+    });
     File.WriteAllBytes(path, files.Route);
     MacLocalPersonalRoute Host() => MacLocalPersonalRoute.Read(path, deployment, profile, me, me);
     string Worker() => PersonalSenderRoute.Load(path, me).StableRoute.ToUpperInvariant();

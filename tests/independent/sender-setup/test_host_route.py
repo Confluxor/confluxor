@@ -17,7 +17,7 @@ class HostRoute(unittest.TestCase):
                 capture_output=True, text=True, timeout=900)
         print(result.stdout, result.stderr, sep="")
         self.assertEqual(result.returncode, 0)
-        counts = (43, 0) if sys.platform == "darwin" else (36, 7)
+        counts = (44, 0) if sys.platform == "darwin" else (36, 8)
         self.assertEqual(result.stdout.splitlines()[-1], f"Host route: {counts[0]} passed, 0 failed, {counts[1]} skipped.")
 
 

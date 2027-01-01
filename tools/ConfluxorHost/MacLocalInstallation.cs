@@ -17,7 +17,7 @@ using System.Text.Json.Serialization;
 
 namespace Confluxor.Host;
 
-internal sealed class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
+internal sealed partial class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
 {
     private const string Launchctl = "/bin/launchctl";
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -46,6 +46,8 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             Console.WriteLine("       ConfluxorHost local start --engineering-setup");
             Console.WriteLine("       ConfluxorHost local start --engineering-profile ABSOLUTE_FILE --sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME switch-personal-build ABSOLUTE_FILE --sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME connect-installed-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE --closed-sha256 SHA256");
+            Console.WriteLine("       ConfluxorHost local --profile NAME enable-installed-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME enroll-subscription-sender ABSOLUTE_BACKUP_DATABASE WORKSPACE PROVIDER QUALIFICATION EPOCH --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME narrow-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
             Console.WriteLine("       ConfluxorHost local --profile NAME restore-personal-subscription-output CONFIGURATION_SHA256 OUTPUT_TOKENS --closed-sha256 SHA256");
@@ -122,6 +124,9 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
     }
 
     [SupportedOSPlatform("macos")]
+    partial void InstalledSender(string[] arguments, string bin, Guid deployment, bool rehearsal, CancellationToken token, ref Task? work);
+
+    [SupportedOSPlatform("macos")]
     private async Task Run(string[] arguments, CancellationToken token)
     {
         if (arguments is not (["prepare"] or ["prepare", "--postgres-bin", _] or
@@ -130,6 +135,7 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             or ["start", "--identity-file", _, "--cli-template", _] or ["start"] or ["start", "--diagnostics"]
             or ["diagnostic"] or ["portal"] or ["status"] or ["stop"]
             or ["switch-personal-build", _, "--sha256", _]
+            or ["connect-installed-sender" or "enable-installed-sender", _, _, "--closed-sha256", _]
             or ["enroll-personal-receiver", _, _, "--closed-sha256", _]
             or ["narrow-personal-subscription-output" or "restore-personal-subscription-output", _, _, "--closed-sha256", _]
             or ["rebind-disabled-subscription-sender", _, _, _, _, _, _, _, "--closed-sha256", _]
@@ -176,6 +182,13 @@ internal sealed class MacLocalInstallation(string root, string release, uint use
             throw new LocalSetupException($"Local preparation is incomplete. Run local prepare again. Any earlier attempt is retained in {root}.");
 
         var (bin, postgresPort, workerPort, rehearsal) = configuration.Value;
+        if (arguments[0] is "connect-installed-sender" or "enable-installed-sender")
+        {
+            Task? work = null;
+            InstalledSender(arguments, bin, deployment, rehearsal, token, ref work);
+            await (work ?? throw new LocalSetupException("Installed sender support is unavailable."));
+            return;
+        }
         if (arguments is ["enroll-personal-receiver", var receiverPin, var inventoryPin, "--closed-sha256", var selectionPin])
         {
             if (profileName is null || rehearsal || WorkerOwnsState() || MacLocalPostgreSql.HasPostmasterFile(Database) ||
