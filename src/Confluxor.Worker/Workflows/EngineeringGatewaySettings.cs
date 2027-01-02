@@ -209,6 +209,10 @@ internal sealed class EngineeringGatewayRoutes
 
         void Register(QualifiedGateway service)
         {
+            // A route whose authority comes from the guard's proofs is current only while the Worker can ask for a new
+            // one. Without a renewal source it would refuse every call for ever, so the Worker refuses the route instead.
+            if (service.SenderProof is not null && !service.SupportsCatalogueRenewal)
+                throw new InvalidDataException("The personal sender route has no source of proofs.");
             if (!services.TryAdd(service.Route.ProviderId, service))
                 throw new InvalidDataException("Gateway registration identities must be distinct.");
             service.Register(declarations, null, personalInstallation: personalInstallation,

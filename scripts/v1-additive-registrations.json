@@ -862,7 +862,7 @@
   },
   {
     "id": "v1-055-personal-sender",
-    "count": 374,
+    "count": 404,
     "mode": "dotnet",
     "platform": "darwin-arm64",
     "project": "tests/independent/personal-sender/PersonalSenderChecks/PersonalSenderChecks.csproj",
