@@ -500,6 +500,7 @@ class V06RegistrationOracle(unittest.TestCase):
             """.split())
         extra_names = set("""
             frontend-v061-static
+            tests-independent-identity-test_idp_issuer_scope_mapping
             integrated-billing-receipts-billing
             integrated-bounded-handoff
             integrated-complete-history
@@ -705,8 +706,8 @@ class V06RegistrationOracle(unittest.TestCase):
         self.assertTrue(new_sources.issubset(module["PY_SOURCES"]))
         trusted_source = "tests/independent/governance/test_trusted_gate_targets.py"
         self.assertEqual(1, module["PY_SOURCES"].count(trusted_source))
-        self.assertEqual(64, len(set(module["PY_SOURCES"]) - new_sources - {trusted_source}))
-        self.assertEqual(81, len(module["PY_SOURCES"]))
+        self.assertEqual(65, len(set(module["PY_SOURCES"]) - new_sources - {trusted_source}))
+        self.assertEqual(82, len(module["PY_SOURCES"]))
         self.assertEqual(9, sum(s.expected_test_bodies or 0 for s in original))
         self.assertEqual(104, sum(s.expected_test_bodies or 0 for s in suites))
         self.assertEqual(7, len({str(Path(path)) for _, path, *_ in self.PYTHON}))

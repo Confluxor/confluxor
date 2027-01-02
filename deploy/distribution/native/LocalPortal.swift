@@ -264,8 +264,8 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private let applyOff: Bool
 
     init(origin: LoopbackOrigin, anchor: SecCertificate, rulesDirectory: URL, anchorPath: String, profileName: String?,
-         practiceOffered: Bool, practiceSample: String?, setupError: String?, draft: String?,
-         applyOff: Bool) {
+         practiceOffered: Bool = false, practiceSample: String? = nil, setupError: String? = nil, draft: String? = nil,
+         applyOff: Bool = false) {
         self.applyOff = applyOff
         self.practiceOffered = practiceOffered
         self.practiceSample = practiceSample

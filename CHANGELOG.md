@@ -1,5 +1,29 @@
 # Changelog
 
+- Add a `--revocation-download` option to `provider-login`, `provider-reauthorize`, `provider-refresh` and `provider-check-registered-model`, so that a shell sign-in can read the issuer's revocation lists without an exported setting (Refs #46). Without the option or the setting, nothing changes. Tested with synthetic certificates and credentials only.
+
+- Filter portal issuer scope mappings to each session or owner registration's required scopes, including the separate governance exception scope. Enforce the 16,384-byte serialized UTF-8 response limit for session and owner registrations. Add backend boundary and large-map coverage plus frontend registration-size and filtered-map checks.
+
+- Add optional per-issuer provider-to-Confluxor scope mapping in the Worker identity adapter. Exact mapped scopes are authorized after existing token verification; unmapped scopes are dropped. Console registrations retain provider scope names and are checked against the issuer map at startup. Auth0 configurations without a map retain pass-through behavior. Backend fixture checks pass. The portal applies the same map to its identity and owner scope checks. Portal unit tests pass. Normal sign-in and workspace access were tested on a live Cognito tenant in a build combined with the #85 sign-in changes, before the portal change. Owner sign-in and installation administration have not been tested live. The full repository regression has not been run locally.
+
+- The personal ChatGPT sender under its own account can start inside the network limit that the installer will give it (Issue #55). Its check for links in the paths of its HTTPS library and certificate lists asked .NET for file attributes. .NET then asked macOS for the account's groups, which the limit refuses, and the sender ended. The check now asks only whether an entry is a link, and refuses the same paths as before. A test in a virtual Mac found this. [Details](docs/implementation/personal-sender.md)
+
+- The personal ChatGPT sender under its own account starts again after a power failure or a crash (Issue #55). It removes its own leftover socket, but only while it holds a lock on its private folder and when nothing answers there. The other senders behave as before. [Details](docs/implementation/personal-sender.md)
+
+- Add an offline macOS test that runs one personal ChatGPT call through the owner's helper, the guard, the signed proof, the sender and the native HTTPS library together (Issue #55), with the important failures. It uses stand-ins for OpenAI, Touch ID, the Secure Enclave and the browser, and leaves out the database, the TLS program in front of the receiver, the installer and the Worker's renewal. It uses one account, so the separation of three real accounts is still unproven, and it is not yet in the registered test inventory.
+
+- Add building blocks for a personal ChatGPT sender under its own account (Issue #55): the rule for three separate accounts from administrator-owned settings, the client for the guard's private socket, the sending order that asks the guard before the one-use permit is used up, the public route that the Worker reads instead of the sender's folder, the commands that start this sender, and the enrolment of the Worker's own token without reading that folder. Calls name the lasting route, so a renewed certificate or program needs no database change. They stay off without files that root installed, and nothing asks the guard for proofs yet, so no call can use them. [Details](docs/implementation/personal-sender.md)
+
+- Add version 1 of the signed proof for the personal ChatGPT sender and its offline verifier (Issue #55), disabled by default. No installed route reads it yet. [Format](docs/implementation/personal-sender-proof-v1.md)
+
+- Add `ox_curl_transfer_connected_v1` to the native HTTPS bridge (Issue #55): one request to `api.openai.com` over a private Unix socket that the caller has already connected, with the existing TLS 1.3, hybrid key exchange, certificate, name and revocation checks. The caller keeps and closes its socket; the function works on its own copy and ends the connection. Existing exports behave as before. Only the new personal sender calls the new one, and nothing installs that sender yet. The bridge's pinned digest changes when it is rebuilt.
+
+- Extend the native identity helper with the owner's ChatGPT approvals (Issue #55): a separate Secure Enclave key, a signed answer to the guard's short challenge, and a sign-in link that goes only to the browser. The existing commands are unchanged. The guard accepts these approvals, but nothing installs it yet. The real Touch ID prompt was only tried by hand with a test key. [Format](docs/implementation/personal-owner-approval-v1.md)
+
+- Add the personal credential guard (Issue #55): a separate small program that keeps the ChatGPT sign-in away from the owner's and the sender's accounts. It has one private socket where the kernel decides who may ask for what, one encrypted connection to OpenAI's fixed address for each announced call, the kept and renewed sign-in, the check that ChatGPT still offers the model, the signed 60-second proof that allows calls, the sign-in exchange, the owner's signed approval, the requests that the portal will use, and a sign-out that also ends the session at OpenAI. Nothing installs or starts it yet. [Details](docs/implementation/personal-credential-guard.md)
+
+- Add an offline library to verify and atomically store issuer revocation lists, prevent rollback after expiry or clock changes, and distinguish save failures from download failures. Add a one-run refresh command for the two OpenAI hosts, tested only with synthetic certificates and loopback. Nothing schedules it yet (Refs #55).
+
 - Evaluate the four function lookups of the runtime schema check once per query instead of once
   per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
   publication window before the Git push started (V08 AT03 and AT06).
@@ -20,6 +44,10 @@
 
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
+- `local status` reports each part of a local Mac profile separately, with a stable code and a
+  next step for every problem, and the error type and code behind an unexpected failure. It only
+  reads, and it works while the portal window or another
+  local command is open. `local stop` also works while the portal window is open (Refs #52).
 - Show setup progress on the personal workspace page before engineering execution is configured
   (issue #42, first part): which steps are done, the next step, and a way to check again. The first
   project can now be created from that page instead of the CLI. Code, verification check, provider
