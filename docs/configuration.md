@@ -729,8 +729,8 @@ separate the sender and qualifier accounts (matching
 
 - Sender account: `Confluxor.Worker provider-stage-bedrock-sender <sender-dir> <staging-dir> <ledger-dir>` (reads bounded STS JSON from private stdin)
 - Sender account: `Confluxor.Worker provider-activate-bedrock-sender <sender-dir> <staging-dir> <ledger-dir> <expected-config-sha256> <account-id> <sender-role-arn>`
-- Qualifier account (no access to `SenderDirectory`, `bedrock-sender.json`, or `permit-authority.pkcs8`): `Confluxor.Worker provider-requalify-bedrock-gateway <config-copy> <qual-der> <signing-key-pkcs8> <prior-qual-json> <output-qual-json> <expected-prior-config-sha256> <expected-next-config-sha256> <expected-sender-role-arn> [--validity-seconds N] [--sts-expires-at ISO8601]`
-- Sender account (validates `native-receiver.json` before publishing `qualification.json`): `Confluxor.Worker provider-apply-bedrock-qualification <sender-dir> <new-qual-json> [--update-receiver-settings]`
+- Qualifier account (no access to `SenderDirectory`, `bedrock-sender.json`, or `permit-authority.pkcs8`): `Confluxor.Worker provider-requalify-bedrock-gateway <config-copy> <qual-der> <signing-key-pkcs8> <prior-qual-json> <output-qual-json> <expected-prior-config-sha256> <expected-next-config-sha256> <expected-sender-role-arn> [--validity-seconds N] [--sts-expires-at ISO8601]` (caps `StatusExpiresAt` at `--sts-expires-at` when passed or at the prior qualification's `StatusExpiresAt` when omitted, failing closed if expired or within 30 seconds)
+- Sender account (validates active STS expiration, refuses `StatusExpiresAt > stsExpiration`, and validates `native-receiver.json` before publishing `qualification.json` for both initial qualification and requalification): `Confluxor.Worker provider-apply-bedrock-qualification <sender-dir> <new-qual-json> [--update-receiver-settings]`
 
 Startup fails closed if pinned-file and environment-variable modes are mixed,
 if sender-routed control settings are mixed with local custody directories, if

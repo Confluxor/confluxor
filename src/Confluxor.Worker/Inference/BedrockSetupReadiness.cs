@@ -123,7 +123,9 @@ public sealed record BedrockCustodyInput(
     string? StagingDirectory = null,
     string? ExpectedQualifiedConfigurationSha256 = null,
     string? ExpectedAuthorityKeySha256 = null,
-    string? ExpectedReconcilerKeySha256 = null);
+    string? ExpectedReconcilerKeySha256 = null,
+    DateTimeOffset? QualificationStatusExpiresAtUtc = null,
+    bool RequireQualificationExpiry = false);
 
 public sealed record BedrockReadinessRequest(
     string ExpectedAccountId,
@@ -152,7 +154,10 @@ public sealed record BedrockReadinessReport(
     string? CurrentConfigurationSha256 = null,
     string? QualifiedConfigurationSha256 = null,
     BedrockConfiguredTarget? ConfiguredTarget = null,
-    BedrockStagedRenewalStatus? StagedRenewal = null);
+    BedrockStagedRenewalStatus? StagedRenewal = null,
+    DateTimeOffset? StsExpiresAtUtc = null,
+    DateTimeOffset? QualificationExpiresAtUtc = null,
+    DateTimeOffset? EffectiveExpiresAtUtc = null);
 
 /// <summary>Evaluates AWS Bedrock readiness, custody separation, local accounting, and session TTL without mutating IAM or dispatching inference.</summary>
 public sealed class BedrockSetupReadinessEvaluator
@@ -293,8 +298,22 @@ public sealed class BedrockSetupReadinessEvaluator
         var (custodyStaticOk, permitKeySpki, reconcilerKeySpki) =
             EvaluateCustodySeparation(request.Custody, request.ExpectedAccountId, AddFinding);
 
-        var (sessionState, credential, remainingTtl, currentConfigSha256, configObsoleteCounter) = LoadSenderCredential(
+        var (sessionState, credential, remainingTtl, stsExpiresAtUtc, currentConfigSha256, configObsoleteCounter) = LoadSenderCredential(
             request, permitKeySpki, reconcilerKeySpki, maxCallDuration, now, secretsToRedact, AddFinding);
+
+        var (qualificationExpiresAtUtc, qualificationFilePresent) = ResolveQualificationExpiry(request.Custody, clock, AddFinding);
+        bool qualificationExpected = request.Custody.RequireQualificationExpiry ||
+            !string.IsNullOrEmpty(request.Custody.ExpectedQualifiedConfigurationSha256) ||
+            qualificationFilePresent;
+        if (qualificationExpected && qualificationExpiresAtUtc is null &&
+            !findings.Any(f => f.Component == "qualification" && f.Code == BedrockReadinessFailureCode.CustodyTrustSeparationInvalid))
+        {
+            AddFinding(
+                BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                "qualification",
+                "Qualified Bedrock gateway is missing a verified qualification expiry timestamp.",
+                OperatorReauthGuidance());
+        }
 
         obsoleteCounterConfigDetected |= configObsoleteCounter;
         var stagedRenewal = InspectStagingDirectory(request.Custody, now, AddFinding, out bool stagingObsoleteCounter);
@@ -478,6 +497,57 @@ public sealed class BedrockSetupReadinessEvaluator
             }
         }
 
+        DateTimeOffset? effectiveExpiresAtUtc;
+        if (stsExpiresAtUtc is not { } stsExp)
+        {
+            effectiveExpiresAtUtc = null;
+        }
+        else if (qualificationExpected && qualificationExpiresAtUtc is null)
+        {
+            effectiveExpiresAtUtc = null;
+        }
+        else if (qualificationExpiresAtUtc is { } qualExp)
+        {
+            effectiveExpiresAtUtc = qualExp < stsExp ? qualExp : stsExp;
+            if (qualExp > stsExp)
+            {
+                AddFinding(
+                    BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "qualification",
+                    "Bedrock gateway qualification status expiry exceeds the active AWS STS session expiration; dispatch is blocked until re-qualified with --sts-expires-at at or before the STS session expiry.",
+                    new(BedrockActionScope.ScopedAdminRenewal,
+                        "Re-qualify the signed Bedrock gateway qualification with --sts-expires-at at or before the active AWS STS session expiration.",
+                        "Run `Confluxor.Worker provider-requalify-bedrock-gateway` with `--sts-expires-at` at or before the active STS session expiration, then run `Confluxor.Worker provider-apply-bedrock-qualification` under the sender account.",
+                        RequiresMfaOrReauth: false,
+                        MutatesAwsIam: false));
+            }
+        }
+        else
+        {
+            effectiveExpiresAtUtc = stsExp;
+        }
+
+        var effectiveRemainingTtl = effectiveExpiresAtUtc is { } eff ? eff - now : (TimeSpan?)null;
+        var renewalWindow = request.ProactiveRenewalWindow ?? DefaultProactiveRenewalWindow;
+        if (effectiveRemainingTtl is { } effTtl && effTtl <= maxCallDuration)
+        {
+            if (!findings.Any(f => f.Code == BedrockReadinessFailureCode.SessionExpired))
+            {
+                AddFinding(BedrockReadinessFailureCode.SessionExpired, "qualification",
+                    effTtl <= TimeSpan.Zero
+                        ? "Effective Bedrock qualification/STS expiry has elapsed."
+                        : "Effective Bedrock qualification/STS remaining lifetime is insufficient for a bounded call.",
+                    OperatorReauthGuidance());
+            }
+            if (sessionState is not (BedrockSessionState.Missing or BedrockSessionState.RevokedOrDenied))
+                sessionState = BedrockSessionState.Expired;
+        }
+        else if (sessionState == BedrockSessionState.Active && effectiveRemainingTtl is { } activeEffTtl && activeEffTtl <= renewalWindow)
+        {
+            sessionState = BedrockSessionState.ExpiringSoon;
+            guidance.Add(OperatorReauthGuidance());
+        }
+
         bool hasCustodyFinding = findings.Any(f => f.Code is
             BedrockReadinessFailureCode.SenderRoleMissingOrDenied or
             BedrockReadinessFailureCode.ReconcilerCustodyInvalid or
@@ -490,7 +560,8 @@ public sealed class BedrockSetupReadinessEvaluator
         BedrockSetupState state;
         if (findings.Count > 0 ||
             sessionState is BedrockSessionState.Missing or BedrockSessionState.Expired or BedrockSessionState.RevokedOrDenied ||
-            !localAccountingVerified || !custodyVerified || obsoleteCounterConfigDetected)
+            !localAccountingVerified || !custodyVerified || obsoleteCounterConfigDetected ||
+            effectiveExpiresAtUtc is null)
         {
             state = BedrockSetupState.NotReady;
         }
@@ -515,8 +586,8 @@ public sealed class BedrockSetupReadinessEvaluator
             .Distinct()
             .ToArray();
 
-        var lastUsableAtUtc = remainingTtl is { } remainingForExpiry
-            ? now + remainingForExpiry - maxCallDuration
+        var lastUsableAtUtc = effectiveExpiresAtUtc is { } effForUsable
+            ? effForUsable - maxCallDuration
             : (DateTimeOffset?)null;
 
         var redactedStaged = stagedRenewal is null ? null : stagedRenewal with
@@ -530,7 +601,7 @@ public sealed class BedrockSetupReadinessEvaluator
             verifiedAccountId,
             verifiedRegion,
             verifiedModelId,
-            remainingTtl,
+            effectiveRemainingTtl,
             localAccountingVerified,
             custodyVerified,
             obsoleteCounterConfigDetected,
@@ -542,7 +613,10 @@ public sealed class BedrockSetupReadinessEvaluator
             currentConfigSha256,
             request.Custody.ExpectedQualifiedConfigurationSha256,
             request.ConfiguredTarget,
-            redactedStaged);
+            redactedStaged,
+            stsExpiresAtUtc,
+            qualificationExpiresAtUtc,
+            effectiveExpiresAtUtc);
     }
 
     private static bool EvaluateLocalAccountingAndCost(
@@ -772,8 +846,58 @@ public sealed class BedrockSetupReadinessEvaluator
         return (ok, permitKey, reconcilerKey);
     }
 
+    private static (DateTimeOffset? QualificationExpiresAtUtc, bool QualificationFilePresent) ResolveQualificationExpiry(
+        BedrockCustodyInput custody,
+        TimeProvider clock,
+        Action<BedrockReadinessFailureCode, string, string, BedrockActionGuidance?> addFinding)
+    {
+        if (custody.QualificationStatusExpiresAtUtc is { } explicitExpiry)
+            return (explicitExpiry, true);
+
+        if (OperatingSystem.IsWindows() ||
+            string.IsNullOrWhiteSpace(custody.SenderCustodyDirectory) ||
+            !Path.IsPathFullyQualified(custody.SenderCustodyDirectory))
+            return (null, false);
+
+        var normalizedDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(custody.SenderCustodyDirectory));
+        if (!Directory.Exists(normalizedDir))
+            return (null, false);
+
+        try
+        {
+            using var root = PosixPrivateStorage.OpenDirectory(normalizedDir, requirePrivate: true);
+            PosixPrivateStorage.RequireExclusiveAcl(root);
+            using var qualReceipt = PosixPrivateStorage.OpenReceipt(root, "qualification.json");
+            if (qualReceipt is null)
+                return (null, false);
+
+            try
+            {
+                var qualBytes = DedicatedProviderSender.Read(root, "qualification.json", 32768);
+                var qualDerBytes = DedicatedProviderSender.Read(root, "qualification.der", 4096);
+                var gateway = QualifiedGateway.Load(qualBytes, qualDerBytes, clock, credentialEpoch: null,
+                    personalReceiver: false, retainExpiredMetadata: true);
+                return (gateway.StatusExpiresAt, true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+                JsonException or CryptographicException)
+            {
+                addFinding(
+                    BedrockReadinessFailureCode.CustodyTrustSeparationInvalid,
+                    "qualification",
+                    "Installed qualification.json could not be verified for its expiry timestamp.",
+                    OperatorReauthGuidance());
+                return (null, true);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return (null, false);
+        }
+    }
+
     private static (BedrockSessionState State, AwsSigningCredential? Credential, TimeSpan? RemainingTtl,
-        string? CurrentConfigSha256, bool ObsoleteCounterDetected) LoadSenderCredential(
+        DateTimeOffset? StsExpiresAtUtc, string? CurrentConfigSha256, bool ObsoleteCounterDetected) LoadSenderCredential(
         BedrockReadinessRequest request,
         byte[]? permitKeySpki,
         byte[]? reconcilerKeySpki,
@@ -787,7 +911,7 @@ public sealed class BedrockSetupReadinessEvaluator
         {
             addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
                 "Sender custody directory must be an absolute path.", OperatorReauthGuidance());
-            return (BedrockSessionState.Missing, null, null, null, false);
+            return (BedrockSessionState.Missing, null, null, null, null, false);
         }
 
         var normalizedDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
@@ -795,7 +919,7 @@ public sealed class BedrockSetupReadinessEvaluator
         {
             addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
                 "Sender custody directory is missing.", OperatorReauthGuidance());
-            return (BedrockSessionState.Missing, null, null, null, false);
+            return (BedrockSessionState.Missing, null, null, null, null, false);
         }
 
         var credentialPath = Path.Combine(normalizedDir, "bedrock-sender.json");
@@ -816,7 +940,7 @@ public sealed class BedrockSetupReadinessEvaluator
                 {
                     addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
                         "Bedrock sender is withdrawn and unavailable for dispatch.", OperatorReauthGuidance());
-                    return (BedrockSessionState.RevokedOrDenied, null, null, null, false);
+                    return (BedrockSessionState.RevokedOrDenied, null, null, null, null, false);
                 }
 
                 using var pendingFence = PosixPrivateStorage.OpenReceipt(root, BedrockCredentialActivation.PendingFile);
@@ -825,7 +949,7 @@ public sealed class BedrockSetupReadinessEvaluator
                     addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
                         "Pending Bedrock credential activation fence is present; sender custody is incomplete.",
                         OperatorReauthGuidance());
-                    return (BedrockSessionState.Missing, null, null, null, false);
+                    return (BedrockSessionState.Missing, null, null, null, null, false);
                 }
 
                 if (!PosixPrivateStorage.IsSourcePathAbsent(root, "bedrock-counter.json"))
@@ -844,7 +968,7 @@ public sealed class BedrockSetupReadinessEvaluator
                 {
                     addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
                         "Active Bedrock sender credential (bedrock-sender.json) is missing.", OperatorReauthGuidance());
-                    return (BedrockSessionState.Missing, null, null, null, obsoleteCounterDetected);
+                    return (BedrockSessionState.Missing, null, null, null, null, obsoleteCounterDetected);
                 }
 
                 if (linkInfo.LinkTarget is not null)
@@ -856,7 +980,7 @@ public sealed class BedrockSetupReadinessEvaluator
                             "Publish bedrock-sender.json atomically with chmod 0600.",
                             RequiresMfaOrReauth: false,
                             MutatesAwsIam: false));
-                    return (BedrockSessionState.Missing, null, null, null, obsoleteCounterDetected);
+                    return (BedrockSessionState.Missing, null, null, null, null, obsoleteCounterDetected);
                 }
 
                 using var receipt = PosixPrivateStorage.OpenReceipt(root, "bedrock-sender.json");
@@ -864,7 +988,7 @@ public sealed class BedrockSetupReadinessEvaluator
                 {
                     addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
                         "Active Bedrock sender credential (bedrock-sender.json) is missing.", OperatorReauthGuidance());
-                    return (BedrockSessionState.Missing, null, null, null, obsoleteCounterDetected);
+                    return (BedrockSessionState.Missing, null, null, null, null, obsoleteCounterDetected);
                 }
 
                 PosixPrivateStorage.RequireExclusiveAcl(receipt);
@@ -876,7 +1000,7 @@ public sealed class BedrockSetupReadinessEvaluator
                     addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
                         "Active sender configuration.json is missing.",
                         OperatorReauthGuidance());
-                    return (BedrockSessionState.Missing, null, null, null, obsoleteCounterDetected);
+                    return (BedrockSessionState.Missing, null, null, null, null, obsoleteCounterDetected);
                 }
 
                 DedicatedProviderSender.Configuration? config;
@@ -898,7 +1022,7 @@ public sealed class BedrockSetupReadinessEvaluator
                     addFinding(BedrockReadinessFailureCode.CustodyTrustSeparationInvalid, "custody",
                         "Active bedrock-sender.json digest does not match sender configuration.json.",
                         OperatorReauthGuidance());
-                    return (BedrockSessionState.Missing, null, null, currentConfigSha256, obsoleteCounterDetected);
+                    return (BedrockSessionState.Missing, null, null, null, currentConfigSha256, obsoleteCounterDetected);
                 }
 
                 bool configOk = ValidateSenderConfigurationAgreement(
@@ -906,10 +1030,10 @@ public sealed class BedrockSetupReadinessEvaluator
                     addFinding, ref obsoleteCounterDetected);
 
                 if (!configOk || obsoleteCounterDetected)
-                    return (BedrockSessionState.Missing, null, null, currentConfigSha256, obsoleteCounterDetected);
+                    return (BedrockSessionState.Missing, null, null, null, currentConfigSha256, obsoleteCounterDetected);
 
                 var parsed = ParseCredentialBytes(bytes, maxCallDuration, now, secretsToRedact, addFinding);
-                return (parsed.State, parsed.Credential, parsed.RemainingTtl, currentConfigSha256, obsoleteCounterDetected);
+                return (parsed.State, parsed.Credential, parsed.RemainingTtl, parsed.StsExpiresAtUtc, currentConfigSha256, obsoleteCounterDetected);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -920,7 +1044,7 @@ public sealed class BedrockSetupReadinessEvaluator
                         "Repair owner-only POSIX permissions and re-run readiness verification.",
                         RequiresMfaOrReauth: false,
                         MutatesAwsIam: false));
-                return (BedrockSessionState.Missing, null, null, currentConfigSha256, obsoleteCounterDetected);
+                return (BedrockSessionState.Missing, null, null, null, currentConfigSha256, obsoleteCounterDetected);
             }
         }
 
@@ -928,18 +1052,18 @@ public sealed class BedrockSetupReadinessEvaluator
         {
             addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
                 "Active Bedrock sender credential (bedrock-sender.json) is missing.", OperatorReauthGuidance());
-            return (BedrockSessionState.Missing, null, null, null, obsoleteCounterDetected);
+            return (BedrockSessionState.Missing, null, null, null, null, obsoleteCounterDetected);
         }
 
         if (linkInfo.LinkTarget is not null)
         {
             addFinding(BedrockReadinessFailureCode.UnsafeCustodyPermissions, "custody",
                 "Sender credential file must not be a symlink.", null);
-            return (BedrockSessionState.Missing, null, null, null, obsoleteCounterDetected);
+            return (BedrockSessionState.Missing, null, null, null, null, obsoleteCounterDetected);
         }
 
         var winParsed = ParseCredentialBytes(File.ReadAllBytes(credentialPath), maxCallDuration, now, secretsToRedact, addFinding);
-        return (winParsed.State, winParsed.Credential, winParsed.RemainingTtl, currentConfigSha256, obsoleteCounterDetected);
+        return (winParsed.State, winParsed.Credential, winParsed.RemainingTtl, winParsed.StsExpiresAtUtc, currentConfigSha256, obsoleteCounterDetected);
     }
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
@@ -1439,7 +1563,7 @@ public sealed class BedrockSetupReadinessEvaluator
         }
     }
 
-    private static (BedrockSessionState State, AwsSigningCredential? Credential, TimeSpan? RemainingTtl) ParseCredentialBytes(
+    private static (BedrockSessionState State, AwsSigningCredential? Credential, TimeSpan? RemainingTtl, DateTimeOffset? StsExpiresAtUtc) ParseCredentialBytes(
         byte[] bytes,
         TimeSpan maxCallDuration,
         DateTimeOffset now,
@@ -1469,7 +1593,7 @@ public sealed class BedrockSetupReadinessEvaluator
             addFinding(BedrockReadinessFailureCode.SenderRoleMissingOrDenied, "custody",
                 "Bedrock sender credential file is malformed or missing a short-lived STS session token/expiration.",
                 OperatorReauthGuidance());
-            return (BedrockSessionState.Missing, null, null);
+            return (BedrockSessionState.Missing, null, null, null);
         }
 
         var signingCredential = new AwsSigningCredential(
@@ -1488,10 +1612,10 @@ public sealed class BedrockSetupReadinessEvaluator
                     ? "Short-lived AWS STS sender session has expired."
                     : "Short-lived AWS STS sender session has insufficient remaining lifetime for a bounded call.",
                 OperatorReauthGuidance());
-            return (BedrockSessionState.Expired, null, remaining);
+            return (BedrockSessionState.Expired, null, remaining, expiration);
         }
 
-        return (BedrockSessionState.Active, signingCredential, remaining);
+        return (BedrockSessionState.Active, signingCredential, remaining, expiration);
     }
 
     private static (byte[]? Spki, bool Unsafe) LoadPublicKeySpki(string path)

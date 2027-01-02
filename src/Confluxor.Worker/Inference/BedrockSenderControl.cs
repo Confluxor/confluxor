@@ -254,7 +254,9 @@ internal sealed class BedrockSenderControlAuthority(
             ExpectedReconcilerKeySha256: control.ReconcilerPublicKeySha256 ??
                 (qualifiedMeta?.Evidence.InstrumentPublicKey is { } ik
                     ? Convert.ToHexString(SHA256.HashData(ik))
-                    : null));
+                    : null),
+            QualificationStatusExpiresAtUtc: qualifiedMeta?.StatusExpiresAt,
+            RequireQualificationExpiry: state.Configuration.MeteredWorkspace is not null);
 
         var renewalWindow = control.ProactiveRenewalWindowSeconds is { } sec
             ? TimeSpan.FromSeconds(sec)

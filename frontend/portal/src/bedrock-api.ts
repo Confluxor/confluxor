@@ -79,6 +79,9 @@ export type BedrockReadinessReport = {
   qualifiedConfigurationSha256: string | null;
   configuredTarget: BedrockConfiguredTarget | null;
   stagedRenewal: BedrockStagedRenewalStatus | null;
+  stsExpiresAtUtc: string | null;
+  qualificationExpiresAtUtc: string | null;
+  effectiveExpiresAtUtc: string | null;
 };
 
 export type BedrockReadinessResponse = {
@@ -342,6 +345,7 @@ export function decodeBedrockReadiness(raw: unknown, workspace: string): Bedrock
     'findings', 'guidance', 'evaluatedAtUtc', 'expiresAtUtc',
     'currentConfigurationSha256', 'qualifiedConfigurationSha256',
     'configuredTarget', 'stagedRenewal',
+    'stsExpiresAtUtc', 'qualificationExpiresAtUtc', 'effectiveExpiresAtUtc',
   );
   if (typeof rep.state !== 'string' || !setupStates.has(rep.state) ||
       typeof rep.sessionState !== 'string' || !sessionStates.has(rep.sessionState) ||
@@ -376,8 +380,40 @@ export function decodeBedrockReadiness(raw: unknown, workspace: string): Bedrock
       qualifiedConfigurationSha256: nullableDigest(rep.qualifiedConfigurationSha256),
       configuredTarget: decodeConfiguredTarget(rep.configuredTarget),
       stagedRenewal: decodeStagedRenewal(rep.stagedRenewal),
+      stsExpiresAtUtc: nullableTimestamp(rep.stsExpiresAtUtc),
+      qualificationExpiresAtUtc: nullableTimestamp(rep.qualificationExpiresAtUtc),
+      effectiveExpiresAtUtc: nullableTimestamp(rep.effectiveExpiresAtUtc),
     },
   };
+}
+
+export function computeEffectiveBedrockExpiry(report: BedrockReadinessReport): string | null {
+  if (report.stsExpiresAtUtc === null) return null;
+  if (report.qualifiedConfigurationSha256 !== null && report.qualificationExpiresAtUtc === null) return null;
+  const candidates = [report.stsExpiresAtUtc];
+  if (report.qualificationExpiresAtUtc !== null) candidates.push(report.qualificationExpiresAtUtc);
+  if (report.effectiveExpiresAtUtc !== null) candidates.push(report.effectiveExpiresAtUtc);
+  let earliest = candidates[0]!;
+  let earliestMs = Date.parse(earliest);
+  for (let i = 1; i < candidates.length; i++) {
+    const candidate = candidates[i]!;
+    const ms = Date.parse(candidate);
+    if (ms < earliestMs) {
+      earliest = candidate;
+      earliestMs = ms;
+    }
+  }
+  return earliest;
+}
+
+export function computeLastUsableBedrockExpiry(
+  report: BedrockReadinessReport,
+  effectiveExpiry: string | null,
+): string | null {
+  if (effectiveExpiry === null || report.expiresAtUtc === null) return null;
+  return Date.parse(report.expiresAtUtc) <= Date.parse(effectiveExpiry)
+    ? report.expiresAtUtc
+    : effectiveExpiry;
 }
 
 export function decodeBedrockRenewal(raw: unknown): BedrockRenewalResult {

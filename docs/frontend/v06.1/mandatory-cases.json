@@ -948,7 +948,10 @@
     "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > validates 12-digit account, blocks cn-* regions, displays #38 local accounting, and submits read-only preflight": 1,
     "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > surfaces currentConfigurationSha256 with one-click fill, drift warning, and post-activation refetch with nextConfigurationSha256": 1,
     "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > stages short-lived STS credentials from raw JSON paste, clears secrets immediately, and shows staged status": 1,
-    "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > blocks static AKIA* keys client-side with zero fetch calls and clears secrets on staging error": 1
+    "tests/bedrock-setup.unit.tsx :: Bedrock setup guided preflight, digest surfacing, and STS staging (Finding 5) > blocks static AKIA* keys client-side with zero fetch calls and clears secrets on staging error": 1,
+    "tests/bedrock-setup.unit.tsx :: Bedrock setup effective expiry cap (STS vs qualification) > displays effective expiry as STS expiry when STS expires earlier than qualification expiry": 1,
+    "tests/bedrock-setup.unit.tsx :: Bedrock setup effective expiry cap (STS vs qualification) > displays effective expiry as qualification expiry when qualification expires earlier than STS expiry": 1,
+    "tests/bedrock-setup.unit.tsx :: Bedrock setup effective expiry cap (STS vs qualification) > fails closed to unknown when STS expiry or required qualification expiry is missing": 1
   },
   "browser": {
     "chromium :: journeys.browser.ts :: @critical @responsive administrator changes an enrolled workspace display name": 1,
