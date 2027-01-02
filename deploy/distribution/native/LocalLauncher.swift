@@ -1,7 +1,7 @@
 import AppKit
 
 // The entry point of Confluxor.app. It drives the installed host's own local commands and nothing else: it opens the
-// portal, starts a stopped installation only after the user agrees, and leaves preparation to Local Setup.
+// portal, and prepares or starts an installation only after the user agrees. A Mac without one gets a named profile.
 struct HostResult: Sendable {
     let code: Int32
     let output: String
@@ -36,17 +36,49 @@ func hostCommand(_ host: URL, _ arguments: [String]) -> HostResult {
     }
 }
 
-func openConfluxor(host: ([String]) -> HostResult, ask: (String, String, String) -> Bool, openSetup: () -> Void) -> Int32 {
+// A Mac with no default installation uses this named profile, prepared by the app on first launch.
+private func openProfile(_ name: String, host: ([String]) -> HostResult, ask: (String, String, String) -> Bool) -> Int32 {
+    let local = ["local", "--profile", name]
+    while true {
+        var result = host(local + ["status"])
+        // Preparation that stopped early leaves a profile the same command can finish.
+        let unprepared = result.code != 0 &&
+            ["PROFILE_NOT_FOUND", "CONFIGURATION_INCOMPLETE"].contains { result.error.contains($0) }
+        if unprepared {
+            guard ask("Set up Confluxor?", "This creates a private database in your home folder with PostgreSQL 17, " +
+                      "then starts Confluxor using your macOS account.", "Set Up") else { return 0 }
+            result = host(local + ["prepare"])
+            if result.code == 0 { result = host(local + ["start"]) }
+        } else if result.code == 0 && result.output.contains("prepared and stopped") {
+            guard ask("Confluxor is not running.", "Start it using your macOS account?", "Start") else { return 0 }
+            result = host(local + ["start"])
+        }
+        if result.code == 0 { result = host(local + ["portal"]) }
+        if result.code == 0 { return 0 }
+        let message = result.error.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Local Setup opens the default profile, so a named one is retried here instead.
+        guard ask(message.isEmpty ? "Confluxor could not open." : message, "Fix the problem, then try again.",
+                  "Try Again") else { return result.code }
+    }
+}
+
+func openConfluxor(host: ([String]) -> HostResult, ask: (String, String, String) -> Bool, openSetup: () -> Void,
+                   firstLaunchProfile: String? = nil) -> Int32 {
+    func isMissing(_ message: String) -> Bool {
+        ["No local installation exists", "PROFILE_NOT_FOUND"].contains { message.contains($0) }
+    }
     func report(_ result: HostResult) -> Int32 {
         let message = result.error.trimmingCharacters(in: .whitespacesAndNewlines)
         // A first launch is not a failure, so it gets its own headline instead of the command's words.
-        let missing = ["No local installation exists", "PROFILE_NOT_FOUND"].contains { message.contains($0) }
-        if ask(missing ? "Confluxor is not set up yet." : message.isEmpty ? "Confluxor could not open." : message,
+        if ask(isMissing(message) ? "Confluxor is not set up yet." : message.isEmpty ? "Confluxor could not open." : message,
                "Local Setup prepares, starts and checks your installation.", "Open Local Setup") { openSetup() }
         return result.code
     }
 
     let status = host(["local", "status"])
+    if let name = firstLaunchProfile, status.code != 0, isMissing(status.error) {
+        return openProfile(name, host: host, ask: ask)
+    }
     if status.code != 0 { return report(status) }
     if status.output.contains("prepared and stopped") {
         guard ask("Confluxor is not running.", "Start it using your macOS account?", "Start") else { return 0 }
@@ -70,7 +102,8 @@ private final class Launcher: NSObject, NSApplicationDelegate {
             let status = openConfluxor(
                 host: { hostCommand(host, $0) },
                 ask: { message, detail, button in DispatchQueue.main.sync { confirm(message, detail, button) } },
-                openSetup: { DispatchQueue.main.sync { _ = NSWorkspace.shared.open(setup) } })
+                openSetup: { DispatchQueue.main.sync { _ = NSWorkspace.shared.open(setup) } },
+                firstLaunchProfile: "personal")
             exit(status)
         }
     }

@@ -907,6 +907,14 @@
     "command": ["tests/independent/native-portal/mac_app_check.py"]
   },
   {
+    "id": "v1-42-macos-first-launch",
+    "count": 8,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "tools": ["swiftc"],
+    "command": ["tests/independent/native-portal/first_launch_check.py"]
+  },
+  {
     "id": "v1-43-macos-uninstaller-contract",
     "count": 6,
     "mode": "python",
