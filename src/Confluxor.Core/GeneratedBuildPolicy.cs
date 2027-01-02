@@ -149,10 +149,10 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     /// <summary>Re-evaluate a retained author proposal under a successor run without changing its stored bytes.</summary>
     public string? RebindVerifiedAuthorResponse(string response, string? predecessorRevision = null)
     {
-        if (!Valid || !AcceptsResponse(response)) return null;
+        if (!Valid || !AcceptsResponse(response) || !ModelJsonResponse.TryNormalize(response, out var normalizedInput)) return null;
         try
         {
-            using var parsed = JsonDocument.Parse(response,
+            using var parsed = JsonDocument.Parse(normalizedInput,
                 new JsonDocumentOptions { MaxDepth = 5, AllowDuplicateProperties = false });
             var root = parsed.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("policy", out var recorded) ||
@@ -164,7 +164,7 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
                 (root.GetProperty("baseRevision").GetString() is not { Length: 64 } priorRevision ||
                  !priorRevision.All(char.IsAsciiHexDigit) ||
                  predecessorRevision is not null && priorRevision != predecessorRevision)) return null;
-            var rebound = JsonNode.Parse(response) as JsonObject;
+            var rebound = JsonNode.Parse(normalizedInput) as JsonObject;
             if (rebound is null) return null;
             rebound["policy"] = Digest();
             if (ProposalVersion != 1) rebound["baseRevision"] = Baseline.BaseRevisions.Single().Value;
@@ -183,10 +183,11 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     /// </summary>
     public string? RebindResponse(string response, string? priorRevision)
     {
-        if (!Valid || ProposalVersion != 3 || !AcceptsResponse(response)) return null;
+        if (!Valid || ProposalVersion != 3 || !AcceptsResponse(response) ||
+            !ModelJsonResponse.TryNormalize(response, out var normalizedInput)) return null;
         try
         {
-            if (JsonNode.Parse(response, null, new() { MaxDepth = 5, AllowDuplicateProperties = false }) is not JsonObject answer ||
+            if (JsonNode.Parse(normalizedInput, null, new() { MaxDepth = 5, AllowDuplicateProperties = false }) is not JsonObject answer ||
                 answer["policy"] is not JsonValue named || !named.TryGetValue<string>(out var prior) ||
                 prior.Length != 64 || !prior.All(char.IsAsciiHexDigit)) return null;
             answer["policy"] = Digest();
@@ -242,10 +243,10 @@ public sealed record GeneratedBuildPolicy(EngineeringBuildJob Baseline, Immutabl
     private EngineeringBuildJob? Apply(string response, EngineeringBuildJob? previous,
         ImmutableArray<UnappliedBuildEdit>.Builder? unapplied = null)
     {
-        if (!Valid || !AcceptsResponse(response)) return null;
+        if (!Valid || !AcceptsResponse(response) || !ModelJsonResponse.TryNormalize(response, out var normalized)) return null;
         try
         {
-            using var parsed = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 5, AllowDuplicateProperties = false });
+            using var parsed = JsonDocument.Parse(normalized, new JsonDocumentOptions { MaxDepth = 5, AllowDuplicateProperties = false });
             var root = parsed.RootElement;
             if (ProposalVersion == 1)
             {
@@ -648,4 +649,7 @@ public interface IEngineeringExecutableCheck
     string PolicyDigest { get; }
     Task<bool> ReadyAsync(CancellationToken token);
     Task<int?> ExecuteAsync(EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token);
+
+    /// <inheritdoc cref="IEngineeringBuildBackend.TryReserveCheck"/>
+    IDisposable? TryReserveCheck() => UnlimitedCheckReservation.Instance;
 }

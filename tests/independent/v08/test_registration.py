@@ -19,11 +19,14 @@ V09_ARCHIVE_FILE = "tests/independent/pilot/test_v09_archive_output.py"
 V09_ARCHIVE_SUITE = "tests-independent-pilot-test_v09_archive_output"
 STAGED_INSTALL = "tests-independent-pilot-test_staged_runtime_install"
 TRUSTED_GATE = "tests-independent-governance-test_trusted_gate_targets"
+SCOPE_MAPPING = "tests-independent-identity-test_idp_issuer_scope_mapping"
+
 LATER_TESTS = {
     "tests/independent/governance/test_trusted_gate_targets.py",
     V09_ARCHIVE_FILE,
     "tests/independent/governance/test_engineering_custody.py",
     "tests/independent/governance/test_session_backup_ref.py",
+    "tests/independent/identity/test_idp_issuer_scope_mapping.py",
     "tests/independent/pilot/test_staged_runtime_install.py",
     FIXTURES + "/test_registration.py",
 }
@@ -35,6 +38,7 @@ APPROVED = {
                                     "test_at07_cross_project_repository_isolation")),
     "v08-execution-boundary": ("ExecutionBoundary", ("test_at08_parallel_authors_and_protected_regression",
                                                     "test_at10_unauthorized_effect_denials")),
+    "v08-at09-native": ("GuardedDelivery", ("test_at09_guarded_delivery",)),
     "v08-recovery": ("Recovery", ("test_at09_interruption_matrix", "test_at11_restore_and_operations")),
     "v08-registration-contract": ("RegistrationContract", ("test_exact_v08_registration_preserves_prior_inventory",)),
 }
@@ -81,10 +85,10 @@ class RegistrationContract(unittest.TestCase):
         historical = list(current.inventory())
         default = list(current.reference_inventory())
         retained = list(current.retained_v07_inventory())
-        self.assertEqual((255, 265, 267), (len(historical), len(default), len(default) + len(retained)))
-        self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE},
+        self.assertEqual((256, 267, 269), (len(historical), len(default), len(default) + len(retained)))
+        self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING},
                          {s.name for s in historical} - {s.name for s in old_inventory})
-        self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, *LATER_REFERENCE},
+        self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING, *LATER_REFERENCE},
                          {s.name for s in default if s.name not in APPROVED} - {s.name for s in old_default})
         self.assertEqual(10, next(s for s in historical if s.name == STAGED_INSTALL).expected_test_bodies)
         for name, count in (("v1-engineering-custody", 10), ("v1-session-backup-ref", 3)):
@@ -101,25 +105,28 @@ class RegistrationContract(unittest.TestCase):
             return row
 
         self.assertEqual(list(map(approved_history, old_inventory)), [dataclasses.asdict(s) for s in historical
-                         if s.name not in {V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE}])
+                         if s.name not in {V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING}])
         self.assertEqual([approved_history(suite) for suite in old_default if suite.name not in APPROVED],
                          [dataclasses.asdict(suite) for suite in default
-                          if suite.name not in {*APPROVED, V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, *LATER_REFERENCE}])
+                          if suite.name not in {*APPROVED, V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING, *LATER_REFERENCE}])
         self.assertEqual(list(map(dataclasses.asdict, baseline.retained_v07_inventory())), list(map(dataclasses.asdict, retained)))
         self.assertTrue(set(suite.name for suite in retained).isdisjoint(suite.name for suite in default))
         self.assertEqual(2, len(retained))
         cumulative = current.cumulative_inventory()
         extensions = current.v1_reference_extensions
         added = [suite for suite in cumulative if suite.name.startswith("native-host-")
-                 or suite.name in {"v1-cli-export-tls", "v1-cli-help", "v1-native-ingress-window"}
+                 or suite.name in {"v1-cli-export-tls", "v1-cli-help", "v1-native-ingress-window",
+                                   "v1-draft-issue-reference", "v1-owner-approval", "v1-emergency-stop", "v1-owner-commands",
+                                   "v1-sender-settings", "v1-sender-setup"}
+                 or suite.name.startswith("v1-credential-guard-")
                  or suite.name.removeprefix("v08-").replace("-", "_") in extensions.JOURNEYS]
-        self.assertEqual((22, 26), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
-        self.assertEqual(8, len(extensions.MANUAL))
+        self.assertEqual((22, 47), (len(extensions.HOST), len(extensions.PYTHON_PATHS)))
+        self.assertEqual(11, len(extensions.MANUAL))
         registered = " ".join(word for suite in cumulative for word in suite.command)
         self.assertTrue(all(reason and Path(path).name not in registered for path, reason in extensions.MANUAL.items()))
-        self.assertEqual(40, len(added))
+        self.assertEqual(58, len(added))
         self.assertTrue(all(suite.command and not suite.withdrawal and not suite.prerequisite for suite in added))
-        self.assertEqual(84, sum(suite.expected_test_bodies or 0 for suite in added))
+        self.assertEqual(98, sum(suite.expected_test_bodies or 0 for suite in added))
         for name, (classes, count) in extensions.JOURNEYS.items():
             filename = f"test_{name}.py"
             module = load(f"reference_{name}", ROOT / FIXTURES / filename)
@@ -143,6 +150,11 @@ class RegistrationContract(unittest.TestCase):
                 self.assertEqual([sys.executable, "-I", "-B", "scripts/platform/v06-focused-suite.py", FIXTURES,
                                   filename, selector], suite.command)
                 self.assertEqual(len(bodies), suite.expected_test_bodies)
+                if suite_id == "v08-at09-native":
+                    self.assertEqual(("local integration", False, "", "", "test bodies", ("dotnet",)),
+                                     (suite.kind, suite.postgres, suite.prerequisite, suite.withdrawal, suite.unit, suite.tools))
+                    self.assertFalse(current.uses_browser(suite))
+                    continue
                 self.assertEqual(("offline" if contract else "local integration", not contract, "", "", "test bodies"),
                                  (suite.kind, suite.postgres, suite.prerequisite, suite.withdrawal, suite.unit))
                 tools = ("git",) if contract else ("dotnet", "git", "openssl", "docker")

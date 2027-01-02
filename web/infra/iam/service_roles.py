@@ -11,7 +11,7 @@ from string import Template
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
-from validate_inputs import validate_inputs
+from validate_inputs import validate_deployment, validate_inputs
 
 
 def document(name, **values):
@@ -32,15 +32,13 @@ def definition(kind, settings, distribution=None):
         if not re.fullmatch(r"E[A-Z0-9]{5,32}", distribution or "") or not settings.get("deployment"):
             raise ValueError("Supply the provisioned distribution ID and owner-reviewed deployment configuration.")
         config = settings["deployment"]
-        actor, repo = config["owner_actor_id"], config["repository_id"]
-        name_in_github = config.get("repository_name", "orchestrix")
-        if name_in_github not in {"orchestrix", "confluxor"}:
-            raise ValueError("Select the approved current or future repository name.")
-        if config["controller_branch"] != "main" or not re.fullmatch(r"[0-9a-f]{40}", config["controller_sha"]):
-            raise ValueError("Use main and the exact approved reusable website workflow commit.")
-        workflow = f"mmeshref/{name_in_github}/.github/workflows/website-publish.yml@refs/heads/main"
-        job = f"mmeshref/{name_in_github}/.github/workflows/website-delivery.yml@{config['controller_sha']}"
-        subject = f"repo:mmeshref@{actor}/{name_in_github}@{repo}:actor_id:{actor}:event_name:workflow_dispatch:workflow_ref:{workflow}:workflow_sha:" + "?" * 40
+        validate_deployment(config)
+        actor, owner, repo = config["owner_actor_id"], config["repository_owner_id"], config["repository_id"]
+        name_in_github = config["repository_name"]
+        workflow = f"Confluxor/{name_in_github}/.github/workflows/website-publish.yml@refs/heads/main"
+        job = f"Confluxor/{name_in_github}/.github/workflows/website-delivery.yml@{config['controller_sha']}"
+        subject = (f"repo:Confluxor@{owner}/{name_in_github}@{repo}:actor_id:{actor}:event_name:workflow_dispatch:"
+                   f"workflow_ref:{workflow}:workflow_sha:" + "?" * 40)
         name, policy = f"{prefix}-deployment-role", "publish-static-output"
         trust = document("deploy-trust", account=account, subject=subject, job_workflow_ref=job)
         permissions = document("deploy-permissions", content=f"arn:aws:s3:::{prefix}-content",

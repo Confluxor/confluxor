@@ -103,7 +103,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         {
             if (!await checkpoint(deadline.Token) || !await ImageHasNoVolumesAsync(deadline.Token) ||
                 !await checkpoint(deadline.Token)) return [];
-            var owner = await OpenOwnershipAsync(deadline.Token);
+            var owner = await OpenOwnershipAsync(deadline.Token, job.CheckReservation as DockerCheckReservation);
             if (owner is null) return [];
             using (owner)
             {
@@ -132,13 +132,25 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         }
     }
 
+    /// <summary>Takes the lock that covers one Build's checks on this engine. Null while another Build holds it.</summary>
+    public IDisposable? TryReserveCheck()
+    {
+        if (OperatingSystem.IsWindows() || !ContainmentApproved) return UnlimitedCheckReservation.Instance;
+        try { return DockerCheckReservation.TryAcquire(ownershipDirectory); }
+        // An unusable ownership directory is not a running check. ExecuteAsync then reports it without evidence, as before.
+        catch (Exception error) when (IsUnavailable(error)) { return UnlimitedCheckReservation.Instance; }
+    }
+
+    // Readiness never takes the check lock: a running check does not make the engine unavailable, and asking must not stop
+    // the check of another Build from starting.
     internal async Task<bool> ReadyForBuildAsync(CancellationToken token)
     {
         if (OperatingSystem.IsWindows() || !ContainmentApproved) return false;
         try
         {
-            using var owner = await OpenOwnershipAsync(token);
-            return owner is not null && await ImageHasNoVolumesAsync(token);
+            if (await ReadEngineAsync(token) is null) return false;
+            DockerCheckReservation.VerifyLock(ownershipDirectory);
+            return await ImageHasNoVolumesAsync(token);
         }
         catch (Exception error) when (IsUnavailable(error))
         {
@@ -164,7 +176,11 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
         OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception;
 
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    private async Task<DockerBuildOwnership?> OpenOwnershipAsync(CancellationToken token)
+    private async Task<DockerBuildOwnership?> OpenOwnershipAsync(CancellationToken token, DockerCheckReservation? reservation = null) =>
+        await ReadEngineAsync(token) is { } id ? new(ownershipDirectory, id, QueryAsync, reservation) : null;
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private async Task<string?> ReadEngineAsync(CancellationToken token)
     {
         var descriptor = await QueryAsync(["info", "--format", "{{.ID}} {{.OSType}}"], token);
         if (descriptor?.Split(' ') is not [var id, "linux"] || !DockerBuildOwnership.ValidEngine(id) ||
@@ -175,7 +191,7 @@ public sealed class DockerBuildBackend : IEngineeringBuildBackend, IEngineeringE
             if (security?.Split('\n').Contains("name=rootless", StringComparer.Ordinal) != true)
                 return null;
         }
-        return new(ownershipDirectory, id, QueryAsync);
+        return id;
     }
 
     internal string Operation(string engine, EngineeringBuildJob job, string name, ImmutableArray<string> command, bool legacy)

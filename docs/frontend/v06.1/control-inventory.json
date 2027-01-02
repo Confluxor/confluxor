@@ -1905,7 +1905,7 @@
       "id": "7295dcfe0208-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 92,
+      "line": 93,
       "element": "button",
       "labelHint": "<button type=\"button\" onClick={refresh} disabled={review.busy || mutation.busy}>",
       "capabilityIds": [
@@ -1924,7 +1924,7 @@
       "id": "aaf30f0b7ba9-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 94,
+      "line": 95,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1943,7 +1943,7 @@
       "id": "aaf30f0b7ba9-2",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 97,
+      "line": 98,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1962,7 +1962,7 @@
       "id": "aaf30f0b7ba9-3",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 102,
+      "line": 103,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -1981,7 +1981,7 @@
       "id": "b23caf3894ba-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 103,
+      "line": 104,
       "element": "input",
       "labelHint": "<input type=\"checkbox\" checked={checked} onChange={event => setChecked(event.target.checked)} disabled={consumed}/>",
       "capabilityIds": [
@@ -2000,7 +2000,7 @@
       "id": "559a5b946c28-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 105,
+      "line": 106,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" onClick={approve} disabled={!checked || consumed || mutation.busy || publicationStarted}>",
       "capabilityIds": [
@@ -2019,7 +2019,7 @@
       "id": "603e18cd9472-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 106,
+      "line": 107,
       "element": "Confirm",
       "labelHint": "<Confirm label=\"Publish approved draft\" disabled={approval !== receipt.seal || mutation.busy || publicationStarted} action={publish}>",
       "capabilityIds": [
@@ -2038,7 +2038,7 @@
       "id": "aaf30f0b7ba9-4",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 112,
+      "line": 113,
       "element": "summary",
       "labelHint": "<summary>",
       "capabilityIds": [
@@ -2057,7 +2057,7 @@
       "id": "62da6ac8723e-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 117,
+      "line": 118,
       "element": "input",
       "labelHint": "<input value={prior} onChange={event => setPrior(event.target.value)} maxLength={64} spellCheck={false}/>",
       "capabilityIds": [
@@ -2076,7 +2076,7 @@
       "id": "8646529cb15a-1",
       "component": "CandidateReview",
       "source": "pages/engineering-review.tsx",
-      "line": 118,
+      "line": 119,
       "element": "button",
       "labelHint": "<button disabled={!digest(prior) || recovery.busy}>",
       "capabilityIds": [
@@ -2590,6 +2590,51 @@
       ],
       "authoredScenarios": [
         "installation-infrastructure.unit.tsx, installation authority browser journey and test_integrated_directory_onboarding_and_withdrawal"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "8d314f89d17d-1",
+      "component": "MaintenanceActions",
+      "source": "pages/installation-maintenance.tsx",
+      "line": 45,
+      "element": "Confirm",
+      "labelHint": "<Confirm key={state.epoch} label={state.enabled ? 'End maintenance' : 'Begin maintenance'} disabled={tx.busy || refreshing || open || draining} action",
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "651547e95654-1",
+      "component": "InstallationMaintenance",
+      "source": "pages/installation-maintenance.tsx",
+      "line": 58,
+      "element": "button",
+      "labelHint": "<button type=\"button\" onClick={() => setOpen(true)}>",
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "30904eb31baf-1",
+      "component": "InstallationMaintenance",
+      "source": "pages/installation-maintenance.tsx",
+      "line": 59,
+      "element": "Refresh",
+      "labelHint": "<Refresh query={view}>",
+      "capabilityIds": [
+        "platform.managed-configuration-lifecycle"
+      ],
+      "authoredScenarios": [
+        "configuration-lifecycle.unit.tsx and test_integrated_managed_policy_restart_and_rollback"
       ],
       "verification": "control-level execution pending"
     },
@@ -3416,7 +3461,7 @@
       "id": "4e2f4074cd95-1",
       "component": "ProjectSetup",
       "source": "pages/project-setup.tsx",
-      "line": 24,
+      "line": 23,
       "element": "button",
       "labelHint": "<button type=\"button\" className=\"primary\" disabled={state === 'asking' || state === 'restarting'} onClick={() => void start()}>",
       "capabilityIds": [
@@ -3784,6 +3829,81 @@
       ],
       "authoredScenarios": [
         "provider-registration.unit.tsx and independent provider-registration Worker, CLI and signed restart fixtures"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c3b1fb37b8d5-1",
+      "component": "SignInActions",
+      "source": "pages/provider-sign-in.tsx",
+      "line": 73,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={effect.busy} onClick={() => submit('cancel', status)}>",
+      "capabilityIds": [
+        "platform.provider-sign-in"
+      ],
+      "authoredScenarios": [
+        "provider-sign-in.unit.tsx and independent provider-sign-in Worker fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "450eeba86068-1",
+      "component": "SignInActions",
+      "source": "pages/provider-sign-in.tsx",
+      "line": 75,
+      "element": "button",
+      "labelHint": "<button type=\"button\" className={confirmFirst ? undefined : 'primary'} disabled={effect.busy} onClick={() => submit('start', status)}>",
+      "capabilityIds": [
+        "platform.provider-sign-in"
+      ],
+      "authoredScenarios": [
+        "provider-sign-in.unit.tsx and independent provider-sign-in Worker fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "0aac9c49ebda-1",
+      "component": "SignInActions",
+      "source": "pages/provider-sign-in.tsx",
+      "line": 77,
+      "element": "button",
+      "labelHint": "<button type=\"button\" className={confirmFirst ? 'primary' : undefined} disabled={effect.busy} onClick={() => submit('confirm', status)}>",
+      "capabilityIds": [
+        "platform.provider-sign-in"
+      ],
+      "authoredScenarios": [
+        "provider-sign-in.unit.tsx and independent provider-sign-in Worker fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "2437773a7a8e-1",
+      "component": "SignInActions",
+      "source": "pages/provider-sign-in.tsx",
+      "line": 80,
+      "element": "Confirm",
+      "labelHint": "<Confirm key={status.revision} label=\"Sign out\" disabled={effect.busy} action={() => submit('sign-out', status)}>",
+      "capabilityIds": [
+        "platform.provider-sign-in"
+      ],
+      "authoredScenarios": [
+        "provider-sign-in.unit.tsx and independent provider-sign-in Worker fixture"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "6ee2d9a43ec3-1",
+      "component": "ProviderSignIn",
+      "source": "pages/provider-sign-in.tsx",
+      "line": 93,
+      "element": "Refresh",
+      "labelHint": "<Refresh query={view}>",
+      "capabilityIds": [
+        "platform.provider-sign-in"
+      ],
+      "authoredScenarios": [
+        "provider-sign-in.unit.tsx and independent provider-sign-in Worker fixture"
       ],
       "verification": "control-level execution pending"
     },

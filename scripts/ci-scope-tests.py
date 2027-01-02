@@ -26,3 +26,10 @@ for case in (("push", "main"), ("pull_request", "unrecognised")):
     except ValueError:
         continue
     raise AssertionError("Unexpected event was accepted")
+
+# Only fixed classifications may leave the Mac as failure artifacts.
+classify = runpy.run_path(str(Path(__file__).with_name("ci-mac-diagnostics.py")))["classify"]
+assert classify(["secret=/private/example user=synthetic"]) == ["no-known-marker"]
+assert classify(["TLS certificate synthetic-token", "Incomplete: /private/user",
+                 "certificate key=synthetic", "no hardware virtualisation"]) == [
+                     "certificate", "incomplete", "virtualization-warning"]

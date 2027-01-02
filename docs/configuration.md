@@ -400,6 +400,43 @@ application IDs. The resource and scopes remain specific to the shared API.
 Role and membership changes use the scoped management routes. See the
 [operator bootstrap, routes and client policy](implementation/milestone-t01.md).
 
+Each identity issuer may also define an optional `Scopes` object when the
+provider's token names differ from Confluxor's authorization scopes. Keys are
+exact provider scope strings and values are exact Confluxor scope names. For
+example, a Cognito issuer can contain:
+
+```json
+{
+  "Issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+  "Provider": "cognito",
+  "Clients": ["example-client"],
+  "Keys": [{ "Id": "key-1", "PublicKeyPem": "<operator-pinned public key>" }],
+  "Scopes": {
+    "https://api.example.com/workspace:read": "workspace:read",
+    "https://api.example.com/workspace:join": "workspace:join",
+    "https://api.example.com/workspace:admin": "workspace:admin",
+    "https://api.example.com/identity:read": "identity:read"
+  }
+}
+```
+
+The Worker validates this table at startup. It accepts at most 32 entries,
+requires bounded non-empty names without whitespace or control characters,
+requires known Confluxor targets, and refuses duplicate target scopes.
+After the existing signature, issuer, token-type, client, audience and time checks,
+the issuer adapter maps exact matches and drops every unmapped scope.
+
+If `Scopes` mapping is omitted from the configuration, the adapter will preserve the original scopes exactly as received from the identity provider, without translation.
+
+Console registration files continue to list provider scope strings exactly as
+the provider expects them. When an issuer map is configured, the Worker checks
+that every scope requested by the console registration is a key in that map,
+then serves the scope unchanged along with the map for the portal's local
+scope checks. A requested scope absent from the map prevents Worker startup.
+For the separate owner registration, its provider scope must map to
+`installation:bootstrap`; the Worker derives the provider's
+`governance:exception` scope from the same map.
+
 ## Work sources (T02 draft)
 
 On macOS, an installation using compatible HTTPS work sources can explicitly set
@@ -490,6 +527,10 @@ local assignment. Administrative mutations use query parameters and an
 empty request body. The engineer CLI sends the same request with
 `task assign TASK REVISION OWNER [DELEGATE]`, or `task assign TASK REVISION none`
 to clear it. `REVISION` is the backlog item's `version:mappingVersion` revision.
+
+Approving or publishing a draft for an imported GitHub task reads that one issue again with
+the source's credential. The requester must own the task or be its delegate, and still be one of
+the source's `readers`. An administrator role alone is not enough. The read imports nothing. Jira and synthetic sources rely on their last sync.
 
 [T02 implementation and integration checks](implementation/milestone-t02.md)
 

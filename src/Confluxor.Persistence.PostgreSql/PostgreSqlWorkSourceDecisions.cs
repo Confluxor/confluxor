@@ -53,7 +53,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IWorkSourceDeci
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         var db = new Session(connection, transaction);
         await CheckSchedulingFormatAsync(db, true, ct);
-        var checkpoint = await ReadWorkSourceCheckpointAsync(db, decision.Key, decision.Actor, decision.Binding, ct);
+        var checkpoint = await ReadDecisionCheckpointAsync(db, decision, ct);
         var status = !authorized() || checkpoint == null ? SchedulingStatus.Denied :
             checkpoint.Version != decision.Version ? SchedulingStatus.Conflict : SchedulingStatus.Applied;
         var outcome = status switch { SchedulingStatus.Applied => GovernanceOutcome.Allowed,

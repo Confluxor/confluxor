@@ -18,8 +18,7 @@ export function ProjectSetup() {
     }
   }
   return <>
-    <p>This start does not include project setup. Turn it on to create a project. Confluxor restarts its local service and
-      this window opens again.</p>
+    <p>This start does not include project setup. Turn it on to create a project. Confluxor restarts and reopens this window.</p>
     <div className="actions">
       <button type="button" className="primary" disabled={state === 'asking' || state === 'restarting'}
         onClick={() => void start()}>Turn on project setup</button>

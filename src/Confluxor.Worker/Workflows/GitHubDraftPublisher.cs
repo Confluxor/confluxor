@@ -91,6 +91,14 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
         return $"{opening}\n\n{fence}text\n{quoted}{fence}\n\n";
     }
 
+    /// <summary>Links the draft to its imported issue. A closing keyword would close the issue on merge, so none is used.</summary>
+    private static string DescribeSource(string? issue, string repository) => issue is null ? "" :
+        $"Refs {(issue.StartsWith(repository + "#", StringComparison.OrdinalIgnoreCase) ? issue[repository.Length..] : issue)}\n\n";
+
+    private static bool ValidIssue(string issue) => issue.Split('#') is [var repository, var number] &&
+        GitCreateDraftBranch.ValidRepository(repository) &&
+        number is [>= '1' and <= '9', ..] && number.All(char.IsAsciiDigit);
+
     public Task<bool> ReconcileExecutionAsync(CancellationToken token)
     {
         if (branches is not GitCreateDraftBranch) return Task.FromResult(true);
@@ -250,9 +258,12 @@ public sealed class GitHubDraftPublisher : IEffectCheckedDraftPublisher, IDraftP
                 if (await Ref(branch) != git.CandidateCommit || !await CurrentTarget() || !await stillApproved(token))
                     return Conflict();
             }
+            // The name goes into the draft as plain text, so nothing but a repository and a number may pass.
+            var issue = intent.SourceReference?.Invoke();
+            if (issue is not null && !ValidIssue(issue)) return Conflict();
             using var response = await Send(HttpMethod.Post, root + "/pulls", new GitHubDraftRequest(
                 $"Confluxor draft for run {m.Run:D}", branch, git.TargetBranch,
-                $"Approved draft for run {m.Run:D}.\n\n{DescribeRisks(risks)}{marker}", true, false));
+                $"Approved draft for run {m.Run:D}.\n\n{DescribeSource(issue, git.Repository)}{DescribeRisks(risks)}{marker}", true, false));
             if (response.StatusCode == HttpStatusCode.Created)
                 return ValidatePull(await Parse(response), newlyCreated: true);
             // Another caller may have won the create, or GitHub may already have accepted the request.

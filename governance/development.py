@@ -79,7 +79,7 @@ def strict_baseline_hashes(manifest):
     # Preserve the original baseline, V11 independent approvals and the 27 December
     # restoration hashes. The refresh still needs exact sign-off before merge.
     owner_approved = manifest.get("ownerApprovedReplacements")
-    # Pin both the prior publisher and the scheduled refresh implementation.
+    # Pin the prior publisher, the scheduled refresh and the head result implementation.
     permitted_owner = {
         "governance/integrity.py": {
             "predecessorSha256": "51a3f7e84d7fbac48410d17caa17e50a4a2cfe578ab4465cf695746af6c765bd",
@@ -88,7 +88,9 @@ def strict_baseline_hashes(manifest):
         "governance/github_gate.py": {
             "predecessorSha256": "d5b0ce85e9846cc08211ae712724dc6a3dcf5f3f7e9c1622acde9b6032ef0b31",
             "previousPublisherSha256": "d6a4931ece486833f51050c00399e35a535cd317b5cb02cf4a97a045eaeaeb98",
-            "sha256": "c9112d4a6e22c6b726063c6f0f25c01cdd62e627440c7a14127d006a64f9aaa7"
+            "scheduledRefreshSha256": "c9112d4a6e22c6b726063c6f0f25c01cdd62e627440c7a14127d006a64f9aaa7",
+            "unprotectedHeadSha256": "7fa2d2221f12824d94bee972204c31905461c61b125ddee803720cbe25828936",
+            "sha256": "f0a1f627fe5a8df35e1ef3b4d1b4375c6db7335ed37c2fe81415aa3a65042e68"
         },
         ".github/workflows/test-integrity.yml": {
             "predecessorSha256": "119612d9103c26895c5bfd8328c0faf358421f398041579763fde56adbec61e0",
@@ -97,7 +99,7 @@ def strict_baseline_hashes(manifest):
         },
         ".github/workflows/offline-regression.yml": {
             "predecessorSha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
-            "sha256": "7fc1199e10257516bb9d615ab2a87d054744145c1621ec27ad7028189b047c3f"
+            "sha256": "dc1c7c2c7b7bb88e5b4d2341fa5f918bc0575e54b93a4090581666c0ce5db117"
         }
     }
     if owner_approved is not None:

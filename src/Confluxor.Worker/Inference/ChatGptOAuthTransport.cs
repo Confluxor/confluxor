@@ -9,14 +9,35 @@ internal static class ChatGptOAuthTransport
     private const string Prefix = "CONFLUXOR_CHATGPT_OAUTH_";
     private static readonly Uri Discovery = new(ChatGptRegistration.Issuer + "/.well-known/openid-configuration");
 
-    internal static Func<Uri, HttpMessageHandler> Configure(Func<string, string?> setting)
+    // A trailing option on an OAuth credential command selects the list download without a shell export.
+    // A value already exported still applies, and Configure refuses it unless it is 'enabled'.
+    internal static (string[] Command, Func<string, string?> Setting) Command(string[] arguments,
+        Func<string, string?> environment)
+    {
+        if (arguments is not ["provider-login" or "provider-reauthorize" or "provider-refresh" or
+            "provider-check-registered-model", .., "--revocation-download"])
+            return (arguments, environment);
+        return (arguments[..^1], name => environment(name) ?? (name == Prefix + "CRL_DOWNLOAD" ? "enabled" : null));
+    }
+
+    internal static Func<Uri, HttpMessageHandler> Configure(Func<string, string?> setting,
+        Func<Uri, CancellationToken, byte[]>? revocationLists = null)
     {
         var root = setting(Prefix + "TRUST_ANCHOR_DER");
         var rootHash = setting(Prefix + "TRUST_ANCHOR_SHA256");
         var crl = setting(Prefix + "CRL_BUNDLE_PEM");
         var crlHash = setting(Prefix + "CRL_BUNDLE_SHA256");
+        var download = setting(Prefix + "CRL_DOWNLOAD");
+        if (download is not null &&
+            (download != "enabled" || root is not null || rootHash is not null || crl is not null || crlHash is not null))
+            throw new InvalidOperationException("OAuth list download accepts only 'enabled', without a pinned trust profile.");
         if (root is null && rootHash is null && crl is null && crlHash is null)
-            return NativeInferenceRoute.Transport;
+            return download is null ? NativeInferenceRoute.Transport : endpoint =>
+            {
+                var platform = NativeInferenceRoute.Transport(endpoint);
+                IssuerRevocationLists.Apply(platform.SslOptions, revocationLists);
+                return platform;
+            };
 
         var rootBytes = ReadPinned(root, rootHash, 32 * 1024);
         var crlBytes = ReadPinned(crl, crlHash, 8 * 1024 * 1024);
@@ -45,9 +66,9 @@ internal static class ChatGptOAuthTransport
             hash is not { Length: 64 } || !hash.All(char.IsAsciiHexDigit))
             throw new InvalidOperationException("OAuth trust inputs require exact paths and SHA-256 pins.");
         for (var directory = new DirectoryInfo(Path.GetDirectoryName(path)!); directory is not null; directory = directory.Parent)
-            if (!directory.Exists || (directory.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (!directory.Exists || HybridCurlTransport.IsLink(directory))
                 throw new InvalidOperationException("The OAuth trust path is not canonical.");
-        if ((File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
+        if (HybridCurlTransport.IsLink(new FileInfo(path)) || Directory.Exists(path))
             throw new InvalidOperationException("The OAuth trust input must be a regular file.");
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (input.Length <= 0 || input.Length > maximumBytes)
