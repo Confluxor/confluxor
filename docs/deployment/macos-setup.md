@@ -58,7 +58,9 @@ The revision after `+` must match the approved one. Without the package, extract
 
 ## Prepare and start
 
-Open `/Applications/Confluxor/local-setup.command` in Finder, or run it in Terminal.
+Open **Confluxor** from Applications. On a Mac with no installation it asks **Set up Confluxor?** Choose **Set Up**: the app prepares the named profile `personal`, starts it under your macOS account and opens the portal. PostgreSQL 17 must already be installed. If a step fails, fix what the message names and choose **Try Again**, or open the app again.
+
+To prepare the default installation yourself instead, open `/Applications/Confluxor/local-setup.command` in Finder, or run it in Terminal.
 
 1. In the menu, choose **1. Prepare a new private local database and HTTPS credentials** and answer `y`. Expect `The isolated PostgreSQL database is prepared`. Your data is in `~/.confluxor-local`; the message names the `profile` folder inside it.
 2. Open it again and choose **2. Start using your macOS account**. Approve the macOS prompt if one appears. Expect `Confluxor is ready at https://127.0.0.1:PORT`. It also prints `Inference remains disabled.`
@@ -98,7 +100,7 @@ Expect `state claimed` and a `workspace` identifier. Check it:
 confluxor local workspace list
 ```
 
-For the default installation, open **Confluxor** from Applications. If the installation is stopped, the app asks before starting it. For a named profile, use Local Setup with that profile and choose **5. Open the personal portal** while Confluxor is running.
+Open **Confluxor** from Applications. It opens the default installation, or the `personal` profile when there is no default one. If that installation is stopped, the app asks before starting it. For any other named profile, use Local Setup with that profile and choose **5. Open the personal portal** while Confluxor is running.
 
 ## Upgrade
 

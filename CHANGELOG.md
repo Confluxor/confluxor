@@ -1,5 +1,9 @@
 # Changelog
 
+- Prepare and start a Mac installation from Confluxor.app on first launch (#42). On a Mac with
+  no default installation the app asks, then prepares and starts the named profile `personal`.
+  An existing default installation opens as before. PostgreSQL 17 must already be installed.
+
 - Require the native AT09 assertion on Apple Silicon and retain Intel diagnostics on the nightly schedule (#7).
 
 - Answer "in progress" for a Build that another worker continues. `execute` returned 422 when
