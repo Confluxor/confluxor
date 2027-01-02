@@ -1,11 +1,11 @@
 import approvedArtifacts from "../content/release-artifacts.json" with { type: "json" };
 
 const productionOrigin = "https://confluxor.io";
-const repository = "https://github.com/mmeshref/confluxor";
+const repository = "https://github.com/Confluxor/confluxor";
 const modes = {
   "private-preview": [
     "Private preview",
-    "Confluxor V1 is in private development.",
+    "Public source · V1 is in active development.",
   ],
   "pre-release": [
     "Pre-release",
@@ -13,7 +13,7 @@ const modes = {
   ],
   "public-prelaunch": [
     "Public pre-launch",
-    "Explore Confluxor V1.0 before launch. Public product availability requires a separate release approval.",
+    "The source is public. Confluxor V1 has not been officially released.",
   ],
   "public-release": ["Public release", "Confluxor V1 is available."],
 };
@@ -74,7 +74,6 @@ export function resolvePublication(env = {}, artifacts = approvedArtifacts) {
       );
     return {
       ...common,
-      repository: "",
       indexable: true,
       site: productionOrigin + "/",
       version: "",

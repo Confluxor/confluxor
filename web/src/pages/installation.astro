@@ -1,4 +1,6 @@
 ---
+import Setup from "../components/Setup.astro";
+import PreRelease from "../components/PreRelease.astro";
 import Availability from "../components/Availability.astro";
 import Guide from "../layouts/Guide.astro";
 import Code from "../components/Code.astro";
@@ -13,6 +15,8 @@ import { channels, commands } from "../content/commands";
       ? `Selected release ${publication.version}.`
       : "Check the release page for approved downloads and supported installation channels."}
   </p>
+  <PreRelease />
+  {publication.indexable && <Setup />}
   <section class="prose-block" id="channels">
     <h2>Installation channels</h2>
     {publication.mode === "public-prelaunch" ? (
@@ -94,6 +98,7 @@ import { channels, commands } from "../content/commands";
       </div>
     )}
   </section>
+  {!publication.indexable && <Setup />}
   <section class="prose-block">
     <h2>Choose a deployment</h2>
     <p>

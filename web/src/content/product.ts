@@ -72,7 +72,7 @@ export const features = [
       "Use the CLI headlessly or add the optional portal where a browser helps.",
     points: [
       "The same Core and management boundary serve individual and workspace use. Choose a local or hosted topology and compose platform-specific infrastructure at the edges.",
-      "The .NET Core runtime and PostgreSQL persistence design are independent of cloud identity, GPU acceleration and specific inference providers.",
+      "The .NET 10 runtime and PostgreSQL 17 reference store are independent of cloud identity, GPU acceleration and specific inference providers.",
     ],
     claims: ["architecture", "platform", "portal"],
   },
@@ -200,32 +200,28 @@ export const deployments = [
 
 export const workflow = [
   [
-    "Intake",
-    "Take an authorised work item and establish the relevant inputs and candidate mode.",
+    "Seal the inputs",
+    "Bind the task revision, source snapshot, execution policy and funding. Reserve capacity before work starts.",
   ],
   [
-    "Scope",
-    "Resolve workspace authority, repository boundaries, allowed tools and disclosure.",
+    "Create a candidate",
+    "An author works in isolation. Record the exact candidate and any required pre-review checks.",
   ],
   [
-    "Route and reserve",
-    "Choose an eligible execution route and reserve applicable resources.",
+    "Review independently",
+    "A reviewer examines that candidate. A permitted revision returns to the author for another round.",
   ],
   [
-    "Execute",
-    "Run authorised stages and respect their dependencies, limits and checkpoints.",
+    "Verify the result",
+    "Run final checks in containment. Stop on failure unless the policy allows a further revision.",
   ],
   [
-    "Verify and review",
-    "Capture independent checks and review evidence tied to the candidate.",
+    "Approve the exact change",
+    "Inspect the commit, diff, findings and verification report. Approval applies only to that manifest.",
   ],
   [
-    "Clarify or approve",
-    "Pause when a required fact is missing. Request exact approval for publication when applicable.",
-  ],
-  [
-    "Apply and record",
-    "Apply authorised effects, record operational and financial evidence, and reconcile uncertainty.",
+    "Open a draft PR",
+    "Publish only with separate authority. GitHub review and merge still follow repository rules.",
   ],
 ] as const;
 
