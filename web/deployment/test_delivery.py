@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 
 import artifact
+import maintain
 import publish
 import smoke
 
@@ -87,13 +88,17 @@ class DeliveryTests(unittest.TestCase):
 
     def test_dispatch_approval_is_bound_to_actor_revision_target_and_fresh_run(self):
         env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ATTEMPT": "1",
-               "GITHUB_REPOSITORY": "mmeshref/confluxor", "GITHUB_ACTOR": "mmeshref",
-               "GITHUB_TRIGGERING_ACTOR": "mmeshref", "GITHUB_ACTOR_ID": "42", "GITHUB_REPOSITORY_OWNER_ID": "42"}
+               "GITHUB_REPOSITORY": "Confluxor/confluxor", "GITHUB_REPOSITORY_ID": "1481393647",
+               "GITHUB_REPOSITORY_OWNER_ID": "373548068", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_TRIGGERING_ACTOR": "mmeshref", "GITHUB_ACTOR": "mmeshref", "GITHUB_ACTOR_ID": "635129"}
         event = {"inputs": {"operation": "publish", "revision": self.revision, "digest": self.digest,
                             "approval": f"approve publish confluxor.io {self.revision} {self.digest}"}}
         publish.authorize_dispatch(env, event, "publish", self.revision, self.digest)
         for name, value in [("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_EVENT_NAME", "pull_request"),
                             ("GITHUB_TRIGGERING_ACTOR", "collaborator"), ("GITHUB_REPOSITORY_OWNER_ID", "99"),
+                            ("GITHUB_REPOSITORY", "mmeshref/confluxor"), ("GITHUB_REPOSITORY_ID", "99"),
+                            ("GITHUB_REF", "refs/heads/dev"), ("GITHUB_REPOSITORY_OWNER_ID", "635129"),
+                            ("GITHUB_ACTOR_ID", "373548068"), ("GITHUB_ACTOR", "Confluxor"),
                             ("GITHUB_REPOSITORY", "mmeshref/orchestrix"), ("GITHUB_REPOSITORY", "elsewhere/confluxor")]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 publish.authorize_dispatch({**env, name: value}, event, "publish", self.revision, self.digest)
@@ -101,6 +106,18 @@ class DeliveryTests(unittest.TestCase):
                                      ("publish", self.revision, "b" * 64)]:
             with self.assertRaises(ValueError):
                 publish.authorize_dispatch(env, event, action, rev, digest)
+
+        repo = {"private": False, "id": 1481393647, "full_name": "Confluxor/confluxor",
+                "owner": {"type": "Organization", "login": "Confluxor", "id": 373548068},
+                "permissions": {"admin": True}}
+        actor = {"id": 635129, "login": "mmeshref"}
+        maintain.check_identity(repo, actor)
+        for change in [{"private": True}, {"id": 1}, {"permissions": {"admin": False}},
+                       {"owner": {**repo["owner"], "id": actor["id"]}}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                maintain.check_identity({**repo, **change}, actor)
+        with self.assertRaises(ValueError):
+            maintain.check_identity(repo, {**actor, "id": repo["owner"]["id"]})
 
     def test_identical_bytes_independent_of_mtime_and_directory(self):
         with tempfile.TemporaryDirectory() as work:
@@ -158,6 +175,20 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             artifact.inspect(tampered.getvalue(), artifact.sha(tampered.getvalue()))
 
+        stages = ("typecheck", "lint", "format:check", "lock", "unit", "deployment-contracts",
+                  "visual-receipts", "audit", "registry-signatures", "build", "output:check",
+                  "test:publication", "browser-preflight", "playwright")
+        report = {"os": "darwin-arm64", "private": "local-only",
+                  "stages": [{"name": name, "status": "passed", "exit": 0, "log": "local-only"} for name in stages],
+                  "browserTests": {"passed": 135, "failed": 0, "blocked": 0, "skipped": 0, "details": "local-only"}}
+        summary = maintain.public_summary(report)
+        self.assertNotIn(b"local-only", artifact.json_bytes(summary))
+        self.assertEqual([stage["name"] for stage in summary["stages"]], list(stages))
+        for change in [{"os": "linux-x64"}, {"stages": report["stages"][:-1]},
+                       {"browserTests": {**report["browserTests"], "blocked": 1}}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                maintain.public_summary({**report, **change})
+
     def test_asset_retention_metadata_and_conditional_put(self):
         operations = []
         api = publish.AWS("site-example", "archive-example", "DISTRIBUTIONID")
@@ -206,6 +237,25 @@ class DeliveryTests(unittest.TestCase):
         publish.transition(self.store, "rollback", self.revision, self.digest, lambda doc: None)
         self.assertEqual(self.store.objects, self.files)
         self.assertEqual(self.store.state["current"], self.digest)
+
+        # A pre-migration deployment remains recoverable but cannot be submitted as a new candidate.
+        legacy = {key: value.replace(b"Available", b"Coming Soon") for key, value in self.files.items()}
+        doc = artifact.manifest(self.revision, legacy, archived=True)
+        old = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(self.first)) as source, zipfile.ZipFile(old, "w") as dest:
+            for info in source.infolist():
+                data = artifact.json_bytes(doc) if info.filename == "manifest.json" else legacy[info.filename[5:]]
+                dest.writestr(info, data)
+        digest = artifact.sha(old.getvalue())
+        with self.assertRaisesRegex(ValueError, "Incorrect resource availability"):
+            self.push(old.getvalue())
+        self.store.archives[digest] = old.getvalue()
+        self.store.state["current"] = digest
+        self.store.objects = legacy.copy()
+        self.push()
+        publish.transition(self.store, "rollback", self.revision, digest, lambda doc: None)
+        self.assertEqual(self.store.objects, legacy)
+        self.assertEqual(self.store.state["current"], digest)
 
     def test_interrupted_process_requires_exact_recovery(self):
         with self.assertRaises(KeyboardInterrupt):
@@ -273,7 +323,15 @@ class DeliveryTests(unittest.TestCase):
         publish_workflow = next(workflows.glob("website-publish.yml*")).read_text()
         qualify_workflow = next(workflows.glob("website-qualify.yml*")).read_text()
         delivery = (workflows / "website-delivery.yml").read_text()
-        self.assertRegex(publish_workflow, r"uses: mmeshref/confluxor/\.github/workflows/website-delivery\.yml@[a-f0-9]{40}")
+        self.assertRegex(maintain.DELIVERY_SHA, r"^[a-f0-9]{40}$")
+        self.assertIn(f"uses: Confluxor/confluxor/.github/workflows/website-delivery.yml@{maintain.DELIVERY_SHA}",
+                      publish_workflow)
+        for workflow in (delivery, qualify_workflow):
+            for condition in ("github.repository == 'Confluxor/confluxor'", "github.repository_id == '1481393647'",
+                              "github.repository_owner_id == '373548068'", "github.actor_id == '635129'",
+                              "github.actor == 'mmeshref'", "github.triggering_actor == github.actor",
+                              "github.run_attempt == '1'", "github.ref == 'refs/heads/main'"):
+                self.assertIn(condition, workflow)
         self.assertNotIn("id-token: write", qualify_workflow)
         self.assertNotIn("ref: ${{ inputs.revision }}", delivery)
         self.assertRegex(delivery, r"ref: [a-f0-9]{40}")
