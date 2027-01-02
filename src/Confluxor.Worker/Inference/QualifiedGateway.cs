@@ -109,6 +109,8 @@ public sealed class QualifiedGateway
     public DateTimeOffset ExpiresAt => AuthorityEnds is { } ends ? ends() ?? Evidence.ExpiresAt : Evidence.ExpiresAt;
     // Set only for a personal route whose guard signs its proofs. The sender needs the current one beside each permit.
     internal Func<byte[]?>? SenderProof { get; private init; }
+    // Set only for the same route: it announces one call to the guard and keeps that call's authority alive.
+    internal Func<SenderProof.Call, Func<bool>, CancellationToken, Task<PersonalCallAuthority>>? CallAuthority { get; private init; }
     // The end of the owner's confirmation in the current proof, for the same route.
     private Func<DateTimeOffset?>? AuthorityEnds { get; init; }
     public DateTimeOffset StatusExpiresAt => CurrentCatalogue()?.ExpiresUtc ?? Evidence.StatusExpiresAt;
@@ -153,7 +155,11 @@ public sealed class QualifiedGateway
     private Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? CatalogueRefresh { get; init; }
     private Func<TimeSpan, CancellationToken, Task<bool>>? RenewCatalogue { get; init; }
     internal Task<bool> EnsureCatalogueLaunchWindowAsync(CancellationToken token) =>
-        RenewCatalogue?.Invoke(ProviderDuration, token) ?? Task.FromResult(true);
+        EnsureCatalogueLaunchWindowAsync(ProviderDuration, token);
+    // A caller that needs a shorter window than the provider's asks for that one: a lease inside the same proof, for
+    // example. A route without a renewal source has nothing to renew and reports that its window is already there.
+    internal Task<bool> EnsureCatalogueLaunchWindowAsync(TimeSpan duration, CancellationToken token) =>
+        RenewCatalogue?.Invoke(duration, token) ?? Task.FromResult(true);
     private (DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)? CurrentCatalogue() => CatalogueRefresh?.Invoke();
     private Func<bool>? CredentialEpoch { get; init; }
     internal bool InstallationCatalogueQualification { get; private init; }
@@ -233,7 +239,8 @@ public sealed class QualifiedGateway
     internal static QualifiedGateway FromPersonalCatalogue(PersonalSubscriptionQualification.Verified local,
         TimeProvider clock, Func<bool> current, Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? refresh = null,
         Func<TimeSpan, CancellationToken, Task<bool>>? renew = null, bool localRecoveryOnly = false, string? enrolledCertificate = null,
-        Func<byte[]?>? senderProof = null, Func<DateTimeOffset?>? authorityEnds = null)
+        Func<byte[]?>? senderProof = null, Func<DateTimeOffset?>? authorityEnds = null,
+        Func<SenderProof.Call, Func<bool>, CancellationToken, Task<PersonalCallAuthority>>? callAuthority = null)
     {
         var proof = local.Evidence;
         var sender = local.Sender;
@@ -257,7 +264,7 @@ public sealed class QualifiedGateway
             MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor,
             ConsumedAuthorPermit = recovery => ExclusiveProviderDispatch.ConfirmsConsumedWorkPermit(sender, recovery),
             LocalRecoveryOnly = localRecoveryOnly && sender.Route.PersonalBuildBudget is not null,
-            SenderProof = senderProof, AuthorityEnds = authorityEnds
+            SenderProof = senderProof, AuthorityEnds = authorityEnds, CallAuthority = callAuthority
         };
     }
 

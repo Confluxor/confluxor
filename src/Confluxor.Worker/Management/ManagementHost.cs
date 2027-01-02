@@ -219,6 +219,19 @@ public static class ManagementHost
                     personalCatalogueRehearsal ? operationConfiguration.Deployment : null) is { } launched
                 ? launched with { LocalRecoveryOnly = !operationConfiguration.AdmissionEnabled && !operationConfiguration.DispatchEnabled }
                 : null;
+            // The guard's proofs are what keep this route current, and a proof is never extended. Without a source of new
+            // ones the route refuses every call, so the Worker says so once at start instead of pausing each Build.
+            if (personalCatalogue?.SenderRoute is { } guardedRoute)
+            {
+                // The guard's settings must describe this route and this installation, or the Worker stops here.
+                var renewal = Confluxor.Worker.Inference.PersonalProofRenewal.Connect(guardedRoute,
+                    Environment.GetEnvironmentVariable, TimeProvider.System);
+                personalCatalogue = personalCatalogue with
+                {
+                    RenewProof = (proofs, duration, token) => renewal.EnsureLaunchWindowAsync(proofs, duration, token),
+                    CallAuthority = (proofs, call, current, token) => renewal.OpenCallAsync(proofs, call, current, token)
+                };
+            }
             Func<PersonalOutputAdmission?>? currentOutputPolicy = null;
             var quarantineFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_FILE");
             var quarantinePin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_QUALIFICATION_QUARANTINE_SHA256");

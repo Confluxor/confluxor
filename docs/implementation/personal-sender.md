@@ -121,7 +121,19 @@ provider-enroll-personal-receiver --sender-route ROUTE_FILE ENROLLED_SETTINGS_SH
 
 This reads the route file and the owner's own files, never the sender's folder. It checks the token against `handoffTokenSha256` and needs no current proof, because it starts no call. The enrolment stays valid after a renewed certificate, a new program or new settings. The form without `--sender-route` works as before.
 
-`PersonalCatalogueSelection.RenewProof` is where the code that asks the guard for proofs connects. **Nothing sets it yet, so this route refuses every call.**
+`PersonalCatalogueSelection.RenewProof` is where the code that asks the guard for proofs connects, and
+`PersonalProofRenewal` is that code: it renews the general proof before a call, announces the call to the guard, and
+keeps the call's authority alive while it runs. `CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_SENDER_SERVICE_FILE` names the
+guard's installed settings, which hold the socket and the guard's account; the installer has to set it. Without it the
+route refuses every call, and the Worker refuses to load the route at all. The two files must also name the same
+installation, the same profile, the same owner account (the one the Worker runs as) and the same sender account, or the
+Worker stops at start instead of asking another installation's guard for proofs.
+
+A call may start only while its whole length fits before the owner's 30-day confirmation ends, even when the proof
+itself is still valid, so a Build pauses before the next call and keeps its work. The guard answers every renewal it
+will not explain with `unavailable`, so the Worker reads its `status` to name the reason: `confirmation-needed` or
+`sign-in-needed` (`PersonalProofRenewal.Pending`). The owner is told to confirm only near the end of the stage's normal
+waiting time, so that he is asked once (`PersonalProofRenewal.PromptWithin`).
 
 Known limit: recovering an accepted author call reads the sender's permit ledger directly. The Worker cannot read the ledger of another account, so that recovery is refused for this route.
 

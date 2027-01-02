@@ -21,6 +21,8 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
     internal PersonalSenderRoute? SenderRoute { get; init; }
     /// <summary>Asks the guard for a proof that lasts for the given time, and passes it to the source.</summary>
     internal Func<PersonalProofSource, TimeSpan, CancellationToken, Task<bool>>? RenewProof { get; init; }
+    /// <summary>Announces one call to the guard, and keeps that call's authority alive while it runs.</summary>
+    internal Func<PersonalProofSource, SenderProof.Call, Func<bool>, CancellationToken, Task<PersonalCallAuthority>>? CallAuthority { get; init; }
 
     internal static PersonalCatalogueSelection? ReadLaunch(Func<string, string?> environment, Guid? enrolledPrincipal, uint installer = 0)
     {
@@ -141,7 +143,8 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
             PersonalProofSource proofs;
             lock (sources) proofs = sources.TryGetValue(route, out var known) ? known : sources[route] = new(route, clock);
             return proofs.Open(pinnedIdentity, credentialEpoch,
-                (duration, token) => RenewProof?.Invoke(proofs, duration, token) ?? Task.FromResult(false), LocalRecoveryOnly);
+                (duration, token) => RenewProof?.Invoke(proofs, duration, token) ?? Task.FromResult(false), LocalRecoveryOnly,
+                CallAuthority is { } open ? (call, current, token) => open(proofs, call, current, token) : null);
         }
         var verified = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow(),
             allowExpiredCatalogue: true, localRecovery: LocalRecoveryOnly);
