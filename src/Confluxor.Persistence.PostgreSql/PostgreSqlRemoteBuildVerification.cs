@@ -101,18 +101,24 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IRemoteBuildVer
 
     private Task<T> WriteRemoteVerificationAsync<T>(EngineeringIntentExecution binding, Guid checkpoint,
         Guid dispatch, T denied, Func<Session, CancellationToken, Task<T>> action, CancellationToken token) =>
+        binding.Intent.Policy.SourceKind != "remote-git" ? Task.FromResult(denied) :
+            WriteBuildVerificationAsync(binding, checkpoint, dispatch, requireCurrent: true, denied, action, token);
+
+    // Only the exact settled author of this binding can have outstanding checks.
+    private Task<T> WriteBuildVerificationAsync<T>(EngineeringIntentExecution binding, Guid? checkpoint, Guid dispatch,
+        bool requireCurrent, T denied, Func<Session, CancellationToken, Task<T>> action, CancellationToken token) =>
         UseAsync(async (connection, committing, ct) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             var db = new Session(connection, transaction);
             await CheckSchedulingFormatAsync(db, true, ct);
             var intent = binding.Intent;
-            if (intent.Mode != WorkflowMode.Build || intent.Policy.SourceKind != "remote-git" ||
-                !await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct)) return denied;
+            if (intent.Mode != WorkflowMode.Build ||
+                requireCurrent && !await IntentBindingIsCurrentAsync(db, intent, binding.Source, ct)) return denied;
             var evidence = await ReadEngineeringRunAsync(db, intent.Run, ct);
             if (evidence.Job is not { State: ScheduledState.Completed, TerminalConfirmed: true } current ||
                 current.DispatchId != dispatch || evidence.Current is not { Kind: ClarificationEventKind.Dispatched } latest ||
-                latest.Id != checkpoint || latest.Inputs.EngineeringIntent != binding ||
+                checkpoint is { } expected && latest.Id != expected || latest.Inputs.EngineeringIntent != binding ||
                 !evidence.HasExactReceipt || evidence.HasConflictingReceipt) return denied;
             var result = await action(db, ct);
             committing();

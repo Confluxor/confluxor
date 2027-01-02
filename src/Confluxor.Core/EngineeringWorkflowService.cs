@@ -181,6 +181,32 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         Guid task, Guid principal, Guid run, CancellationToken token, Func<bool>? hasCurrentIdentity = null,
         BuildStageRecovery? stageRecovery = null)
     {
+        const int maximumReads = 3;
+        for (var read = 1; ; read++)
+        {
+            var reading = new ContinuationReading();
+            var result = await ContinueOnceAsync(workspace, task, principal, run, token, hasCurrentIdentity, stageRecovery, reading);
+            // Another worker can claim or finish the run while this call works from its earlier read. A refusal of that
+            // outdated state says nothing about the run, so it is decided again, with every authority check, from the
+            // current one.
+            if (read == maximumReads || stageRecovery is not null || reading.Observed is not { } observed ||
+                result.Status is not { Status: SchedulingStatus.Denied or SchedulingStatus.Conflict or SchedulingStatus.NotFound, BuildReason: null } ||
+                (await scheduler.ReadCheckpointAsync(run, 0, token)).Job is not { } current || current.Version == observed.Version)
+                return result;
+        }
+    }
+
+    // The run as one continuation read it. Null before that read, and once the continuation changes the run itself, because
+    // its answer then describes its own work.
+    private sealed class ContinuationReading
+    {
+        public ScheduledJob? Observed { get; set; }
+    }
+
+    private async Task<(SchedulingResult Status, EngineeringModeOutput? Output)> ContinueOnceAsync(Guid workspace,
+        Guid task, Guid principal, Guid run, CancellationToken token, Func<bool>? hasCurrentIdentity,
+        BuildStageRecovery? stageRecovery, ContinuationReading reading)
+    {
         var request = stageRecovery?.Approval ?? Guid.NewGuid();
         if (hasCurrentIdentity?.Invoke() == false) return await Refuse(SchedulingStatus.NotFound, SchedulingReason.PolicyDenied);
         var context = await scheduler.ReadCheckpointAsync(run, 0, token);
@@ -244,6 +270,7 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         bool CurrentIdentity() => CurrentRecordedIdentity() && Controls.MayVerifyBuild(job.Work.ProviderId, localVerification);
         if (!CurrentIdentity())
             return await Refuse(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
+        reading.Observed = job;
         var continuation = storage as IEngineeringContinuationAuthority;
         if (continuation is not null &&
             !await continuation.AcknowledgeContinuationAsync(workspace, task, principal, run, checkpoint.Id,
@@ -259,6 +286,10 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
         try
         {
             result = await InvokeAsync();
+            // Another worker claimed this run, or a stage of it, first. The work is in progress there, not refused.
+            if (result.Status is { Status: SchedulingStatus.Denied, Reason: SchedulingReason.NotEligible,
+                Job: { State: ScheduledState.Leased or ScheduledState.Dispatching } claimed })
+                result = (new(SchedulingStatus.Deferred, claimed.Reason, claimed.Work.Id == run ? claimed : job), null);
         }
         catch (Exception)
         {
@@ -336,10 +367,11 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             if (definition.Mode == WorkflowMode.Build && intent is not null && scoped is IEngineeringIntentBuildPlans localBuild)
             {
                 if (checkpoint.Inputs.StageGraph is not null)
-                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token,
+                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, reading, token,
                         durableImportedBuild ? CurrentRecordedIdentity : CurrentIdentity,
                         () => Controls.MayDispatch(job.Work.ProviderId) && hasCurrentIdentity?.Invoke() != false &&
                             scoped?.IsIntentInvocationCurrent(intent) == true, stageRecovery), null);
+                reading.Observed = null;
                 if (outputs is null) return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
                 if (job.State != ScheduledState.Completed)
                 {
@@ -367,8 +399,8 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                 {
                     var claim = await verification.ClaimRemoteBuildVerificationAsync(intent, dispatched.Id, dispatchId, token);
                     if (claim != SchedulingStatus.Applied)
-                        return (new(claim, claim == SchedulingStatus.Deferred
-                            ? SchedulingReason.PolicyDeferred : SchedulingReason.None), null);
+                        return (claim == SchedulingStatus.Deferred
+                            ? new(claim, SchedulingReason.PolicyDeferred, evidence.Job) : new(claim), null);
                 }
                 if (!await MayDiscloseAsync() || await ReadPersistedOutputAsync(evidence, dispatchId, token) is not { } response)
                     return (new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable), null);
@@ -382,17 +414,21 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
                             verified.CandidateReference, token))
                         return (new(SchedulingStatus.Deferred, SchedulingReason.PolicyDeferred), null);
                 }
-                return (verified.Result, null);
+                // The settled author tells the caller which run is still in progress.
+                return (verified.Result.Status == SchedulingStatus.Deferred
+                    ? verified.Result with { Job = evidence.Job } : verified.Result, null);
             }
             if (definition.Mode == WorkflowMode.Build)
             {
                 if (plans is IGeneratedEngineeringCatalog)
-                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, token, hasCurrentIdentity), null);
+                    return (await ContinueGeneratedBuildAsync(workspace, task, principal, job, checkpoint, reading, token, hasCurrentIdentity), null);
+                reading.Observed = null;
                 SchedulingResult built = build is null ? new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable) :
                     await build.RunAsync(job.Work, Worker, token, Controls, hasCurrentIdentity);
                 return (built, null);
             }
 
+            reading.Observed = null;
             var resolver = new InferenceResolver(plans, registry, checkpoint.Inputs, clock);
             var execution = new ScheduledExecution(scheduler, persistence, registry, resolver, clock, Controls,
                 outputs is null ? null : (dispatch, receipt, ct) =>
@@ -433,10 +469,21 @@ public sealed partial class EngineeringWorkflowService(IAtomicSchedulingStorage 
             ? revocations.RevokeBuildRunAsync(workspace, task, run, actor, operation, currentIdentity, token)
             : Task.FromResult(new SchedulingResult(SchedulingStatus.NotFound));
 
-    public Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run,
-        Func<bool>? hasCurrentIdentity, CancellationToken token) =>
-        scheduler.ApplyAsync(new SchedulingMutation.CancelEngineering(workspace, task, principal, run)
+    public async Task<SchedulingResult> CancelAsync(Guid workspace, Guid task, Guid principal, Guid run,
+        Func<bool>? hasCurrentIdentity, CancellationToken token)
+    {
+        var result = await scheduler.ApplyAsync(new SchedulingMutation.CancelEngineering(workspace, task, principal, run)
             { HasCurrentIdentity = hasCurrentIdentity }, token);
+        // The author of a Build without stages settles before the checks, which can still wait for another Build. The
+        // transition above has confirmed the requester's authority and found nothing left to cancel in the job itself.
+        if (result is not { Status: SchedulingStatus.Conflict, Job: { State: ScheduledState.Completed, DispatchId: { } dispatch } settled } ||
+            plans is not IEngineeringIntentBuildPlans builds ||
+            (await scheduler.ReadCheckpointAsync(run, 0, token)).Current?.Inputs is not
+                { StageGraph: null, EngineeringIntent: { Intent.Mode: WorkflowMode.Build } binding }) return result;
+        if (hasCurrentIdentity?.Invoke() == false) return new(SchedulingStatus.NotFound);
+        return await builds.CancelIntentBuildChecksAsync(binding, dispatch, token) is { } cancelled
+            ? new(cancelled, SchedulingReason.Cancelled, settled) : result;
+    }
 
     public Task<EngineeringCandidate?> ReadCandidateAsync(Guid workspace, Guid task, Guid principal, Guid run,
         CancellationToken token) => ReadCandidateAsync(workspace, task, principal, run, token, null, null);
