@@ -978,5 +978,12 @@
     "assembly": "MacLocalStatus.dll",
     "fixture": "run-fixture.py",
     "terminal": "Local status: {count} passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-007-model-json-fence",
+    "count": 19,
+    "mode": "dotnet",
+    "project": "tests/independent/model-json-fence/ModelJsonFence.csproj",
+    "terminal": "Model JSON fence checks: {count} passed, 0 failed, 0 skipped."
   }
 ]
