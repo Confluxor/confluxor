@@ -400,6 +400,43 @@ application IDs. The resource and scopes remain specific to the shared API.
 Role and membership changes use the scoped management routes. See the
 [operator bootstrap, routes and client policy](implementation/milestone-t01.md).
 
+Each identity issuer may also define an optional `Scopes` object when the
+provider's token names differ from Confluxor's authorization scopes. Keys are
+exact provider scope strings and values are exact Confluxor scope names. For
+example, a Cognito issuer can contain:
+
+```json
+{
+  "Issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+  "Provider": "cognito",
+  "Clients": ["example-client"],
+  "Keys": [{ "Id": "key-1", "PublicKeyPem": "<operator-pinned public key>" }],
+  "Scopes": {
+    "https://api.example.com/workspace:read": "workspace:read",
+    "https://api.example.com/workspace:join": "workspace:join",
+    "https://api.example.com/workspace:admin": "workspace:admin",
+    "https://api.example.com/identity:read": "identity:read"
+  }
+}
+```
+
+The Worker validates this table at startup. It accepts at most 32 entries,
+requires bounded non-empty names without whitespace or control characters,
+requires known Confluxor targets, and refuses duplicate target scopes.
+After the existing signature, issuer, token-type, client, audience and time checks,
+the issuer adapter maps exact matches and drops every unmapped scope.
+
+If `Scopes` mapping is omitted from the configuration, the adapter will preserve the original scopes exactly as received from the identity provider, without translation.
+
+Console registration files continue to list provider scope strings exactly as
+the provider expects them. When an issuer map is configured, the Worker checks
+that every scope requested by the console registration is a key in that map,
+then serves the scope unchanged along with the map for the portal's local
+scope checks. A requested scope absent from the map prevents Worker startup.
+For the separate owner registration, its provider scope must map to
+`installation:bootstrap`; the Worker derives the provider's
+`governance:exception` scope from the same map.
+
 ## Work sources (T02 draft)
 
 On macOS, an installation using compatible HTTPS work sources can explicitly set
@@ -511,6 +548,19 @@ CLI config directory, already available digest-pinned check image and
 named check commands. Leave containment approval unset until the exact
 host and image pass independent acceptance. Engine hosting and model
 provider selection are independent of the Build backend. [T04 draft](implementation/milestone-t04.md)
+
+A [practice run](getting-started.md) from the personal portal is the one exception, approved by the project owner for the
+isolated offline practice environment only. The settings it writes hold `containmentApproved: false` and
+`offlinePracticeOnly: true`, so the file approves nothing by itself. The Worker grants the exception only when
+all of these hold: the offline rehearsal catalogue (offline provider, local funding, no spending, no listed
+provider route), test
+database storage, no gateway, no remote source, no publication or publisher, no work source and no issue
+trigger. Anywhere else the Build is refused, and a file that also sets `containmentApproved` is rejected.
+Normal installations keep the containment acceptance requirement above.
+
+The check runs on a copy of the captured files with no network, a read-only system, an unprivileged user and
+no host folder mounted, also when the user names their own image, and a chosen folder is never written to.
+This is not independent acceptance of the host or image.
 
 ## T05 publisher isolation
 

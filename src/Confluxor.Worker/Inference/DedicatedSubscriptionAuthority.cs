@@ -24,6 +24,11 @@ internal sealed class DedicatedSubscriptionAuthority(
     internal PersonalSenderInstallation? PersonalInstallation { get; init; }
     internal Func<Uri, string, HttpMessageHandler>? FixtureTransport { get; init; }
 
+    /// <summary>Set only for a sender under its own account that works with the guard. Then every call needs a proof.</summary>
+    internal PersonalGuardedRoute? Guarded { get; init; }
+    /// <summary>Where that sender keeps the latest general proof, which makes its route current.</summary>
+    internal PersonalProofSource? Proofs { get; init; }
+
     internal async Task<IResult> HandleAsync(HttpContext context)
     {
         try
@@ -41,6 +46,14 @@ internal sealed class DedicatedSubscriptionAuthority(
             var expected = DedicatedProviderSender.Read(root, "handoff-token.sha256", 32);
             if (!CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(authorization.Parameter!))))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
+            SenderProof.Refusal? proof = null;
+            if (Guarded is not null && !outcomeRead)
+            {
+                if (PersonalGuardedRoute.ReadProof(context.Request.Headers) is not { } sent)
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                // Checked once, here. A refusal stops the call, with its reason, before the guard is asked.
+                proof = Proofs?.Accept(sent) ?? Guarded.Accept(sent);
+            }
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
                 size.MaxRequestBodySize = requestLimit;
             if (outcomeRead)
@@ -49,7 +62,7 @@ internal sealed class DedicatedSubscriptionAuthority(
                 var outcome = await ReadOutcomeAsync(root, context.Request.Body, context.RequestAborted);
                 return outcome is null ? Results.NotFound() : Results.Json(outcome, QualifiedGateway.Json);
             }
-            var receipt = await ExecuteAsync(context.Request.Body, context.RequestAborted);
+            var receipt = await ExecuteAsync(context.Request.Body, context.RequestAborted, proof);
             return receipt is null ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.Json(receipt, QualifiedGateway.Json);
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or
@@ -101,10 +114,10 @@ internal sealed class DedicatedSubscriptionAuthority(
         return configuration is { RequireCommittedHandoff: true } && configuration.Route == gateway.DedicatedSubscriptionRoute &&
             configuration.AuthorizationKeySha256 == qualification.AuthorityKeySha256 && configuration.InputTokens == gateway.InputTokens &&
             configuration.PriceVersion == gateway.PriceVersion && configuration.TransportPolicy == gateway.Evidence.TransportPolicy &&
-            PersonalSenderInstallation.Allows(configuration, PersonalInstallation, directory) ? configuration : null;
+            PersonalSenderInstallation.Allows(configuration, PersonalInstallation, directory, Guarded?.Service) ? configuration : null;
     }
 
-    internal async Task<DedicatedSubscriptionHandoff.Receipt?> ExecuteAsync(Stream input, CancellationToken token)
+    internal async Task<DedicatedSubscriptionHandoff.Receipt?> ExecuteAsync(Stream input, CancellationToken token, SenderProof.Refusal? proof = null)
     {
         if (gateway.Evidence.DedicatedSubscription is not { } qualification || deployment == Guid.Empty ||
             gateway.Evidence.SubscriptionInputLimits is not { } baseline || !gateway.ModelQualificationCurrent)
@@ -158,9 +171,21 @@ internal sealed class DedicatedSubscriptionAuthority(
         DedicatedSubscriptionHandoff.Receipt? notSent = null;
         var permitDigest = DedicatedProviderSender.Digest(exactBody);
         var journalLimit = PersonalBuildTechnicalBounds.ReceiptBytes(gateway.OutputBytes) + DedicatedSubscriptionHandoff.OutcomeBindingBytes;
-        var result = await sender.ExecuteAsync(frame, token, Launch, personalInstallation: PersonalInstallation,
-            recordSubscriptionNotSent: binding.PersonalProviderManagedSubscription && gateway.PersonalBuildBudget is not null
-                ? RecordNotSent : null);
+        ExecutionResult result;
+        try
+        {
+            result = await sender.ExecuteAsync(frame, token, Launch, personalInstallation: PersonalInstallation,
+                recordSubscriptionNotSent: binding.PersonalProviderManagedSubscription && gateway.PersonalBuildBudget is not null
+                    ? RecordNotSent : null,
+                guarded: Guarded, guardProof: proof, recordGuardRefusal: reason => RecordRefusal(reason, "guard"));
+        }
+        catch when (Guarded is not null)
+        {
+            RecordUnclaimed();
+            if (notSent is null) throw;
+            return notSent;
+        }
+        if (Guarded is not null && result.Status != ExecutionStatus.Succeeded) RecordUnclaimed();
         if (notSent is not null) return notSent;
         var usage = DedicatedSubscriptionHandoff.ValidUsage(result.Usage) ? result.Usage : null;
         var valid = result.Status == ExecutionStatus.Succeeded && usage?.OutputTokens <= gateway.OutputTokens &&
@@ -180,22 +205,40 @@ internal sealed class DedicatedSubscriptionAuthority(
             notSent = proof;
         }
 
-        void RecordRefusal(string reason)
+        void RecordRefusal(string reason, string stage = "launch")
         {
-            Report(scope.Dispatch, "launch", reason);
-            if (!binding.PersonalProviderManagedSubscription || gateway.PersonalBuildBudget is null || notSent is not null) return;
-            try
-            {
-                if (ExclusiveProviderDispatch.FenceUnclaimedSubscription(configuration, binding, intent.RequestSha256,
-                        permitDigest, journalLimit) is { } proof)
-                    notSent = proof;
-            }
+            Report(scope.Dispatch, stage, reason);
+            try { FenceUnclaimed(); }
             catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException or
                 InvalidOperationException)
             {
                 // The dispatch stays uncertain. Host reconciliation retries the same fence.
-                Report(scope.Dispatch, "launch", "not-sent-fence-unavailable");
+                Report(scope.Dispatch, stage, "not-sent-fence-unavailable");
             }
+        }
+
+        // With the guard, a call can end in many places before the one-use claim: a withdrawal, the deadline, the database, an
+        // error. One rule covers them all. Winning the claim here proves that nothing was sent and nothing can follow. When
+        // the send already has the claim, this does nothing and the call stays uncertain.
+        void RecordUnclaimed()
+        {
+            if (notSent is not null) return;
+            try
+            {
+                FenceUnclaimed();
+                if (notSent is not null) Report(scope.Dispatch, "launch", "ended-before-claim");
+            }
+            catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException or
+                InvalidOperationException)
+            {
+                // Nothing is known here, so nothing is reported. Host reconciliation tries the same later.
+            }
+        }
+
+        void FenceUnclaimed()
+        {
+            if (binding.PersonalProviderManagedSubscription && gateway.PersonalBuildBudget is not null && notSent is null)
+                notSent = ExclusiveProviderDispatch.FenceUnclaimedSubscription(configuration, binding, intent.RequestSha256, permitDigest, journalLimit);
         }
 
         async Task<HttpResponseMessage> Launch(Func<CancellationToken, Task<HttpResponseMessage>> start, CancellationToken ct)
@@ -250,7 +293,10 @@ internal sealed class DedicatedSubscriptionAuthority(
             && intent.InputTokens == gateway.InputTokens && intent.OutputTokens == gateway.OutputTokens
             && intent.PriceVersion == gateway.PriceVersion && intent.ReservedUsd == 0
             && !string.IsNullOrWhiteSpace(scope.Task) && !string.IsNullOrWhiteSpace(scope.Revision)
-            && intent.Issued <= now && intent.Deadline > now && intent.Deadline <= gateway.StatusExpiresAt
+            && intent.Issued <= now && intent.Deadline > now
+            // With the guard, a call may last longer than its first proof. The proof must be current now, and the permit
+            // must end before the owner's confirmation and the certificate do.
+            && intent.Deadline <= (Guarded is null ? gateway.StatusExpiresAt : gateway.ExpiresAt)
             && intent.Deadline - intent.Issued <= gateway.ProviderDuration;
     }
 

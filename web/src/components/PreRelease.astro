@@ -1,0 +1,50 @@
+---
+import { publication } from "../config/publication.mjs";
+---
+
+{!publication.version && (
+  <aside class="notice" aria-label="Pre-release warning">
+    <h2>
+      <strong>PRE-RELEASE SOFTWARE - ACTIVE DEVELOPMENT</strong>
+    </h2>
+    <p>
+      <strong>Confluxor has not been officially released.</strong> The project
+      is still under active development. Access to the source code is not an
+      indication that the product is release-ready.
+    </p>
+    <p>
+      Multiple core workflows may be incomplete, unstable or broken, including
+      installation, authentication, AI-assisted engineering execution,
+      verification, pull request publication and deployment. Features,
+      interfaces and configuration may change before release.
+    </p>
+    <p>
+      <strong>Use Confluxor entirely at your own risk.</strong> Do not rely on
+      this pre-release version for production or critical workflows. If you
+      choose to experiment with it, use an isolated non-production environment,
+      maintain backups and independently verify the results of every operation.
+    </p>
+    <a href={publication.repository} rel="external">
+      Public repository · Confluxor/confluxor
+    </a>
+  </aside>
+)}
+<style>
+  .notice {
+    border-inline-start: 4px solid var(--warn);
+    background: var(--surface);
+    padding: clamp(1rem, 3vw, 2rem);
+    margin-block: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+  .notice h2 {
+    font: 700 1rem/1.45 var(--mono);
+    color: var(--warn);
+    letter-spacing: 0.03em;
+  }
+  .notice p {
+    max-width: 90ch;
+    margin: 0.75rem 0;
+    line-height: 1.55;
+  }
+</style>

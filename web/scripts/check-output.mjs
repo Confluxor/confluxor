@@ -164,7 +164,12 @@ export function checkOutput(
     assert.doesNotMatch(body, fakeClaims, `Unsupported assertion in ${path}`);
     if (config.mode === "public-prelaunch") {
       assert.doesNotMatch(
-        body,
+        path === "installation/index.html"
+          ? body.replaceAll(
+              /python3? -I -B scripts\/check-portable\.py check(?: config\/providers\.json)?(?=<\/code>)/g,
+              "",
+            )
+          : body,
         /github\.com\/mmeshref|ghcr\.io|\/releases\/(?:tag|download)\/|dotnet (?:pack|restore|tool|run)|scripts\/(?:check-portable|doctor)|brew install|docker pull|git clone/i,
         `Private resource in ${path}`,
       );

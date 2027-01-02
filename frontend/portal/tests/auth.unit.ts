@@ -11,7 +11,16 @@ const registration = { issuer:'https://issuer.test', discovery:'https://issuer.t
 const metadata = { issuer:registration.issuer, authorization_endpoint:registration.authorizationEndpoint,
   token_endpoint:registration.tokenEndpoint, code_challenge_methods_supported:['S256'] };
 const secret = { token_type:'bearer', access_token:'fixture-access-token', expires_in:120 };
-const reply = (data: unknown) => new Response(JSON.stringify(data));
+const reply = (data: unknown) => data instanceof Response ? data : new Response(JSON.stringify(data));
+function registrationResponseOfSize(size: number) {
+  const value = { ...registration, discovery:'https://issuer.test/', padding:'' };
+  const base = JSON.stringify(value);
+  const padding = size - Buffer.byteLength(base);
+  if (padding < 0) throw new Error('Requested registration response size is too small.');
+  const body = JSON.stringify({ ...value, padding:'x'.repeat(padding) });
+  if (Buffer.byteLength(body) !== size) throw new Error('Registration fixture did not reach the requested byte size.');
+  return new Response(body);
+}
 const pendingKey = 'confluxor.portal.sign-in.v1';
 function responseSequence(...data: unknown[]) {
   const fetch = vi.spyOn(globalThis,'fetch');
@@ -31,6 +40,23 @@ afterEach(() => {
 });
 
 describe('same-tab authorization redirect and PKCE exchange', () => {
+  it.each([['Below 16,384 bytes',12_000],['of exactly 16,384 bytes',16_384]] as const)('accepts a registration response %s', async (_label,size) => {
+    const redirect = vi.fn();
+    responseSequence(registrationResponseOfSize(size),metadata,registrationResponseOfSize(size),metadata,secret);
+    await expect(signIn(new AbortController().signal,'session',false,redirect)).resolves.toBeNull();
+    expect(redirect).toHaveBeenCalledOnce();
+    setCallback(new URL(redirect.mock.calls[0]![0]!).searchParams.get('state')!);
+    await expect(callback()).resolves.toMatchObject({ok:true});
+    expect(takeCompletedSignIn('session')).toMatchObject({canReadIdentity:true});
+  });
+  it('rejects a registration response of 16,385 bytes before redirecting', async () => {
+    const redirect = vi.fn();
+    const fetch = responseSequence(registrationResponseOfSize(16_385));
+    await expect(signIn(new AbortController().signal,'session',false,redirect)).rejects.toThrow('Sign-in failed');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  });
   it('uses state and S256 PKCE, then exchanges the callback code with the matching verifier once', async () => {
     const redirect = vi.fn();
     const fetch = vi.spyOn(globalThis,'fetch');
@@ -50,7 +76,9 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
     expect(result).toEqual({ok:true,returnTo:'/console/user/workspace/tasks?filter=open#row'});
     expect(location.search).toBe('');
     expect(sessionStorage.getItem(pendingKey)).toBeNull();
-    expect(takeCompletedSignIn('session')).toMatchObject({secret:secret.access_token,canReadIdentity:true});
+    const session = takeCompletedSignIn('session');
+    expect(session).toMatchObject({secret:secret.access_token,canReadIdentity:true});
+    expect(session?.expires).toBeGreaterThan(Date.now());
     expect(takeCompletedSignIn('session')).toBeUndefined();
     const body = fetch.mock.calls.at(-1)?.[1]?.body as URLSearchParams;
     expect(body.get('code')).toBe('fixture-code');
@@ -197,6 +225,14 @@ describe('same-tab authorization redirect and PKCE exchange', () => {
     expect(location.search).toBe('');
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('refuses a badly formed state even when the stored transaction has the same value', async () => {
+    transaction({state:'bad'}); setCallback('bad');
+    const fetch = vi.spyOn(globalThis,'fetch');
+    await expect(callback()).resolves.toMatchObject({ok:false});
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
+    expect(location.search).toBe('');
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it('refuses an expired transaction before exchanging the code', async () => {
     transaction({createdAt:Date.now()-600_001}); setCallback('s'.repeat(43));
     const fetch = vi.spyOn(globalThis,'fetch');
@@ -295,5 +331,62 @@ describe('fresh owner proof', () => {
     await expect(callback()).resolves.toMatchObject({ok:false});
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(takeCompletedSignIn('bootstrap')).toBeUndefined();
+  });
+});
+
+describe('issuer scope mapping', () => {
+  const provider = (scope: string) => 'https://api.example.test/'+scope;
+  const scopeMappings = Object.fromEntries(['identity:read','workspace:read','installation:bootstrap','governance:exception']
+    .map(scope => [provider(scope),scope]));
+  const requested = provider('workspace:read')+' '+provider('identity:read');
+  const ownerRegistration = { ...registration, scopeMappings, clientId:'fixture-owner', resource:'urn:owner', authenticationContext:'urn:assurance:owner' };
+  const id = '00000000-0000-0000-0000-000000000001';
+  const ownerActions = { bootstrap:{ purpose:'bootstrap',principal:id,create:false }, exception:{ purpose:'exception',workspace:id,grant:id } } as const;
+  async function roundTrip(purpose: 'session' | 'bootstrap' | 'exception', config: object, token: object = secret) {
+    const redirect = vi.fn();
+    const fetch = responseSequence(config,metadata,config,metadata,token);
+    await signIn(new AbortController().signal,purpose,false,redirect,purpose === 'session' ? undefined : ownerActions[purpose]);
+    const authorization = new URL(redirect.mock.calls[0]![0]!);
+    setCallback(authorization.searchParams.get('state')!);
+    const result = await callback();
+    // The fifth request is the token exchange, so a refusal here is about the returned token and not the registration.
+    expect(fetch).toHaveBeenCalledTimes(5);
+    return { scope:authorization.searchParams.get('scope'), ok:result.ok, completed:takeCompletedSignIn(purpose) };
+  }
+  it('requests provider names and recognises mapped identity access', async () => {
+    await expect(roundTrip('session',{ ...registration, scope:requested, scopeMappings }))
+      .resolves.toMatchObject({scope:requested,ok:true,completed:{canReadIdentity:true}});
+  });
+  it.each([
+    { scope:provider('workspace:read') }, { scope:'identity:read' }, { scope:'https://other.example.test/identity:read' }, { scope:'constructor' },
+  ])('does not infer identity access from %o', async change => {
+    await expect(roundTrip('session',{ ...registration, scopeMappings, ...change })).resolves.toMatchObject({ok:true,completed:{canReadIdentity:false}});
+  });
+  it('accepts a registration without scope mappings and keeps pass-through behavior', async () => {
+    await expect(roundTrip('session',{ ...registration, scopeMappings:null })).resolves.toMatchObject({ok:true,completed:{canReadIdentity:true}});
+  });
+  it('accepts a registration with only the mappings required by its requested scopes', async () => {
+    const filteredMappings = {
+      [provider('workspace:read')]: 'workspace:read',
+      [provider('identity:read')]: 'identity:read',
+    };
+    await expect(roundTrip('session',{ ...registration, scope:requested, scopeMappings:filteredMappings }))
+      .resolves.toMatchObject({scope:requested,ok:true,completed:{canReadIdentity:true}});
+  });
+  it.each([['bootstrap','installation:bootstrap'],['exception','governance:exception']] as const)('accepts the mapped %s owner scope', async (purpose,name) => {
+    const scope = provider(name);
+    await expect(roundTrip(purpose,{ ...ownerRegistration, scope },{ ...secret, scope })).resolves.toMatchObject({scope,ok:true,completed:{canReadIdentity:false}});
+  });
+  it.each([provider('identity:read'), 'installation:bootstrap'])('rejects owner registration scope %s before redirect', async scope => {
+    const redirect = vi.fn();
+    responseSequence({ ...ownerRegistration, scope },metadata);
+    await expect(signIn(new AbortController().signal,'bootstrap',false,redirect,ownerActions.bootstrap)).rejects.toThrow('Sign-in failed');
+    expect(redirect).not.toHaveBeenCalled();
+  });
+  it.each([provider('identity:read'), 'https://other.example.test/unmapped'])('rejects an owner token that also carries %s', async extra => {
+    const scope = provider('installation:bootstrap');
+    const outcome = await roundTrip('bootstrap',{ ...ownerRegistration, scope },{ ...secret, scope:scope+' '+extra });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.completed).toBeUndefined();
   });
 });

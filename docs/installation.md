@@ -4,6 +4,8 @@ For the standalone CLI, native installers, portable bundles and runtime service
 setup, see the [private distribution guide](deployment/distribution.md). This
 page covers installation from a source checkout.
 
+To install the native packages on an Apple Silicon Mac, follow the [macOS guide](deployment/macos-setup.md).
+
 On macOS, keep the published runtime configuration beside the app binaries when installing or replacing the Worker, engineer CLI or standalone migrator. Launchd uses the same Worker artifact as manual startup. The portable file-based tools select the outbound .NET 10 TLS backend during startup. [Transport prerequisites](adr/0044-macos-client-transport-initialization.md)
 
 The personal product target is distinct from developer tool installation. The personal runtime uses an ordinary OS account and protected local sessions. OS authorization for a system package or tool installation is a separate exact operation. V09 local installed acceptance is closed at its accepted candidate. The retained V09.1 provider, V09.2 hosted engineering and V09.3 remediation scopes are accepted at their historical revisions. Final actual provider, hosted and integrated acceptance remains under V12.1; see [current status](current-status.md). [ADR 0049](adr/0049-local-first-personal-identity-and-on-demand-privilege-elevation.md)
@@ -17,7 +19,7 @@ The automated bootstrap currently runs on native Apple Silicon macOS. A referenc
 | Option | Availability |
 | --- | --- |
 | Native macOS | Current native ARM64 bootstrap with offline and full profiles. The script rejects x64. Manual x64 setup and native hosted portable verification are available; the ARM64 bootstrap is unchanged. |
-| Native Linux | Manual .NET installation and portable startup commands. ARM64 and x64 hosted portable suites and configuration checks passed. |
+| Native Linux | Manual .NET installation and portable startup commands. ARM64 and x64 hosted portable suites and configuration checks passed. For step-by-step commands on Ubuntu 24.04 x64, see [Linux source setup](deployment/linux-source-setup.md). |
 | Native Windows | Manual .NET installation and portable startup commands. ARM64 and x64 hosted portable suites and configuration checks passed. |
 | Docker Compose | One-shot configuration probe with ARM64/x64 Linux container evidence; x64 ran under emulation. |
 | Kubernetes | Target deployment. Manifests, setup and acceptance are planned. |

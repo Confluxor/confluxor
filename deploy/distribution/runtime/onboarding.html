@@ -26,11 +26,13 @@
 <details>
 <summary>Run a local installation</summary>
 <p>On Apple Silicon, open <strong>local-setup.command</strong> from the installed runtime in Finder and choose <strong>Prepare</strong>. The setup uses installed PostgreSQL 17 tools to create a new private database, separate database logins, HTTPS credentials and the current schema. If the tools are missing, install an approved PostgreSQL 17 distribution before retrying. No .NET SDK is required.</p>
+<p>After preparation you can open <strong>Confluxor</strong> from Applications, Spotlight or the Dock. It opens the portal of the default installation, asks before starting a stopped one, and offers Local Setup when it cannot open. Named profiles still use the commands below.</p>
 <p>Choose <strong>Start using your macOS account</strong>. On the first start, approve the macOS prompt to enroll your local owner identity. The setup keeps its encrypted signing key bound to this Mac. Start and stop use the signed-in macOS desktop session.</p>
 <p>Choose <strong>Open the personal portal</strong> if your runtime includes it. Sign in with your Mac and follow the workspace setup. For CLI use, copy the sign-in command printed at startup. To claim your first workspace in the CLI, append <code>--owner bootstrap</code> and run <code>bootstrap status</code> after the macOS prompt.</p>
 <p>An administrator can also supply a prepared issuer profile and public CLI registration through the operator-prepared start option.</p>
 <p>To retry after a preparation failure, choose <strong>Prepare</strong> again. Setup preserves previous attempts separately. Use <strong>Check local status</strong> after a start failure and inspect the private log in the local profile.</p>
 <p>For a different local operating system or a separately managed service, use the <a href="deployment-guide.txt">native deployment steps</a> for prepared prerequisites.</p>
+<p>After installing a newer package, start Confluxor again: the upgrade stops it. To remove it, run <code>uninstall-confluxor.command</code> in the Confluxor folder; your local data is kept. Both handle only your own macOS account, so stop Confluxor in any other logged-in account first.</p>
 <h2>Provider and funding</h2>
 <p>After sign-in, use the existing installation administration console to see which provider adapters and credential backends are enabled. Follow the selected adapter’s sign-in or credential custody flow. Use the installation’s funding settings to select an eligible mechanism and set any required ceilings and workspace grants. Until a funding mechanism and its required authority exist, keep inference disabled.</p>
 </details>

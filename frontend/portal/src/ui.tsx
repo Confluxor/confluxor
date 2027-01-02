@@ -1,4 +1,5 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, cloneElement, type ReactElement, type InputHTMLAttributes } from 'react';
+import { Icon } from './icons';
 import type { Row, Json } from './api';
 import { digest, metric, uuid } from './api';
 
@@ -14,9 +15,16 @@ export function display(value: unknown): string {
 }
 export function Identifier({ value }: { value: string }) {
   const [copied, setCopied] = useState('');
-  return <span className="identifier"><code>{value}</code><button className="quiet compact" type="button" onClick={() => {
+  const done = copied === 'Copied';
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setCopied(''), 2000);
+    return () => clearTimeout(timer);
+  }, [done]);
+  return <span className={digest(value) ? 'identifier digest' : 'identifier'}><code title={value}>{value}</code><button className="quiet compact" type="button" title="Copy" onClick={() => {
     void navigator.clipboard.writeText(value).then(() => setCopied('Copied'), () => setCopied('Clipboard unavailable'));
-  }}>Copy<span className="sr-only"> {value}</span></button>{copied && <span role="status">{copied}</span>}</span>;
+  }}><Icon name={done ? 'check' : 'copy'}/><span className="sr-only">Copy {value}</span></button>
+    {copied && <span role="status" className={done ? 'sr-only' : undefined}>{copied}</span>}</span>;
 }
 export function Value({ value }: { value: unknown }) {
   if (typeof value === 'string' && (uuid(value) || digest(value))) return <Identifier value={value} />;
@@ -47,19 +55,43 @@ export function Feedback({ error, pending, empty }: { error?: Error | null; pend
 export function OwnerRedirectWarning() {
   return <p className="notice">Owner verification leaves this page and ends your current session. Only this request continues. You can sign in again afterwards.</p>;
 }
+// One labelled control. Its error shows once the field has been left, or at once when "force" is set.
+export function Field({ label: title, error, force = false, children }: {
+  label: string; error?: string; force?: boolean; children: ReactElement<InputHTMLAttributes<HTMLElement>>;
+}) {
+  const [left, setLeft] = useState(false);
+  const identifier = useId();
+  const shown = left || force ? error : undefined;
+  return <div className={shown ? 'field invalid' : 'field'}>
+    <label>{title}{cloneElement(children, {
+      'aria-invalid': shown ? true : undefined, 'aria-describedby': shown ? identifier : undefined, onBlur: () => setLeft(true),
+    })}</label>
+    {shown && <p className="field-error" id={identifier} role={force ? 'alert' : undefined}>{shown}</p>}
+  </div>;
+}
 export function Facts({ data, fields }: { data: Row; fields?: string[] }) {
   return <dl className="facts">{(fields ?? Object.keys(data)).filter(key => !protectedField.test(key)).map(key =>
     <div key={key}><dt>{label(key)}</dt><dd><Value value={data[key]} /></dd></div>
   )}</dl>;
 }
 export type Column = { key: string; title?: string; render?: (row: Row) => ReactNode };
-export function Table({ caption, data, columns, actions }: { caption: string; data: Row[]; columns?: Column[]; actions?: (row: Row) => ReactNode }) {
+export type Step = { label?: string; disabled?: boolean; go: () => void };
+// The one pagination row. A step that is not given is not shown.
+export function Pager({ meta, first, previous, next }: { meta?: ReactNode; first?: Step; previous?: Step; next?: Step }) {
+  return <div className="actions pager">{meta !== undefined && <span className="meta">{meta}</span>}
+    {[['First page', first] as const, ['Previous page', previous] as const, ['Next page', next] as const].map(([name, step]) =>
+      step && <button key={name} type="button" disabled={step.disabled} onClick={step.go}>{step.label ?? name}</button>)}
+  </div>;
+}
+export function Table({ caption, data, columns, actions, pager }: {
+  caption: string; data: Row[]; columns?: Column[]; actions?: (row: Row) => ReactNode; pager?: ReactNode;
+}) {
   const visible = columns ?? [...new Set(data.flatMap(row => Object.keys(row)))].filter(key => !protectedField.test(key)).map(key => ({ key } satisfies Column) as Column);
-  if (!data.length) return <Feedback empty="No records in the selected scope." />;
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label={caption}><table>
+  if (!data.length) return <><Feedback empty="No records in the selected scope." />{pager}</>;
+  return <><div className="table-scroll" tabIndex={0} role="region" aria-label={caption}><table>
     <caption className="sr-only">{caption}</caption><thead><tr>{visible.map(col => <th scope="col" key={col.key}>{col.title ?? label(col.key)}</th>)}{actions && <th scope="col">Actions</th>}</tr></thead>
     <tbody>{data.map((row, index) => <tr key={index}>{visible.map(col => <td key={col.key}>{col.render ? col.render(row) : <Value value={row[col.key]} />}</td>)}{actions && <td>{actions(row)}</td>}</tr>)}</tbody>
-  </table></div>;
+  </table></div>{pager}</>;
 }
 export function Confirm({ label: title, children, action, disabled = false }: { label: string; children: ReactNode; action: () => void; disabled?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);

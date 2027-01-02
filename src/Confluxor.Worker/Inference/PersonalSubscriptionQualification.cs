@@ -79,7 +79,7 @@ internal static class PersonalSubscriptionQualification
         return selection.EpochSha256;
     }
 
-    private static string StableRoute(Observation evidence, DedicatedProviderSender.Configuration sender) =>
+    internal static string StableRoute(Observation evidence, DedicatedProviderSender.Configuration sender) =>
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             Version = 1, evidence.Installation, evidence.AuthorityEpoch, evidence.Provider, evidence.Model, evidence.Recipient,

@@ -31,9 +31,16 @@ const ownerPurposes = {
   exception: { path: '/console/exception-owner-registration', scope: 'governance:exception' },
 };
 type OwnerPurpose = keyof typeof ownerPurposes;
+
+function confluxorScopes(config: ReturnType<typeof record>, scope: unknown) {
+  const names = text(scope);
+  if (config.scopeMappings == null) return names;
+  const mappings = record(config.scopeMappings);
+  return names.split(/\s+/).map(name => Object.hasOwn(mappings, name) ? text(mappings[name]) : '?').join(' ');
+}
 function ownerContext(config: ReturnType<typeof record>, purpose: OwnerPurpose) {
   const context = text(config.authenticationContext);
-  if (config.scope !== ownerPurposes[purpose].scope || !context || context.length > 512 || /[\s\p{Cc}\p{Cf}]/u.test(context))
+  if (confluxorScopes(config, config.scope) !== ownerPurposes[purpose].scope || !context || context.length > 512 || /[\s\p{Cc}\p{Cf}]/u.test(context))
     throw new Error('Invalid owner registration');
   return context;
 }
@@ -202,7 +209,7 @@ async function verifiedRegistration(signal: AbortSignal, purpose: SignInPurpose)
   if (metadata.issuer !== config.issuer || metadata.authorization_endpoint !== config.authorizationEndpoint ||
       metadata.token_endpoint !== config.tokenEndpoint || !Array.isArray(metadata.code_challenge_methods_supported) ||
       !metadata.code_challenge_methods_supported.includes('S256')) throw new Error('Invalid issuer metadata');
-  return { ...selected, context, fingerprint: await registrationFingerprint(selected, context) };
+  return { ...selected, config, context, fingerprint: await registrationFingerprint(selected, context) };
 }
 
 async function exchangeCode(signal: AbortSignal, { purpose, verifier, registration: initiated }: PendingSignIn, code: string): Promise<SignInResult> {
@@ -216,9 +223,10 @@ async function exchangeCode(signal: AbortSignal, { purpose, verifier, registrati
   }, 32_768)).body));
   if (text(result.token_type).toLowerCase() !== 'bearer' || typeof result.access_token !== 'string' ||
     !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(result.access_token) || result.access_token.length > 8185) throw new Error('Invalid token response');
-  if (purpose !== 'session' && result.scope !== undefined && result.scope !== ownerPurposes[purpose].scope) throw new Error('Invalid owner scope');
+  if (purpose !== 'session' && result.scope !== undefined &&
+    confluxorScopes(registration.config, result.scope) !== ownerPurposes[purpose].scope) throw new Error('Invalid owner scope');
   const expiry = result.expires_in;
-  return { secret: result.access_token, canReadIdentity: registration.scope.split(/\s+/).includes('identity:read'),
+  return { secret: result.access_token, canReadIdentity: confluxorScopes(registration.config, registration.scope).split(/\s+/).includes('identity:read'),
     expires: typeof expiry === 'number' && Number.isSafeInteger(expiry) && expiry >= 0
       ? Date.now() + Math.min(expiry, 86_400) * 1000 : null };
 }

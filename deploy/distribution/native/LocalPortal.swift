@@ -170,6 +170,79 @@ private final class LocalSessionTransport: NSObject, URLSessionTaskDelegate, @un
     }
 }
 
+private nonisolated func codeFiles(_ folder: URL) -> [String] {
+    let extensions: Set<String> = ["py", "cs", "go", "rs", "java", "js", "ts", "tsx", "jsx", "cpp", "c", "h", "hpp"]
+    var files: [String] = []
+    let source = folder.appendingPathComponent("src", isDirectory: true)
+    let base = source.resolvingSymlinksInPath().path
+    if let walk = FileManager.default.enumerator(at: source, includingPropertiesForKeys: [.isRegularFileKey],
+                                                 options: [.skipsHiddenFiles]) {
+        for case let file as URL in walk {
+            if ["node_modules", "bin", "obj", "dist"].contains(file.lastPathComponent) { walk.skipDescendants(); continue }
+            guard extensions.contains(file.pathExtension),
+                  (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            // Resolve both sides alike, or a path under "/private" is cut in the wrong place.
+            files.append("src/" + file.resolvingSymlinksInPath().path.dropFirst(base.count + 1))
+            if files.count == 500 { break }
+        }
+    }
+    return files.sorted()
+}
+
+// The host passes option pairs after the positional arguments and "--practice" last.
+private nonisolated func portalArguments(_ raw: [String]) -> (values: [String], practice: Bool, applyOff: Bool, options: [String: String]) {
+    var values = raw
+    let practice = values.last == "--practice"
+    if practice { values.removeLast() }
+    var options: [String: String] = [:]
+    var applyOff = false
+    while values.count > 2 {
+        if values.last == "--no-apply" {
+            values.removeLast()
+            applyOff = true
+        } else if ["--sample", "--setup-error", "--draft"].contains(values[values.count - 2]) {
+            let value = values.removeLast()
+            options[values.removeLast()] = value
+        } else {
+            break
+        }
+    }
+    return (values, practice, applyOff, options)
+}
+
+// The window is a bare executable, so it draws its own Dock icon from the mark shipped with the console.
+private nonisolated func dockIcon(beside install: URL) -> NSImage? {
+    let assets = install.appendingPathComponent("console/assets", isDirectory: true)
+    guard let name = (try? FileManager.default.contentsOfDirectory(atPath: assets.path))?
+              .first(where: { $0.hasPrefix("symbol-dark") && $0.hasSuffix(".svg") }),
+          let mark = NSImage(contentsOf: assets.appendingPathComponent(name))
+    else { return nil }
+    return NSImage(size: NSSize(width: 512, height: 512), flipped: false) { _ in
+        NSColor(srgbRed: 17 / 255, green: 26 / 255, blue: 48 / 255, alpha: 1).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 40, y: 40, width: 432, height: 432), xRadius: 96, yRadius: 96).fill()
+        mark.draw(in: NSRect(x: 112, y: 112, width: 288, height: 288))
+        return true
+    }
+}
+
+// The page names a workspace and a project, and may choose among the files this window listed. It never names a path.
+private nonisolated func practiceRequestLine(_ body: Any, folder: URL?, files: [String]) -> (line: String, check: String?)? {
+    guard let request = body as? [String: Any],
+          let workspace = (request["workspace"] as? String).flatMap(UUID.init(uuidString:)),
+          let project = (request["project"] as? String).flatMap(UUID.init(uuidString:))
+    else { return nil }
+    if request.count == 2 {
+        return ("practice \(workspace.uuidString.lowercased()) \(project.uuidString.lowercased())", nil)
+    }
+    guard let folder, let check = request["check"] as? String,
+          let write = request["write"] as? [String], !write.isEmpty, write.allSatisfy(files.contains),
+          let data = try? JSONSerialization.data(withJSONObject: [
+              "workspace": workspace.uuidString.lowercased(), "project": project.uuidString.lowercased(),
+              "folder": folder.path, "write": write, "check": check, "image": request["image"] as? String ?? ""])
+    else { return nil }
+    return ("practice-own " + data.base64EncodedString(), check)
+}
+
 @MainActor
 private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private let origin: LoopbackOrigin
@@ -182,12 +255,81 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private var displayedPage = false
     private(set) var failed = false
 
-    init(origin: LoopbackOrigin, anchor: SecCertificate, rulesDirectory: URL, anchorPath: String, profileName: String?) {
+    private let practiceOffered: Bool
+    private let practiceSample: String?
+    private let setupError: String?
+    private var chosenFolder: URL?
+    private var chosenFiles: [String] = []
+    private var restoredDraft: String?
+    private let applyOff: Bool
+
+    init(origin: LoopbackOrigin, anchor: SecCertificate, rulesDirectory: URL, anchorPath: String, profileName: String?,
+         practiceOffered: Bool = false, practiceSample: String? = nil, setupError: String? = nil, draft: String? = nil,
+         applyOff: Bool = false) {
+        self.applyOff = applyOff
+        self.practiceOffered = practiceOffered
+        self.practiceSample = practiceSample
+        self.setupError = setupError
+        if let draft, let data = draft.data(using: .utf8),
+           let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let path = value["folder"] as? String {
+            let folder = URL(fileURLWithPath: path, isDirectory: true)
+            chosenFolder = folder
+            chosenFiles = codeFiles(folder)
+            var restored = value
+            restored["files"] = chosenFiles
+            restoredDraft = (try? JSONSerialization.data(withJSONObject: restored)).flatMap { String(data: $0, encoding: .utf8) }
+        }
         self.origin = origin
         self.anchor = anchor
         self.rulesDirectory = rulesDirectory
         self.anchorPath = anchorPath
         self.profileName = profileName
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = mainMenu()
+    }
+
+    // AppKit supplies no menu to a bare executable, so Quit, the editing shortcuts and Window need one.
+    private func mainMenu() -> NSMenu {
+        let bar = NSMenu()
+        func add(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            top.submenu = menu
+            bar.addItem(top)
+            return menu
+        }
+        func item(_ title: String, _ action: String, _ key: String = "",
+                  _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let entry = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: key)
+            entry.keyEquivalentModifierMask = modifiers
+            return entry
+        }
+
+        _ = add("Confluxor", [
+            item("About Confluxor", "orderFrontStandardAboutPanel:"), .separator(),
+            item("Hide Confluxor", "hide:", "h"),
+            item("Hide Others", "hideOtherApplications:", "h", [.command, .option]),
+            item("Show All", "unhideAllApplications:"), .separator(),
+            item("Quit Confluxor", "terminate:", "q")
+        ])
+        _ = add("Edit", [
+            item("Undo", "undo:", "z"), item("Redo", "redo:", "z", [.command, .shift]), .separator(),
+            item("Cut", "cut:", "x"), item("Copy", "copy:", "c"), item("Paste", "paste:", "v"),
+            item("Select All", "selectAll:", "a")
+        ])
+        NSApp.windowsMenu = add("Window", [
+            item("Minimize", "performMiniaturize:", "m"), item("Zoom", "performZoom:"),
+            item("Close", "performClose:", "w"), .separator(), item("Bring All to Front", "arrangeInFront:")
+        ])
+        return bar
+    }
+
+    // Quit ends the process without returning from run(), so its cleanup happens here.
+    func applicationWillTerminate(_ notification: Notification) {
+        try? FileManager.default.removeItem(at: rulesDirectory)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -205,6 +347,21 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(rules)
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "confluxorAccount")
+        if practiceOffered {
+            configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "confluxorPractice")
+            configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "confluxorFolder")
+        }
+        if let restoredDraft {
+            configuration.userContentController.addUserScript(WKUserScript(source: "window.confluxorSetupDraft = \(restoredDraft)",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        for (name, value) in [("confluxorPracticeSample", practiceSample), ("confluxorSetupError", setupError),
+                              ("confluxorLocalApply", applyOff ? "off" : nil)] {
+            guard let value, let data = try? JSONSerialization.data(withJSONObject: [value]),
+                  let list = String(data: data, encoding: .utf8) else { continue }
+            configuration.userContentController.addUserScript(WKUserScript(source: "window.\(name) = \(list)[0]",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
@@ -224,10 +381,14 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
                                replyHandler: @escaping (Any?, String?) -> Void) {
         let frame = message.frameInfo
         let securityOrigin = frame.securityOrigin
-        guard message.name == "confluxorAccount", frame.isMainFrame,
+        guard frame.isMainFrame,
               securityOrigin.protocol == "https", securityOrigin.host == "127.0.0.1", securityOrigin.port == origin.port,
               let page = frame.request.url, origin.allows(page),
-              (page.path == "/console" || page.path.hasPrefix("/console/")) && page.path != "/console/callback",
+              (page.path == "/console" || page.path.hasPrefix("/console/")) && page.path != "/console/callback"
+        else { replyHandler(nil, "The personal session request was denied."); return }
+        if message.name == "confluxorPractice" { practice(message.body, replyHandler: replyHandler); return }
+        if message.name == "confluxorFolder" { chooseFolder(replyHandler: replyHandler); return }
+        guard message.name == "confluxorAccount",
               let purpose = message.body as? String, purpose == "session" || purpose == "bootstrap"
         else { replyHandler(nil, "The personal session request was denied."); return }
 
@@ -263,6 +424,44 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 replyHandler(nil, "The personal session could not be established. Check Local status and reopen the portal.")
             }
         }
+    }
+
+    // The page never names a path: only this window's own folder panel sets it.
+    private func chooseFolder(replyHandler: @escaping (Any?, String?) -> Void) {
+        guard practiceOffered else { replyHandler(nil, "The folder request was denied."); return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose your project folder. Its code must be under src."
+        panel.prompt = "Choose"
+        guard panel.runModal() == .OK, let folder = panel.url?.resolvingSymlinksInPath() else {
+            replyHandler(nil, "No folder was chosen."); return
+        }
+        chosenFolder = folder
+        chosenFiles = codeFiles(folder)
+        replyHandler(["folder": folder.path, "files": chosenFiles], nil)
+    }
+
+    // The page names a workspace and a project, and for the user's own folder the files and check it chose.
+    // A native confirmation precedes any change; the host that opened this window writes the settings.
+    private func practice(_ body: Any, replyHandler: @escaping (Any?, String?) -> Void) {
+        guard practiceOffered,
+              let request = practiceRequestLine(body, folder: chosenFolder, files: chosenFiles)
+        else { replyHandler(nil, "The practice setup request was denied."); return }
+        var about = "a built-in sample repository"
+        if let check = request.check, let folder = chosenFolder {
+            about = "your folder \(folder.path).\n\nYour check command will run in an isolated container:\n\(check.prefix(300))\n\nYour files are not changed"
+        }
+        let alert = NSAlert()
+        alert.messageText = "Set up a practice run?"
+        alert.informativeText = "Confluxor will write practice settings for \(about), then restart its local service. It runs offline and costs nothing. This window closes and opens again."
+        alert.addButton(withTitle: "Set up and restart")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { replyHandler(nil, "Practice setup was cancelled."); return }
+        FileHandle.standardOutput.write(Data((request.line + "\n").utf8))
+        replyHandler(true, nil)
+        stop()
     }
 
     private func fail() {
@@ -312,7 +511,7 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
 
 @MainActor
 private func run() throws -> Int32 {
-    let arguments = CommandLine.arguments
+    let (arguments, practiceOffered, applyOff, options) = portalArguments(CommandLine.arguments)
     guard arguments.count == 3 || arguments.count == 4 else { throw PortalError.origin }
     let origin = try LoopbackOrigin(arguments[1])
     let name = arguments.count == 4 ? arguments[3] : nil
@@ -323,9 +522,27 @@ private func run() throws -> Int32 {
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let app = NSApplication.shared
-    let portal = Portal(origin: origin, anchor: anchor, rulesDirectory: directory, anchorPath: arguments[2], profileName: name)
+    let portal = Portal(origin: origin, anchor: anchor, rulesDirectory: directory, anchorPath: arguments[2], profileName: name,
+        practiceOffered: practiceOffered, practiceSample: options["--sample"],
+        setupError: options["--setup-error"], draft: options["--draft"], applyOff: applyOff)
     app.setActivationPolicy(.regular)
     app.delegate = portal
+    if let executable = Bundle.main.executableURL,
+       let icon = dockIcon(beside: executable.resolvingSymlinksInPath().deletingLastPathComponent()) {
+        app.applicationIconImage = icon
+    }
+    // Without an Edit menu macOS does not deliver the copy and paste shortcuts to the page.
+    let edit = NSMenu(title: "Edit")
+    for (title, action, key) in [("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+        ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+        edit.addItem(withTitle: title, action: Selector((action)), keyEquivalent: key)
+    }
+    let menu = NSMenu()
+    menu.addItem(NSMenuItem())
+    let editItem = NSMenuItem()
+    editItem.submenu = edit
+    menu.addItem(editItem)
+    app.mainMenu = menu
     app.run()
     return portal.failed ? 2 : 0
 }
