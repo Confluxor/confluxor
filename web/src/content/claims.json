@@ -2,6 +2,7 @@
   "architecture": {
     "status": "implemented",
     "sources": [
+      "base:docs/architecture/build-lifecycle-current.md",
       "snapshot:docs/architecture/overview.md",
       "snapshot:docs/adr/0016-opinionated-defaults-and-architectural-independence.md"
     ],
@@ -136,15 +137,18 @@
       "snapshot:docs/installation.md",
       "base:scripts/check-portable.py",
       "base:scripts/doctor.sh",
-      "base:src/Orchestrix.Worker/Orchestrix.Worker.csproj"
+      "base:src/Confluxor.Worker/Confluxor.Worker.csproj",
+      "base:README.md",
+      "base:docs/getting-started.md",
+      "base:docs/installation.md"
     ],
     "scope": "Documented checkout developer commands. No product run performed for this website."
   },
   "cli": {
     "status": "implemented",
     "sources": [
-      "base:tools/OrchestrixCli/README.md",
-      "base:tools/OrchestrixCli/Program.cs",
+      "base:tools/ConfluxorCli/README.md",
+      "base:tools/ConfluxorCli/Program.cs",
       "snapshot:docs/verification/t06-clients.md"
     ],
     "scope": "Verified source syntax and scoped checkout-local CLI evidence. Public distribution and live sign-in require later evidence."
