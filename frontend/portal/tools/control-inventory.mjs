@@ -9,7 +9,7 @@ const inventory = new URL('../../../docs/frontend/v06.1/acceptance.json', import
 const interactive = new Set(['a','input','select','textarea','button','Link','Confirm','Refresh','summary']);
 const bindings = {
   LocalWorkspace:['auth.session','workspace.personal-setup','local.exception-history'],
-  PracticeSetup:['workspace.personal-setup'],
+  PracticeSetup:['workspace.personal-setup'], Box:['workspace.personal-setup'], Level:['workspace.personal-setup'], Pager:['navigation.shared'],
   ChoicePages:['engineer.intent-record'], EngineeringIntent:['engineer.intent-record'], IntentForm:['engineer.intent-record'],
   IntentBuild:['engineer.intent-build'], ExceptionHistory:['local.exception-history'],
   Projects:['workspace.projects'], CreateProject:['workspace.projects'], ProjectMembers:['workspace.project-members'],
@@ -23,6 +23,7 @@ const bindings = {
   FundingCeiling:['platform.finance-ceiling'], PersonalBuildCapacity:['platform.installation-finance'],
   EngineeringGenerations:['platform.engineering-generations'], GenerationSelection:['platform.engineering-generations'],
   ConfigurationLifecycle:['platform.managed-configuration-lifecycle'], ManagedActions:['platform.managed-configuration-lifecycle'],
+  InstallationMaintenance:['platform.managed-configuration-lifecycle'], MaintenanceActions:['platform.managed-configuration-lifecycle'],
   ProfileActions:['platform.telemetry-profiles'],
   EngineeringRouting:['platform.engineering-routing','platform.engineering-execution'], RoutingActions:['platform.engineering-routing','platform.engineering-execution'],
   RecoveryReceiptLookup:['platform.recovery-receipt'],

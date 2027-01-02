@@ -91,6 +91,8 @@ it('creates the first project from the portal and then shows the step as done', 
     return Response.json(existing[0]);
   });
   render(<App/>);
+  fireEvent.blur(await screen.findByRole('textbox', { name: 'Project name' }));
+  expect(screen.getByText('Enter a project name.')).toBeTruthy();
   fireEvent.change(await screen.findByRole('textbox', { name: 'Project name' }), { target: { value: 'First project' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));

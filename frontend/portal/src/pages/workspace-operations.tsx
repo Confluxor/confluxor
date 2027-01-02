@@ -3,7 +3,8 @@ import {BillingAuthority,terminalReceipt,settleTerminalReceipt} from './billing-
 import { useState } from 'react';
 import { id, object, query, record, rows, text, uuid, version, type Row } from '../api';
 import { useAction, useRead, useWorkspace, useScope } from '../session';
-import { Badge, Confirm, Facts, Feedback, Panel, Table } from '../ui';
+import { Badge, Confirm, Facts, Feedback, Panel, Table, Pager } from '../ui';
+import { Icon } from '../icons';
 import { acknowledged, cursorBy, keyColumns, Paged, RecordPanel, safeRows } from './data';
 
 export function Incidents() {
@@ -62,9 +63,9 @@ export function Policies() {
       actions={row => <button type="button" onClick={() => { setSelected(row); setAfter(undefined); }}>Inspect rule {text(row.rule).slice(0,8)}</button>}/>}</Panel>
     {selected && <Panel title="Selected rule and baselines"><Facts data={selected}/><Feedback error={versions.error} pending={versions.isPending}/>
       {!versions.error && versions.data && <><Table caption="Retained policy versions" data={versions.data}/>
-        <button type="button" disabled={!version(object(versions.data.at(-1)?.policy)?.version)} onClick={() => {
+        <Pager next={{ label: 'Next policy versions', disabled: !version(object(versions.data.at(-1)?.policy)?.version), go: () => {
           const current = object(versions.data?.at(-1)?.policy)?.version; if (version(current)) setAfter(current);
-        }}>Next policy versions</button></>}</Panel>}
+        } }}/></>}</Panel>}
     <PolicyForm key={String(selected?.rule) + ':' + String(selected?.version)} current={selected} path={base}/>
     <Panel title="Governance and audit availability"><p>Current incident rules and their baselines are available here. Workspace-wide governance journal retrieval and policy delegation require server APIs for those scopes.</p></Panel>
   </>;
@@ -159,7 +160,7 @@ function SourceDetails({ row }: { row: Row }) {
       {changes && <><Feedback error={history.error} pending={history.isPending}/>{!history.error && history.data && <Table caption="Source history" data={history.data}/>}</>}
     </Panel>
     <Paged path={connection + '/mappings'} extra={{ container }} title="Verified account mappings" columns={keyColumns('account','principal')}
-      cursor={item => ({ afterAccount: text(item.account) })} action={item => <button type="button" onClick={() => { setAccount(text(item.account)); setPrincipal(text(item.principal)); }}>Edit mapping</button>}/>
+      cursor={item => ({ afterAccount: text(item.account) })} action={item => <button type="button" className="icon" title="Edit mapping" aria-label="Edit mapping" onClick={() => { setAccount(text(item.account)); setPrincipal(text(item.principal)); }}><Icon name="pencil"/></button>}/>
     <Panel title="Update source-account mapping"><div className="filters">
       <label>Source account<input value={account} maxLength={512} onChange={event => setAccount(event.target.value)}/></label>
       <label>Verified workspace principal<select value={principal} onChange={event => setPrincipal(event.target.value)}><option value="">Clear mapping</option>

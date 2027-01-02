@@ -105,8 +105,23 @@ all 34 refresh checks and all 47 checks in
 `tests/independent/crypto/CertificateLists`, with no failures or skips.
 
 On Linux, the first version passed 32 of 34 refresh checks because the test
-server treated a connection reset as a failure, and the corrected version
-has yet to run on Linux. The server now accepts a reset only when no byte
-arrived after the handshake. Two added reset checks bring the total to 36, of
-which `without-platform` passes 25 and skips 11. On macOS all 36 pass, and
-sending one byte from the command failed both checks that forbid it.
+server treated a connection reset as a failure. The server now accepts a
+reset only when no byte arrived after the handshake. Two added reset checks
+bring the total to 36, of which `without-platform` passes 25 and skips 11. On
+macOS all 36 pass, and sending one byte from the command failed both checks
+that forbid it. At `450d092a53577b9496f08ce06fa78adf8e9474ed` all 36 refresh
+checks and all 47 store checks also pass on Linux, on x86_64 and on ARM64.
+
+### Registered checks
+
+After the merge with `dev` at `a2cbe442d0477f0d06cbf21971901760a5374eb5`,
+these ran on macOS 27 with Apple Silicon and passed with no failures or skips:
+
+```bash
+python3 -I -B scripts/v1_additive.py v1-055-certificate-lists
+python3 -I -B scripts/v1_additive.py v1-055-certificate-list-refresh
+CONFLUXOR_ENGINEERING_CUSTODY=<private folder> python3 -I -B scripts/v1_additive.py v1-005-oauth-revocation-lists
+```
+
+They passed 47, 36 and 63 checks. The checks on a pull request do not run
+these three suites, so a green pull request says nothing about them.

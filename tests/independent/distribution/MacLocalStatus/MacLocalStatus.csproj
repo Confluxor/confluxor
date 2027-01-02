@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../tools/ConfluxorHost/MacLocalInstallation.cs" Link="MacLocalInstallation.cs" />
+    <Compile Include="../../../../tools/ConfluxorHost/MacLocalPostgreSql.cs" Link="MacLocalPostgreSql.cs" />
+    <ProjectReference Include="../../../../src/Confluxor.Persistence.PostgreSql/Confluxor.Persistence.PostgreSql.csproj" />
+  </ItemGroup>
+</Project>

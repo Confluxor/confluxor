@@ -101,6 +101,26 @@ it('asks for no approval when the window says local apply is off', async () => {
   expect(screen.getByText('This setup does not apply changes to your folder.')).toBeTruthy();
 });
 
+it('separates the form and each result stage, and quiets the refresh once a candidate is shown', async () => {
+  await reachCandidate();
+  expect(screen.getByRole('button', { name: confirmApply })).toBeTruthy();
+  const form = screen.getByLabelText('Engineering prompt').closest('fieldset')!;
+  expect(form.classList.contains('form')).toBe(true);
+  expect(form.parentElement!.classList.contains('flow')).toBe(true);
+  expect(screen.getByRole('heading', { name: 'Verified local Build candidate' }).closest('.flow')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Refresh local candidate' }).classList.contains('quiet')).toBe(true);
+});
+
+it('says what the prompt needs once it is left empty', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+    projects: [{ id: project, workspace, owner: principal, visibility: 'personal', name: 'Local project' }], after: null }));
+  const { scope } = createScope('fixture', workspace, () => {}, new AbortController().signal);
+  render(<DataScope scope={scope}><EngineeringIntent principal={principal}/></DataScope>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Project intent from a prompt' }));
+  fireEvent.blur(screen.getByLabelText('Engineering prompt'));
+  expect(screen.getByText('Enter a prompt of up to 8,192 UTF-8 bytes without null characters.')).toBeTruthy();
+});
+
 it('names the check when the server refuses the Build, and does not report a missing record', async () => {
   buildStatus = 422;
   await reachExecute();

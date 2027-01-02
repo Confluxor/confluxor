@@ -210,6 +210,21 @@ private nonisolated func portalArguments(_ raw: [String]) -> (values: [String], 
     return (values, practice, applyOff, options)
 }
 
+// The window is a bare executable, so it draws its own Dock icon from the mark shipped with the console.
+private nonisolated func dockIcon(beside install: URL) -> NSImage? {
+    let assets = install.appendingPathComponent("console/assets", isDirectory: true)
+    guard let name = (try? FileManager.default.contentsOfDirectory(atPath: assets.path))?
+              .first(where: { $0.hasPrefix("symbol-dark") && $0.hasSuffix(".svg") }),
+          let mark = NSImage(contentsOf: assets.appendingPathComponent(name))
+    else { return nil }
+    return NSImage(size: NSSize(width: 512, height: 512), flipped: false) { _ in
+        NSColor(srgbRed: 17 / 255, green: 26 / 255, blue: 48 / 255, alpha: 1).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 40, y: 40, width: 432, height: 432), xRadius: 96, yRadius: 96).fill()
+        mark.draw(in: NSRect(x: 112, y: 112, width: 288, height: 288))
+        return true
+    }
+}
+
 // The page names a workspace and a project, and may choose among the files this window listed. It never names a path.
 private nonisolated func practiceRequestLine(_ body: Any, folder: URL?, files: [String]) -> (line: String, check: String?)? {
     guard let request = body as? [String: Any],
@@ -249,8 +264,8 @@ private final class Portal: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private let applyOff: Bool
 
     init(origin: LoopbackOrigin, anchor: SecCertificate, rulesDirectory: URL, anchorPath: String, profileName: String?,
-         practiceOffered: Bool, practiceSample: String?, setupError: String?, draft: String?,
-         applyOff: Bool) {
+         practiceOffered: Bool = false, practiceSample: String? = nil, setupError: String? = nil, draft: String? = nil,
+         applyOff: Bool = false) {
         self.applyOff = applyOff
         self.practiceOffered = practiceOffered
         self.practiceSample = practiceSample
@@ -512,6 +527,10 @@ private func run() throws -> Int32 {
         setupError: options["--setup-error"], draft: options["--draft"], applyOff: applyOff)
     app.setActivationPolicy(.regular)
     app.delegate = portal
+    if let executable = Bundle.main.executableURL,
+       let icon = dockIcon(beside: executable.resolvingSymlinksInPath().deletingLastPathComponent()) {
+        app.applicationIconImage = icon
+    }
     // Without an Edit menu macOS does not deliver the copy and paste shortcuts to the page.
     let edit = NSMenu(title: "Edit")
     for (title, action, key) in [("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),

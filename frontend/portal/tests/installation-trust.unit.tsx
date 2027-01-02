@@ -72,7 +72,7 @@ it('shows the authenticated read only when the independently held trust grant is
   });
   render(<Page login={session()}/>);
   await screen.findByText('Installation health');
-  expect(paths).toEqual(['/api/v1/session/capabilities', '/api/v1/platform/observability']);
+  await waitFor(() => expect(paths).toEqual(['/api/v1/session/capabilities', '/api/v1/platform/observability']));
   expect(screen.queryByText('Installation trust')).toBeNull();
 
   granted = true;

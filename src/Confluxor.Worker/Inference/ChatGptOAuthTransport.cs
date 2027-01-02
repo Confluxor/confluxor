@@ -9,6 +9,17 @@ internal static class ChatGptOAuthTransport
     private const string Prefix = "CONFLUXOR_CHATGPT_OAUTH_";
     private static readonly Uri Discovery = new(ChatGptRegistration.Issuer + "/.well-known/openid-configuration");
 
+    // A trailing option on an OAuth credential command selects the list download without a shell export.
+    // A value already exported still applies, and Configure refuses it unless it is 'enabled'.
+    internal static (string[] Command, Func<string, string?> Setting) Command(string[] arguments,
+        Func<string, string?> environment)
+    {
+        if (arguments is not ["provider-login" or "provider-reauthorize" or "provider-refresh" or
+            "provider-check-registered-model", .., "--revocation-download"])
+            return (arguments, environment);
+        return (arguments[..^1], name => environment(name) ?? (name == Prefix + "CRL_DOWNLOAD" ? "enabled" : null));
+    }
+
     internal static Func<Uri, HttpMessageHandler> Configure(Func<string, string?> setting,
         Func<Uri, CancellationToken, byte[]>? revocationLists = null)
     {
