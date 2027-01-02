@@ -853,6 +853,22 @@
     ]
   },
   {
+    "id": "v1-055-sender-proof",
+    "count": 60,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/sender-proof/SenderProofChecks/SenderProofChecks.csproj",
+    "terminal": "Sender proof checks: {count} passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-055-personal-sender",
+    "count": 374,
+    "mode": "dotnet",
+    "platform": "darwin-arm64",
+    "project": "tests/independent/personal-sender/PersonalSenderChecks/PersonalSenderChecks.csproj",
+    "terminal": "Personal sender: {count} passed, 0 failed, 0 skipped."
+  },
+  {
     "id": "v1-onboarding-practice-check",
     "count": 39,
     "mode": "dotnet",

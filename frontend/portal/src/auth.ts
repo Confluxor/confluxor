@@ -51,9 +51,16 @@ const ownerPurposes = {
   exception: { path: '/console/exception-owner-registration', scope: 'governance:exception' },
 };
 type OwnerPurpose = keyof typeof ownerPurposes;
+
+function confluxorScopes(config: ReturnType<typeof record>, scope: unknown) {
+  const names = text(scope);
+  if (config.scopeMappings == null) return names;
+  const mappings = record(config.scopeMappings);
+  return names.split(/\s+/).map(name => Object.hasOwn(mappings, name) ? text(mappings[name]) : '?').join(' ');
+}
 function ownerContext(config: ReturnType<typeof record>, purpose: OwnerPurpose) {
   const context = text(config.authenticationContext);
-  if (config.scope !== ownerPurposes[purpose].scope || !context || context.length > 512 || /[\s\p{Cc}\p{Cf}]/u.test(context))
+  if (confluxorScopes(config, config.scope) !== ownerPurposes[purpose].scope || !context || context.length > 512 || /[\s\p{Cc}\p{Cf}]/u.test(context))
     throw new Error('Invalid owner registration');
   return context;
 }
@@ -201,9 +208,9 @@ export async function signIn(signal: AbortSignal, purpose: SignInPurpose = 'sess
     }, 32_768)).body));
     if (text(result.token_type).toLowerCase() !== 'bearer' || typeof result.access_token !== 'string' ||
       !/^[A-Za-z0-9._~+/-]+={0,8}$/.test(result.access_token) || result.access_token.length > 8185) throw new Error();
-    if (purpose !== 'session' && result.scope !== undefined && result.scope !== ownerPurposes[purpose].scope) throw new Error();
+    if (purpose !== 'session' && result.scope !== undefined && confluxorScopes(config, result.scope) !== ownerPurposes[purpose].scope) throw new Error();
     const expiry = result.expires_in;
-    return { secret: result.access_token, canReadIdentity: scope.split(/\s+/).includes('identity:read'), expires: typeof expiry === 'number' && Number.isSafeInteger(expiry) && expiry >= 0
+    return { secret: result.access_token, canReadIdentity: confluxorScopes(config, scope).split(/\s+/).includes('identity:read'), expires: typeof expiry === 'number' && Number.isSafeInteger(expiry) && expiry >= 0
       ? Date.now() + Math.min(expiry, 86_400) * 1000 : null };
   } catch (error) {
     if (signal.aborted) throw error;

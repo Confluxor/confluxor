@@ -2,6 +2,7 @@ using Confluxor.Core;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -113,6 +114,57 @@ internal static class DedicatedSubscriptionNativeHost
             return 1;
         }
     }
+
+    /// <summary>Checks or runs a personal sender under its own account, which works with the guard. Every setting comes
+    /// from the installer's files or is pinned by the caller.</summary>
+    internal static async Task<int> RunGuardedAsync(string servicePath, string routePath, string settingsPin, string transportPin,
+        bool checkOnly, uint installer = 0)
+    {
+        try
+        {
+            var start = PersonalSenderStart.Load(servicePath, routePath, TimeProvider.System, installer);
+            using var state = new Selection(start.Service.SenderDirectory, TimeProvider.System, personalSettingsPin: settingsPin, guarded: start);
+            var gateway = state.LoadQualification(allowExpiredCatalogue: true, localRecovery: true);
+            state.RequirePrivateFiles(gateway);
+            var route = gateway.DedicatedSubscriptionRoute;
+            var transport = PersonalSubscriptionTransport.LoadConnected(state.Directory, transportPin, route.Endpoint,
+                route.MaximumResponseStreamBytes, route.TimeoutSeconds, gateway.LocalSubscriptionLimits!.MaximumSerializedBytes);
+            if (checkOnly)
+            {
+                Console.WriteLine("Personal sender under its own account: local configuration verified.");
+                return 0;
+            }
+
+            byte[] secret = DedicatedProviderSender.Read(state.DirectoryHandle, "database-password", 1024);
+            try
+            {
+                await using var authority = new PostgreSqlSenderDispatchAuthority(state.DatabaseOptions, StrictUtf8.GetString(secret))
+                {
+                    Refused = DedicatedSubscriptionAuthority.ReportDatabaseRefusal
+                };
+                CryptographicOperations.ZeroMemory(secret);
+                await using var listener = Build(state, authority, start, start.Guard(transport));
+                await RunListenerAsync(state, listener);
+            }
+            finally { CryptographicOperations.ZeroMemory(secret); }
+            return 0;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
+            JsonException or InvalidOperationException or ArgumentException or CryptographicException or PostgreSqlPersistenceException or
+            OperationCanceledException or System.ComponentModel.Win32Exception or DllNotFoundException or EntryPointNotFoundException or
+            BadImageFormatException)
+        {
+            Console.Error.WriteLine("The personal sender under its own account refused its configuration or startup.");
+            return 1;
+        }
+    }
+
+    internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority, PersonalSenderStart start,
+        PersonalGuardedRoute guarded) =>
+        BuildListener(state, (gateway, context) => new DedicatedSubscriptionAuthority(state.Directory, gateway,
+            state.Configuration.Deployment, authority)
+            { PersonalInstallation = state.Configuration.PersonalInstallation, PinnedPersonalTransport = true,
+                Guarded = guarded, Proofs = start.Proofs }.HandleAsync(context));
 
     internal static WebApplication Build(Selection state, ISenderDispatchAuthority authority) =>
         Build(state, authority, fixtureTransport: null);
@@ -307,15 +359,18 @@ internal static class DedicatedSubscriptionNativeHost
             Configuration.DatabaseRootSha256, Configuration.AuthorityEpoch);
 
         private readonly TimeProvider clock;
+        private readonly PersonalSenderStart? guarded;
         private readonly string settingsDigest;
         private readonly byte[]? qualificationKey;
         private readonly object gate = new();
         private DateTimeOffset latestVerified;
         private string? latestDigest;
 
-        internal Selection(string directory, TimeProvider clock, bool metered = false, string? personalSettingsPin = null)
+        internal Selection(string directory, TimeProvider clock, bool metered = false, string? personalSettingsPin = null,
+            PersonalSenderStart? guarded = null)
         {
             this.clock = clock;
+            this.guarded = guarded;
             Directory = directory;
             DirectoryHandle = PosixPrivateStorage.OpenDirectory(directory);
             try
@@ -382,6 +437,8 @@ internal static class DedicatedSubscriptionNativeHost
 
         private QualifiedGateway ReadGateway(bool allowExpiredCatalogue, bool localRecovery)
         {
+            // The guard's proofs replace the catalogue file. Without a current proof the route refuses every call.
+            if (guarded is not null) return guarded.Proofs.Open(guarded.Route.StableRoute, null);
             if (Configuration.QualificationMode == PersonalSubscriptionQualification.EvidenceKind &&
                 Configuration.PersonalInstallation is { } installation)
             {
@@ -419,10 +476,14 @@ internal static class DedicatedSubscriptionNativeHost
                 var metered = gateway.Evidence.DedicatedMetered;
                 var senderDigest = Configuration.MeteredWorkspace is null ? subscription?.ConfigurationSha256 : metered?.ConfigurationSha256;
                 var authorityDigest = Configuration.MeteredWorkspace is null ? subscription?.AuthorityKeySha256 : metered?.AuthorityKeySha256;
+                // A proof ends, and its route then has no newer observation. The installed start time stays the same.
+                var verifiedAt = guarded is null ? gateway.VerifiedAt : gateway.QuoteValidFrom;
                 if (senderDigest is null || authorityDigest is null || gateway.Endpoint != Endpoint ||
+                    guarded is not null && (guarded.Route.AuthorityEpoch != Configuration.AuthorityEpoch ||
+                        guarded.Route.TlsHelperSha256 != Configuration.MacTlsIngressSha256) ||
                     gateway.Evidence.TransportPolicy != "tls13" || gateway.ReviewedRuntimeVersion != Configuration.ReviewedRuntimeVersion ||
                     gateway.Evidence.CertificateSha256 != Configuration.ListenerCertificateSha256 ||
-                    gateway.VerifiedAt < latestVerified || gateway.VerifiedAt == latestVerified && latestDigest is not null &&
+                    verifiedAt < latestVerified || verifiedAt == latestVerified && latestDigest is not null &&
                     latestDigest != gateway.EvidenceDigest)
                     throw Refused();
 
@@ -434,7 +495,7 @@ internal static class DedicatedSubscriptionNativeHost
                     (metered is null ? !QualifiedGateway.ValidDigest(configuration.SubscriptionGrantBindingSha256)
                         : configuration.SubscriptionGrantBindingSha256 is not null || configuration.Tariff != gateway.Evidence.BedrockPricing) ||
                     configuration.Route.UsesPrivateQwenEnvelope && Configuration.PersonalInstallation is null ||
-                    !PersonalSenderInstallation.Allows(configuration, Configuration.PersonalInstallation, Directory) ||
+                    !PersonalSenderInstallation.Allows(configuration, Configuration.PersonalInstallation, Directory, guarded?.Service) ||
                     configuration.Route != (metered is null ? gateway.DedicatedSubscriptionRoute : gateway.Evidence.Native) ||
                     configuration.AuthorizationKeySha256 != authorityDigest ||
                     configuration.PriceVersion != gateway.PriceVersion || configuration.InputTokens != gateway.InputTokens ||
@@ -448,7 +509,7 @@ internal static class DedicatedSubscriptionNativeHost
                     socketDirectory is not null && PosixPrivateStorage.Identity(ledger) == PosixPrivateStorage.Identity(socketDirectory))
                     throw Refused();
 
-                latestVerified = gateway.VerifiedAt;
+                latestVerified = verifiedAt;
                 latestDigest = gateway.EvidenceDigest;
                 return gateway;
             }
@@ -469,7 +530,9 @@ internal static class DedicatedSubscriptionNativeHost
                     RandomAccess.GetLength(listenerPassword) is < 1 or > 256)
                     throw Refused();
             }
-            if (DedicatedProviderSender.Read(DirectoryHandle, "handoff-token.sha256", 32).Length != 32 ||
+            byte[] handoffToken = DedicatedProviderSender.Read(DirectoryHandle, "handoff-token.sha256", 32);
+            if (handoffToken.Length != 32 ||
+                guarded is not null && Convert.ToHexString(handoffToken) != guarded.Route.HandoffTokenSha256 ||
                 DedicatedProviderSender.Digest(DedicatedProviderSender.Read(DirectoryHandle, "authorization.der", 4096)) !=
                 authorityDigest)
                 throw Refused();
@@ -505,9 +568,28 @@ internal static class DedicatedSubscriptionNativeHost
 
         internal void RequireUnusedSocket()
         {
+            if (guarded is not null) RemoveLeftoverSocket();
             if (socketDirectory is null || !CurrentSocketDirectory() ||
                 !PosixPrivateStorage.IsSourcePathAbsent(socketDirectory, "receiver.sock"))
                 throw Refused();
+        }
+
+        // A power failure or a killed sender leaves its socket behind, and macOS starts the service again. The lock on the
+        // private folder lasts until this program ends, however it ends. So the old socket has no owner, and in addition
+        // nothing may answer there. Only the sender under its own account does this. The others still refuse any old file.
+        private void RemoveLeftoverSocket()
+        {
+            if (socketDirectory is null || !CurrentSocketDirectory() || !PosixPrivateStorage.TryLock(socketDirectory)) throw Refused();
+            if (!File.Exists(MacSocket)) return;
+            using var probe = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            try { probe.Connect(new UnixDomainSocketEndPoint(MacSocket)); }
+            catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionRefused)
+            {
+                PosixPrivateStorage.RemoveReceipt(socketDirectory, "receiver.sock");
+                return;
+            }
+            catch (SocketException) { }
+            throw Refused();
         }
 
         private bool CurrentSocketDirectory()

@@ -80,6 +80,7 @@ tests/independent/engineering/test_v06_draft_attribution_postgresql.py
 tests/independent/engineering/test_v06_effect_attribution_postgresql.py
 tests/independent/engineering/test_v06_invocation_attribution_postgresql.py
 tests/independent/identity/test_issuer_lifecycle.py
+tests/independent/identity/test_idp_issuer_scope_mapping.py
 tests/independent/governance/test_browser_tools.py
 tests/independent/governance/test_development_profile.py
 tests/independent/governance/test_integrity.py
