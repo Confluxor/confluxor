@@ -994,5 +994,13 @@
     "tools": ["git"],
     "project": "tests/independent/distribution/V08BusyBuildWorker/V08BusyBuildWorker.csproj",
     "terminal": "V08 busy Build worker: 37 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-45-personal-sign-in-guard",
+    "count": 57,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/personal-sign-in-guard/Checks/PersonalSignInGuard.csproj",
+    "terminal": "Personal sign-in guard connection: 57 passed, 0 failed, 0 skipped."
   }
 ]

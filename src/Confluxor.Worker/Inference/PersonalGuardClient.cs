@@ -41,7 +41,7 @@ internal sealed class PersonalGuardClient(string socketPath, uint guardUser, Tim
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private sealed record Request(int Version, string Provider, string Operation, Call? Details = null);
+    private sealed record Request(int Version, string Provider, string Operation, object? Details = null);
     private sealed record Call(Guid Dispatch, string PermitSha256);
     private sealed record Answer(int Version, string? Refused = null, JsonElement Details = default);
     private sealed record Token(string AccessToken, long ExpiresUnixMs);
@@ -69,10 +69,19 @@ internal sealed class PersonalGuardClient(string socketPath, uint guardUser, Tim
     {
         if (dispatch == Guid.Empty || permitSha256 is not { Length: 64 } || !permitSha256.All(char.IsAsciiHexDigitUpper))
             throw new ArgumentException("A dispatch and its permit hash are required.");
-        var (connection, details) = await AskAsync(new(1, "chatgpt", "connect", new(dispatch, permitSha256)), connectLimit, token);
+        var (connection, details) = await AskAsync(new(1, "chatgpt", "connect", new Call(dispatch, permitSha256)), connectLimit, token);
         if (details.ValueKind == JsonValueKind.Undefined) return connection;
         connection.Dispose();
         throw new PersonalGuardRefusal(PersonalGuardRefusal.InvalidAnswer);
+    }
+
+    /// <summary>One of the owner's requests: the status of the sign-in, or a change to it. Every answer is the guard's
+    /// status. A stale revision or a conflicting request is refused as "guard-outdated" or "guard-conflict".</summary>
+    internal async Task<JsonElement> OwnerAsync(string operation, object? details, TimeSpan limit, CancellationToken token)
+    {
+        var (connection, answer) = await AskAsync(new(1, "chatgpt", operation, details), limit, token);
+        connection.Dispose();
+        return answer;
     }
 
     // One limit covers the whole exchange, so a slow answer does not extend it.
@@ -131,7 +140,7 @@ internal sealed class PersonalGuardClient(string socketPath, uint guardUser, Tim
             if (JsonSerializer.Deserialize<Answer>(message, Json) is { Version: 1 } answer)
             {
                 if (answer.Refused is null) return answer.Details; // Each operation checks its own details.
-                if (answer.Refused is "invalid-request" or "not-permitted" or "busy" or "unavailable" &&
+                if (answer.Refused is "invalid-request" or "not-permitted" or "busy" or "unavailable" or "outdated" or "conflict" &&
                     answer.Details.ValueKind == JsonValueKind.Undefined)
                     throw new PersonalGuardRefusal("guard-" + answer.Refused);
             }

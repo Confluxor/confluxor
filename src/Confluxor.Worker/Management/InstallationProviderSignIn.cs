@@ -25,7 +25,7 @@ internal sealed record ProviderSignInRequest(ProviderSignInAction Action, Guid O
 internal sealed record ProviderSignInAttempt(string Kind, Guid Operation, DateTimeOffset ExpiresAtUtc);
 internal sealed record ProviderSignInResult(string Kind, Guid Operation, string Result);
 internal sealed record ProviderSignInStatus(string Revision, string State, DateTimeOffset? ConfirmByUtc,
-    ProviderSignInAttempt? Attempt, ProviderSignInResult? LastAttempt, string? RemoteSignOut)
+    ProviderSignInAttempt? Attempt, ProviderSignInResult? LastAttempt, string? RemoteSignOut, bool ActivationPending = false)
 {
     /// <summary>An unrecognized or contradictory report is unavailable. It is never shown as signed out.</summary>
     internal bool Valid => InstalledCredentialReferences.IsDigest(Revision) &&
@@ -39,6 +39,7 @@ internal sealed record ProviderSignInStatus(string Revision, string State, DateT
 
 internal sealed partial class InstallationManagementApi
 {
+    internal const string SenderServiceVariable = "CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_SENDER_SERVICE_FILE";
     internal const string ProviderSignInRead = "installation.providers.sign-in.read";
     internal const string ProviderSignInManage = "installation.providers.sign-in.manage";
     internal const string ProviderSignInReadScope = "platform:providers:sign-in:read";
@@ -49,7 +50,7 @@ internal sealed partial class InstallationManagementApi
     private sealed record ProviderSignInCommand([property: JsonRequired] int Version, [property: JsonRequired] Guid Operation,
         string? ExpectedRevision = null);
     private sealed record ProviderSignInView(int Version, string Revision, string State, DateTimeOffset? ConfirmByUtc,
-        ProviderSignInAttempt? Attempt, ProviderSignInResult? LastAttempt, string? RemoteSignOut);
+        ProviderSignInAttempt? Attempt, ProviderSignInResult? LastAttempt, string? RemoteSignOut, bool ActivationPending);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false)]
@@ -106,7 +107,8 @@ internal sealed partial class InstallationManagementApi
         // The effect is recorded before delivery, which can still be refused.
         if (request is not null) await recordCompleted(decision with { Outcome = GovernanceOutcome.Resolved }, true);
         return new(200, JsonSerializer.SerializeToUtf8Bytes(new ProviderSignInView(1, status.Revision, status.State,
-            status.ConfirmByUtc, status.Attempt, status.LastAttempt, status.RemoteSignOut), ProviderSignInWire.Default.ProviderSignInView), request?.Operation);
+            status.ConfirmByUtc, status.Attempt, status.LastAttempt, status.RemoteSignOut,
+            status.ActivationPending), ProviderSignInWire.Default.ProviderSignInView), request?.Operation);
 
         async Task<GenerationReply> Refuse(int code, GovernanceOutcome outcome)
         {

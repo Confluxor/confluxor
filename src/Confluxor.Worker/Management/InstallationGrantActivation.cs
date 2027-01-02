@@ -150,6 +150,87 @@ internal static partial class InstallationGrantActivation
         return receipt.Id;
     }
 
+    /// <summary>
+    /// Writes the active declaration again with the two ChatGPT sign-in grants for the owner of a personal installation,
+    /// so that nobody edits the file by hand. It activates nothing: the owner approves the returned digest with
+    /// <c>activate</c>. A declaration that has changes nobody activated is left as it is.
+    /// </summary>
+    internal static (Guid Activation, string Revision) PrepareProviderSignIn(string path, Guid owner)
+    {
+        using var gate = Hold(path, writer:true);
+        var current = Read(path, owner);
+        if (WithProviderSignIn(current.Grants, owner) is not { } next) return (current.Activation, current.Revision);
+        Replace(path, next.Bytes);
+        return (current.Activation, next.Revision);
+    }
+
+    /// <summary>
+    /// Gives the owner of a personal installation the two ChatGPT sign-in grants in one step, for a caller that has asked
+    /// the owner natively. It creates the declaration when there is none, adds nothing but the two grants and can be
+    /// repeated after an interruption. A declaration that has other changes nobody activated is left as it is.
+    /// </summary>
+    internal static Guid EnableProviderSignIn(string path, Guid owner)
+    {
+        using var gate = Hold(path, writer:true);
+        string Revision() => InstallationManagementApi.ReadDeclaration(path, owner).Revision;
+        if (Active(path, owner) is not { } active)
+        {
+            var first = WithProviderSignIn(new HashSet<InstallationManagementApi.Entry>(), owner)!.Value;
+            // An interrupted first step leaves exactly this file. Anything else was written by someone and needs its own approval.
+            if (!Path.Exists(path)) Replace(path, first.Bytes);
+            return ActivateLocked(path, owner, null, First, first.Revision, Revision);
+        }
+        // The file that the activation approved is kept until the next one is active. Its digest proves what was there.
+        var approved = path + "." + active.Id.ToString("N") + ".approved";
+        var declaration = InstallationManagementApi.ReadDeclaration(path, owner);
+        if (declaration.Revision == active.Revision)
+        {
+            File.Delete(approved);
+            if (WithProviderSignIn(declaration.Grants, owner) is not { } next) return active.Id;
+            Create(approved, File.ReadAllBytes(path));
+            Replace(path, next.Bytes);
+        }
+        if (!Path.Exists(approved) || InstallationManagementApi.ReadDeclaration(approved, owner) is var before &&
+            before.Revision != active.Revision) throw new InvalidDataException("The grant declaration has changes that nobody activated.");
+        if (WithProviderSignIn(before.Grants, owner) is not { } expected)
+            throw new InvalidDataException("The grant declaration has changes that nobody activated.");
+        var id = ActivateLocked(path, owner, null, active.Id.ToString("D"), expected.Revision, Revision);
+        File.Delete(approved);
+        return id;
+    }
+
+    // Null when the owner already has both grants.
+    private static (byte[] Bytes, string Revision)? WithProviderSignIn(IReadOnlySet<InstallationManagementApi.Entry> grants, Guid owner)
+    {
+        var missing = new[] { InstallationManagementApi.ProviderSignInRead, InstallationManagementApi.ProviderSignInManage }
+            .Where(operation => !grants.Contains(new(owner, operation)))
+            .Select(operation => new InstallationManagementApi.Entry(owner, operation)).ToArray();
+        if (missing.Length == 0) return null;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new InstallationManagementApi.Manifest(1, owner, [.. grants
+                .Concat(missing).OrderBy(entry => entry.Principal).ThenBy(entry => entry.Operation, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Workspace)]),
+            InstallationManagementApi.Wire.Default.Manifest);
+        if (bytes.Length > 128 * 1024) throw new InvalidDataException("Invalid installation grant file size.");
+        return (bytes, InstallationManagementApi.Parse(bytes, owner).Revision);
+    }
+
+    private static void Replace(string path, byte[] bytes)
+    {
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".pending";
+        Create(temporary, bytes);
+        try
+        {
+            if (OperatingSystem.IsWindows()) WindowsManagementStorage.PublishPrivateInventory(temporary, path);
+            else
+            {
+                using var directory = PosixPrivateStorage.OpenDirectory(Parent(path));
+                File.Move(temporary, path, overwrite:true);
+                PosixPrivateStorage.Sync(directory);
+            }
+        }
+        finally { File.Delete(temporary); }
+    }
+
     internal static int Run(string[] args)
     {
         try
@@ -159,6 +240,19 @@ internal static partial class InstallationGrantActivation
                 using var gate = Hold(file, writer:false);
                 var current = Active(file, installation) ?? throw new InvalidDataException("Missing activation.");
                 Console.WriteLine(current.Id.ToString("D"));
+                return 0;
+            }
+            if (args is ["prepare-provider-sign-in", var declaration, var principal] &&
+                Guid.TryParseExact(principal, "D", out var account) && account != Guid.Empty)
+            {
+                var (active, revision) = PrepareProviderSignIn(declaration, account);
+                Console.WriteLine($"{active:D} {revision}");
+                return 0;
+            }
+            if (args is ["enable-provider-sign-in", var target, var holder] &&
+                Guid.TryParseExact(holder, "D", out var principalId) && principalId != Guid.Empty)
+            {
+                Console.WriteLine(EnableProviderSignIn(target, principalId).ToString("D"));
                 return 0;
             }
             if (args is not ["activate", var path, var id, var expected, var approved] || !Guid.TryParseExact(id, "D", out var deployment))

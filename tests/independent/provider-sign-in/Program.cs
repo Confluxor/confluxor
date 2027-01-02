@@ -40,7 +40,8 @@ try
 
     var initial = await Status();
     Check(initial is { Code: 200, State: "signed-out", Attempt: null, Last: null }, "The owner reads the signed-out state");
-    Check(!initial.Body.Contains(SyntheticGuard.Secret), "The status holds nothing that belongs to the guard");
+    Check(!initial.Body.Contains(SyntheticGuard.Secret) && initial.Body.Contains("\"activationPending\":false"),
+        "The status holds nothing that belongs to the guard");
 
     // Authority
     Check((await Send(HttpMethod.Get, "", token: "none")).Code == 401 && (await Send(HttpMethod.Get, "", token: "unscoped")).Code == 401,
