@@ -884,6 +884,13 @@
     "command": ["tests/independent/onboarding/local_portal_setup_check.py"]
   },
   {
+    "id": "v1-onboarding-portal-layout",
+    "count": 1,
+    "mode": "python",
+    "tools": ["node"],
+    "command": ["tests/independent/onboarding/portal_layout_check.py"]
+  },
+  {
     "id": "v1-macos-portal-menu",
     "count": 1,
     "mode": "python",

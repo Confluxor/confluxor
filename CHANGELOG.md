@@ -63,6 +63,15 @@
   enforced by the Worker: the written settings approve nothing outside an isolated offline practice.
   A catalogue that also lists a provider route gets no exception. Setup leaves out files that a Build
   refuses, names a chosen one, and refuses code too large for one request. A cloned repository can be used.
+- Portal layout: form fields stay inside their fieldsets, table headings and buttons no longer break
+  inside words, and project settings open from a labelled gear button with a tooltip.
+- Portal usability: one shared pagination row, shortened identifiers with a copy icon whose confirmation
+  clears itself, icon edit actions, clearer result fields and button rows, and a ready-made sample request
+  in a practice setup so nobody types its JSON: any wording is accepted, the result is always the sample
+  change, and it can be applied to the sample copy.
+- Portal forms: the issue #42 forms show each error under its field once the field is left, own-folder files are
+  chosen from a folder tree, confirmation and result blocks have consistent spacing, and the window has a Confluxor
+  Dock icon.
 - Repair local verification: the portal browser suite signs in again against its synthetic
   server, its visual references and one locator match the current screens, and the portable
   .NET suites that declare their own sources and projects build again.

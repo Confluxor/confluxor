@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { accessDenied, utcTimestamp, ApiError, id, query, record, rows, sameId, uuid, version } from '../api';
 import { useRead } from '../session';
-import { Feedback, Panel, Table } from '../ui';
+import { Feedback, Panel, Table, Pager } from '../ui';
 
 import { FundingCeiling, type ManagedAccount } from './funding-ceiling';
 
@@ -51,10 +51,8 @@ export function InstallationFinance({canManage=false}:{canManage?:boolean}) {
       <p className="meta">Observed at <time dateTime={page.observedAtUtc}>{page.observedAtUtc}</time></p></>}
     {canManage && !view.isFetching && page?.accounts.map(account=>'managed' in account && account.managed ?
       <FundingCeiling key={account.id+'-'+account.version} account={account as ManagedAccount}/> : null)}
-    <div className="actions">
-      <button type="button" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0,-1))}>Previous accounts</button>
-      <button type="button" disabled={!next} onClick={() => { if (next) setCursors([...cursors,next]); }}>More accounts</button>
-    </div>
+    <Pager previous={{ label: 'Previous accounts', disabled: !cursors.length, go: () => setCursors(cursors.slice(0,-1)) }}
+      next={{ label: 'More accounts', disabled: !next, go: () => { if (next) setCursors([...cursors,next]); } }}/>
   </Panel><PersonalBuildCapacity/></>;
 }
 
