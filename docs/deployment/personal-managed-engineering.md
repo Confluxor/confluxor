@@ -303,12 +303,14 @@ one step. It runs as the owner:
 ```
 
 `enable-provider-sign-in` adds only the same two grants, activates them and
-prints the activation ID. Without a declaration it creates one that holds only
-these two. It refuses a declaration that has changes nobody activated. That
+prints the activation ID. On an installation that never had a declaration it
+creates one that holds only these two, in a private folder that the owner
+already has. It refuses a declaration that has changes nobody activated. That
 includes a finished `prepare-provider-sign-in`: complete that with `activate`.
 Running it again changes nothing, and after an interruption it finishes the
 step that was started. While another process uses the declaration it exits with
-code 2, so run one at a time and retry. The command itself asks nobody, and the
+code 2, the same code as a refusal, so run one at a time and retry only a few
+times. The command itself asks nobody, and the
 first run fixes the owner: the caller must ask and pass the right owner ID.
 
 ### Closed pre-submit selection
