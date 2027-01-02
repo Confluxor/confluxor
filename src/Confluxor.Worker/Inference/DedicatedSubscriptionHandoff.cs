@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -66,6 +67,13 @@ internal static class DedicatedSubscriptionHandoff
         ? receipt is { Status: ExecutionStatus.PolicyUnavailable, Text: null, Usage: null, OutputLimitExceeded: false }
         : ValidUsage(receipt.Usage);
 
+    // A cancellation that races the send's own disposal must not become an error of its own.
+    private static Task CancelAsync(CancellationTokenSource source)
+    {
+        try { return source.CancelAsync(); }
+        catch (ObjectDisposedException) { return Task.CompletedTask; }
+    }
+
     internal static async Task<ExecutionResult> SendAsync(QualifiedGateway gateway, ExecutionRequest request,
         DedicatedProviderSender.Permit permit, string authorityToken, Func<HttpMessageHandler> transport,
         SubscriptionInputDispatchCheck finalCheck, CancellationToken token)
@@ -80,6 +88,30 @@ internal static class DedicatedSubscriptionHandoff
         if (gateway.SenderProof is { } current && (proof = current() is { } envelope ? Encoding.ASCII.GetString(envelope) : null) is null)
             return Failure(ExecutionStatus.PolicyUnavailable);
 
+        // The guard signs a proof only for a call it was told about, and that proof binds the call to this dispatch, this
+        // permit and this deadline. The announcement comes after the exact permit bytes exist and before the dispatch is
+        // committed, so a refusal here leaves the permit unused and nothing sent.
+        PersonalCallAuthority? call = null;
+        if (gateway.CallAuthority is { } announce)
+        {
+            try
+            {
+                call = await announce(new(permit.Scope.Dispatch, DedicatedProviderSender.Digest(body),
+                    permit.Deadline.ToUnixTimeMilliseconds()), () => gateway.CredentialEpochCurrent, token);
+            }
+            catch (Exception refused) when (refused is PersonalGuardProofRefusal or IOException or SocketException or
+                UnauthorizedAccessException)
+            {
+                return Failure(ExecutionStatus.PolicyUnavailable);
+            }
+        }
+        using var callAuthority = call;
+        // While the call runs, the Worker keeps its authority alive and ends the call itself when that authority goes,
+        // instead of waiting for the guard to close the connection.
+        using var stopped = call is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token);
+        call?.Start(() => { if (stopped is { } source) _ = CancelAsync(source); });
+        var sending = stopped?.Token ?? token;
+
         using var client = new HttpClient(transport()) { Timeout = Timeout.InfiniteTimeSpan };
         using var outbound = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint) { Content = new ByteArrayContent(body) };
         outbound.Version = HttpVersion.Version11;
@@ -87,8 +119,19 @@ internal static class DedicatedSubscriptionHandoff
         outbound.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authorityToken);
         if (proof is not null) outbound.Headers.Add(ProofHeader, proof);
         outbound.Content.Headers.ContentType = new("application/json");
-        using var response = await gateway.StartQualifiedOperationAsync(request,
-            ct => client.SendAsync(outbound, HttpCompletionOption.ResponseHeadersRead, ct), token, finalCheck);
+        HttpResponseMessage response;
+        try
+        {
+            response = await gateway.StartQualifiedOperationAsync(request,
+                ct => client.SendAsync(outbound, HttpCompletionOption.ResponseHeadersRead, ct), sending, finalCheck);
+        }
+        catch (OperationCanceledException) when (call is { Keeping: false } && !token.IsCancellationRequested)
+        {
+            // The call had already left when its authority ended, so what reached the provider is unknown. The permit
+            // stays used, the cost hold stays, and nothing is resent.
+            return Failure(ExecutionStatus.UnknownProviderOutcome);
+        }
+        using var answered = response;
         if (response.StatusCode == HttpStatusCode.Forbidden)
             return Failure(ExecutionStatus.PolicyUnavailable);
         if (response.StatusCode != HttpStatusCode.OK ||

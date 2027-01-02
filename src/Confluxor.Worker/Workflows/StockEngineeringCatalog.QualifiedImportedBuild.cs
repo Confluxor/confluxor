@@ -201,6 +201,9 @@ public sealed partial class StockEngineeringCatalog
                 token, useCallerDeadline: true)))
             return BuildReasonCode.AuthorityRevoked;
         var expires = RenewalFor(execution, binding.Intent, binding.Source)?.ExpiresAt ?? policy.GrantExpiresAt!.Value;
+        // A route that works with the guard also ends when the owner's confirmation or the sender's certificate does, and
+        // a call that would run past either must not start: the Build pauses and asks for a new confirmation or proof.
+        if (service.SenderProof is not null && service.ExpiresAt < expires) expires = service.ExpiresAt;
         var executionWindow = service.InstallationCatalogueQualification && service.SupportsCatalogueRenewal
             ? service.ProviderDuration : GrantedEngineeringGateway.ProviderTimeout;
         if (clock.GetUtcNow() + executionWindow > expires ||

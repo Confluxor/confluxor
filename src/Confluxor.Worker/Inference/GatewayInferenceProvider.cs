@@ -207,8 +207,14 @@ internal sealed class GatewayInferenceProvider : IProviderCapabilitySource, IPol
             if (ReadReceiverCredential(gateway, raw) is not { } auth)
                 return Failure(ExecutionStatus.AuthenticationUnavailable);
             if (dedicatedPermit is not null)
+            {
+                // Before the call, the guard's proof must still have enough time to start it. A refusal here sends
+                // nothing: the Build pauses with its work kept and asks again when the guard can sign.
+                if (gateway.SenderProof is not null && !await gateway.EnsureCatalogueLaunchWindowAsync(budget.Token))
+                    return Failure(ExecutionStatus.PolicyUnavailable);
                 return await DedicatedSubscriptionHandoff.SendAsync(gateway, request, dedicatedPermit, auth.Token,
                     transport, subscriptionCheck!, budget.Token);
+            }
             if (meteredPermit is not null)
                 return await SendMeteredAsync(request, meteredPermit, auth.Token, budget.Token);
             if (gateway.Evidence.Native != null)

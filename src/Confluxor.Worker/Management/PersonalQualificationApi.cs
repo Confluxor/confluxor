@@ -79,6 +79,10 @@ internal static partial class PersonalQualificationApi
             {
                 if (!Current() || currentRoute() is not { } gateway) return Results.StatusCode(503);
                 using var effect = CancellationTokenSource.CreateLinkedTokenSource(token, app.Lifetime.ApplicationStopping);
+                // The lease has to fit inside the guard's proof, or the guard closes the call before it ends. This asks
+                // for a new proof when the current one is nearly done, and sends nothing when it cannot get one.
+                if (gateway.SenderProof is not null && !await gateway.EnsureCatalogueLaunchWindowAsync(Lease, effect.Token))
+                    return Results.StatusCode(503);
                 var admitted = await scheduler.EnqueuePersonalQualificationAsync(scope, Current, effect.Token);
                 if (admitted.Status == SchedulingStatus.Applied)
                 {

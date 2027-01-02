@@ -19,6 +19,7 @@ try
     if (args is [] or ["guard"]) await GuardChecks.Run(checks);
     if (args is [] or ["send"]) { await SendingChecks.Handover(checks); await SendingChecks.Run(checks); }
     if (args is [] or ["worker"]) await WorkerChecks.Run(checks);
+    if (args is [] or ["renewal"]) await RenewalChecks.Run(checks);
     if (args is [] or ["start"]) await StartChecks.Run(checks);
     if (args is [] or ["launch"]) await LaunchChecks.Run(checks);
     if (args is [] or ["restart"]) await RestartChecks.Run(checks);

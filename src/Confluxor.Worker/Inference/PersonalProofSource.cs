@@ -5,7 +5,7 @@ namespace Confluxor.Worker.Inference;
 /// <summary>
 /// The Worker's view of the personal ChatGPT route whose sender runs under its own account. Everything lasting comes from
 /// the installer's public route, and everything current from the guard's latest general proof. Whoever asks the guard for
-/// proofs passes them to <see cref="Accept"/>. Nothing in the product does that yet.
+/// proofs passes them to <see cref="Accept"/>; that is <see cref="PersonalProofRenewal"/>.
 /// </summary>
 [UnsupportedOSPlatform("windows")]
 internal sealed class PersonalProofSource
@@ -41,16 +41,34 @@ internal sealed class PersonalProofSource
         }
     }
 
+    /// <summary>When the last accepted general proof ends, or null when none is current. A call may start only on it.</summary>
+    internal DateTimeOffset? LastExpiresUtc
+    {
+        get { lock (gate) return Current() is { } proof ? Time(proof.Facts.ExpiresUnixMs) : null; }
+    }
+
+    /// <summary>Whether the last accepted general proof is current and covers this much more time.</summary>
+    internal bool LastsFor(TimeSpan duration) => LastExpiresUtc is { } ends && clock.GetUtcNow() + duration <= ends;
+
+    /// <summary>When the owner last confirmed the app limit and "credits off", from the last accepted general proof. A
+    /// call may only start while its whole length fits before this confirmation ends.</summary>
+    internal DateTimeOffset? LastConfirmedUtc
+    {
+        get { lock (gate) return Current() is { } proof ? Time(proof.Facts.OwnerConfirmedUnixMs) : null; }
+    }
+
     /// <summary>Opens the route that an accepted Build names. It is current only while a proof is.</summary>
     internal QualifiedGateway Open(string stableRoute, Func<bool>? credentialEpoch, Func<TimeSpan, CancellationToken, Task<bool>>? renew = null,
-        bool localRecoveryOnly = false)
+        bool localRecoveryOnly = false,
+        Func<SenderProof.Call, Func<bool>, CancellationToken, Task<PersonalCallAuthority>>? callAuthority = null)
     {
         if (route.StableRoute != stableRoute) throw Refused();
         return QualifiedGateway.FromPersonalCatalogue(route.Verified, clock, () => credentialEpoch?.Invoke() != false,
             () => Current() is { } proof ? (Time(proof.Facts.ObservedUnixMs), Time(proof.Facts.ExpiresUnixMs)) : null, renew, localRecoveryOnly,
             enrolledCertificate: route.EnrolledCertificateSha256,
             senderProof: () => Current()?.Envelope,
-            authorityEnds: () => Current() is { } proof ? AuthorityEnds(proof.Facts) : null);
+            authorityEnds: () => Current() is { } proof ? AuthorityEnds(proof.Facts) : null,
+            callAuthority: callAuthority is null ? null : (call, current, token) => callAuthority(call, current, token));
     }
 
     // The owner's confirmation or the sender's certificate, whichever ends first.
