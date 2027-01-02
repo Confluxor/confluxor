@@ -1,12 +1,12 @@
 # Personal sender under its own account
 
-Status: building blocks only ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Nothing installs the two files that switch them on, nothing asks the guard for proofs yet, and today's personal and managed senders work as before. The hidden accounts are still to be proven on an isolated test Mac.
+Status: building blocks only ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Only the [setup program](personal-sender-setup.md) writes the two files that switch them on, and no package contains it yet. Nothing asks the guard for proofs yet, and today's personal and managed senders work as before. The hidden accounts and the running sender were proven in a virtual Mac, without a ChatGPT call.
 
 On a personal Mac, the sender will run under its own hidden account. The owner (with the Worker), the sender and the [guard](https://github.com/Confluxor/confluxor/issues/55) are then three different accounts.
 
 ## The installer's settings
 
-The installer writes one JSON file with exactly these fields. It holds nothing secret, so every account may read it.
+The [installer](personal-sender-setup.md) writes one JSON file with exactly these fields. It holds nothing secret, so every account may read it.
 
 | Field | Meaning |
 | --- | --- |
@@ -43,7 +43,7 @@ Without the settings, the existing rules apply: one account in the owner's home 
 
 1. Read the proof from the request header `Confluxor-Sender-Proof`. Exactly one header with 1 to 4096 printable characters is accepted. Anything else is refused with 403 before the permit is read. The proof is then checked once, also when the permit is refused later, so the sender never forgets a newer proof or the time that has passed.
 2. Check the permit, as today, with one difference: a call may last longer than its first proof, which the guard renews while the call runs. The proof must be current now. The permit must end before the owner's confirmation and the certificate do, and may last at most as long as the route allows.
-3. Check the withdrawal, then the proof against the pinned trust. Its account, model, address, installation and profile must also be those of the sender's configuration.
+3. Check the [withdrawal](personal-sender-emergency-stop.md), then the proof against the pinned trust. Its account, model, address, installation and profile must also be those of the sender's configuration.
 4. Ask the guard for the token. It must last until the permit's deadline.
 5. Ask the guard for the connection, naming the dispatch and the hash of the exact permit bytes.
 6. Pass the scheduler's check in the database, as today.
@@ -102,7 +102,7 @@ The two installed files are read once. After replacing them, start the sender ag
 
 After a power failure or a killed program, the sender's old socket is still in its private folder. This sender removes it at the next start, so that macOS can start the service again by itself. It first takes a lock on the folder, which lasts as long as the program runs, and then makes sure that nothing answers at the socket. A second sender, a socket that answers, or another kind of file with that name is still refused. The other senders are unchanged and refuse any old file.
 
-The installer, which is separate work, will start this sender inside a network limit that also closes macOS's directory service. The program can therefore not ask which groups an account is in. In .NET, `File.GetAttributes` and `FileSystemInfo.Attributes` can ask that, and then fail. Code that this sender uses must look for links with `LinkTarget`, as `HybridCurlTransport.IsLink` does.
+The [setup](personal-sender-setup.md) starts this sender inside a network limit that also closes macOS's directory service. The program can therefore not ask which groups an account is in. In .NET, `File.GetAttributes` and `FileSystemInfo.Attributes` can ask that, and then fail. Code that this sender uses must look for links with `LinkTarget`, as `HybridCurlTransport.IsLink` does.
 
 ## Connecting the Worker
 
