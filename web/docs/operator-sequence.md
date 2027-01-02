@@ -1,6 +1,6 @@
 # Owner deployment sequence
 
-> **Repository identity note:** The original operator sequence uses the former repository binding. `Confluxor/confluxor` is now the canonical public source repository; verify the exact current OIDC trust, workflow pin and deployment identity with the owner before any operational action. This documentation update does not migrate trust or authorize a deployment.
+> **Repository identity note:** This procedure uses the public repository `Confluxor/confluxor`. Verify the current OIDC claims and exact delivery pin before enabling publication. Changes to live trust require independent review.
 
 This runbook is for a future authorised operator. The target is **https://confluxor.io**, with the existing GoDaddy registration, DNS-only Cloudflare records and a private S3 origin in London. Infrastructure authority, DNS delegation, website publication and V1 product release each have their own decision. The $75 account-wide monthly AWS budget sends alerts and can be exceeded.
 
@@ -40,19 +40,19 @@ if ! python3 -B tools/trail_coverage.py --aws-account "$AWS_ACCOUNT" --region eu
   echo 'Account-wide CloudTrail coverage requires review with the AWS audit owner.'
 fi
 gh auth status >/dev/null 2>&1
-GH_REPO=mmeshref/orchestrix
-gh repo view "$GH_REPO" --json nameWithOwner,isPrivate --jq '.isPrivate' | grep -qx true
+GH_REPO=Confluxor/confluxor
+gh api "repos/$GH_REPO" | jq -e '.private == false and .id == 1481393647 and .owner.id == 373548068 and .permissions.admin'
 gh workflow list --all -R "$GH_REPO" --json name,state > "$PRIVATE/workflows.before.json"
 gh api "repos/$GH_REPO/actions/oidc/customization/sub" > "$PRIVATE/oidc.before.json"
 
 ```
 
-| Owner input                        | Where to obtain it and what to check                                                                                                                             |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Infrastructure and custody roles   | Prepare the dedicated Confluxor IAM package using the owner custody principal, state bucket and AWS profile in the [owner bootstrap](../infra/iam/README.md).    |
-| Cloudflare zone and existing token | Follow the [read-only DNS and token procedure](../infra/DNS.md) in this private terminal. Keep the verified JSON and full zone export under `$PRIVATE`.          |
-| Budget and operations contact      | Confirm the monitored mailbox for budget messages and the SNS subscriptions. Actual thresholds are $37.50, $60 and $75. The forecast threshold is $75.           |
-| GitHub and release authority       | The private repo owner initiates manual runs. Record the immutable owner/repository IDs, reviewed controller ref/SHA and the separate approved website revision. |
+| Owner input                        | Where to obtain it and what to check                                                                                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Infrastructure and custody roles   | Prepare the dedicated Confluxor IAM package using the owner custody principal, state bucket and AWS profile in the [owner bootstrap](../infra/iam/README.md).          |
+| Cloudflare zone and existing token | Follow the [read-only DNS and token procedure](../infra/DNS.md) in this private terminal. Keep the verified JSON and full zone export under `$PRIVATE`.                |
+| Budget and operations contact      | Confirm the monitored mailbox for budget messages and the SNS subscriptions. Actual thresholds are $37.50, $60 and $75. The forecast threshold is $75.                 |
+| GitHub and release authority       | The designated administrator initiates manual runs. Record the immutable owner/repository IDs, reviewed controller ref/SHA and the separate approved website revision. |
 
 The DNS check must succeed before the certificate or production plan. Review CAA, mail, aliases, wildcards, DNSSEC and flattening from the verified zone. Keep a private full export and inventory provider-specific features. Keep existing DNS records in place through staging.
 
@@ -225,21 +225,22 @@ aws sns list-subscriptions-by-topic --region us-east-1 \
   --topic-arn "arn:aws:sns:us-east-1:$AWS_ACCOUNT:$PREFIX-alerts" --query 'Subscriptions[].SubscriptionArn'
 ```
 
-**GitHub activation is a separate future administrative action.** Both website workflow files must first be reviewed and made dispatchable on the default branch through a separately authorised website workflow registration. Product workflows retain their prior states. Read `oidc.before.json` and coordinate every existing repo OIDC consumer before changing the repository-wide subject. The IAM trust requires an immutable subject, exact personal owner ID, manual event, main publication workflow path, and immutable reusable delivery workflow ref. Submit the following OIDC change only under explicit repository-administration approval. [GitHub repository OIDC settings](https://docs.github.com/en/rest/actions/oidc#set-the-customization-template-for-an-oidc-subject-claim-for-a-repository)
+**GitHub activation is a separate future administrative action.** Both website workflow files must first be reviewed and made dispatchable on the default branch through a separately authorised website workflow registration. Product workflows retain their prior states. Read `oidc.before.json` and coordinate every existing repo OIDC consumer before changing the repository-wide subject. The IAM trust requires an immutable subject, separate organisation and operator IDs, manual event, main publication workflow path, and immutable reusable delivery workflow ref. Submit the following OIDC change only under explicit repository-administration approval. [GitHub repository OIDC settings](https://docs.github.com/en/rest/actions/oidc#set-the-customization-template-for-an-oidc-subject-claim-for-a-repository)
 
 ```bash
 CONTROLLER_BRANCH=main
 read -rp 'Independently reviewed reusable delivery workflow commit: ' CONTROLLER_SHA
 OWNER_ID=$(gh api "repos/$GH_REPO" --jq '.owner.id')
 REPO_ID=$(gh api "repos/$GH_REPO" --jq '.id')
-[[ "$(gh api user --jq '.id')" = "$OWNER_ID" ]]
+ACTOR_ID=$(gh api user --jq '.id')
+[[ "$ACTOR_ID" == 635129 && "$OWNER_ID" == 373548068 && "$REPO_ID" == 1481393647 ]]
 git show "$CONTROLLER_SHA:.github/workflows/website-delivery.yml" >/dev/null
 git show main:.github/workflows/website-publish.yml | grep -F "uses: $GH_REPO/.github/workflows/website-delivery.yml@$CONTROLLER_SHA"
 gh api -X PUT "repos/$GH_REPO/actions/oidc/customization/sub" --input - <<'JSON'
 {"use_default":false,"use_immutable_subject":true,"include_claim_keys":["repo","actor_id","event_name","workflow_ref","workflow_sha"]}
 JSON
-jq --arg a "$OWNER_ID" --arg r "$REPO_ID" --arg b "$CONTROLLER_BRANCH" --arg s "$CONTROLLER_SHA" \
-  '.deployment={owner_actor_id:$a,repository_id:$r,repository_name:"orchestrix",controller_branch:$b,controller_sha:$s}' \
+jq --arg a "$ACTOR_ID" --arg o "$OWNER_ID" --arg r "$REPO_ID" --arg b "$CONTROLLER_BRANCH" --arg s "$CONTROLLER_SHA" \
+  '.deployment={owner_actor_id:$a,repository_owner_id:$o,repository_id:$r,repository_name:"confluxor",controller_branch:$b,controller_sha:$s}' \
   "$PRIVATE/production.tfvars.json" > "$PRIVATE/identity.tfvars.json"
 ```
 
@@ -260,11 +261,11 @@ gh variable set WEBSITE_DISTRIBUTION_ID -R "$GH_REPO" -b "$DISTRIBUTION_ID"
 gh variable set WEBSITE_AWS_REGION -R "$GH_REPO" -b eu-west-2
 ```
 
-For the deferred repository rename, see the [OIDC migration procedure](../infra/iam/SERVICE-ROLES.md#future-github-repository-rename).
+Use the [role migration procedure](../infra/iam/SERVICE-ROLES.md) for an existing website.
 
 ## 7. Qualify the exact artifact, approve cutover and publish
 
-For the owner-approved Confluxor brand, capture proposed images from `web/` using `npm run review:native`. Review the candidate images and commit the reviewed references separately from the historical images. Run `(cd "$REPO/web" && bash scripts/qualify-native.sh)` on the native Darwin ARM64 reference host from that clean commit. The combined gate requires all mandatory infrastructure and website checks, including all browser cases, with zero failures, skips or blocked cases. Verify `2026-12-20T23:59:59Z` in `web/src/config/launch.json`, the London display and Coming Soon after expiry. With separate private Actions compute authority, qualify the final content commit and inspect its immutable artifact before authorising publication.
+Capture a fresh [native visual proposal](../deployment/README.md#native-review) in the isolated workflow. Review the candidate images and commit the reviewed references separately from the historical images. Run `(cd "$REPO/web" && bash scripts/qualify-native.sh)` on the native Darwin ARM64 reference host from that clean commit. The combined gate requires all mandatory infrastructure and website checks, including all browser cases, with zero failures, skips or blocked cases. Verify the public source link, pre-release caution, unconfirmed date, local setup guide and pending cloud section. Qualify the final content commit and inspect its immutable artifact before authorising publication.
 
 ```bash
 read -rp 'Final reviewed website commit: ' REVISION

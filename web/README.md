@@ -1,6 +1,6 @@
 # Confluxor website
 
-The informational website builds to static HTML, CSS, JavaScript and local artwork with Astro. It operates independently of the Orchestrix runtime. Public website identity and the deferred runtime rename have separate gates.
+The informational website builds to static HTML, CSS, JavaScript and local artwork with Astro. It operates independently of the Confluxor runtime. The public repository and local configuration guide are available before product release.
 
 [Start here](#start-here) · [Local verification](#local-verification) · [Publication](docs/deployment.md) · [Infrastructure](infra/README.md) · [Owner review](docs/prelaunch-review.md)
 
@@ -13,11 +13,11 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
-The default is a private preview for engineers with repository access. `npm run build` writes `dist/` and `npm run preview` serves it on loopback. Follow the [local pre-launch review](docs/deployment.md#local-pre-launch-review) to inspect the exact informational mode, countdown and Coming Soon presentation.
+The default is a non-indexed preview. `npm run build` writes `dist/` and `npm run preview` serves it on loopback. Follow the [local pre-launch review](docs/deployment.md#local-pre-launch-review) to inspect the exact informational mode, countdown and Coming Soon presentation.
 
 ## Local verification
 
-On the owner-native reference Mac, run the following once to capture the candidate visual proposals and execute the regression gates:
+For an existing gallery, use the [native visual review workflow](deployment/README.md#native-review) to capture a fresh proposal. For a clean initial gallery on the owner-native reference Mac, run the following once to capture the candidate visual proposals and execute the regression gates:
 
 ```sh
 npm run review:native

@@ -31,16 +31,12 @@ const { sections } = Astro.props;
       )}
     </section>
   ))}
-  {page === "contributing" &&
-    (publication.mode === "public-prelaunch" ? (
+  {page === "contributing" && (
+    <>
       <Availability resources={["contributing", "source"]} />
-    ) : (
-      <p>
-        <a href={publication.repository} rel="external">
-          {publication.indexable
-            ? "Source repository on GitHub"
-            : "Private repository on GitHub · access required"}
-        </a>
-      </p>
-    ))}
+      <a href={publication.repository} rel="external">
+        Read CONTRIBUTING.md in the public GitHub repository
+      </a>
+    </>
+  )}
 </Guide>
