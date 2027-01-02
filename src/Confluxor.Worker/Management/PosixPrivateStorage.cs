@@ -132,6 +132,59 @@ internal static class PosixPrivateStorage
         catch { handle.Dispose(); throw; }
     }
 
+    /// <summary>Reads a file that only the installer's account (root) can change. Unlike the other checks here, a file or
+    /// folder of the current user is refused, and so is a shared folder such as /tmp around the file.</summary>
+    internal static byte[] ReadInstallerFile(string path, int maximumBytes, uint installer = 0)
+    {
+        // The exact spelling only: "/a//b" or "/a/../b" would name a folder other than the text does.
+        if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path) throw Refused();
+        using var folder = OpenInstallerFolder(Path.GetDirectoryName(path) ?? throw Refused(), out var chain);
+        if (!InstallerChain(chain, installer)) throw Refused();
+        using var file = OpenSourceFile(folder, Path.GetFileName(path));
+        var entry = Read(file.SafeFileHandle);
+        if (!InstallerOnly(entry.Owner, entry.Mode, installer)) throw Refused();
+        var bytes = new byte[maximumBytes + 1];
+        var length = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+        return length > 0 && length <= maximumBytes ? bytes[..length] : throw Refused();
+    }
+
+    /// <summary>Opens a folder from "/" down, each one inside the folder that is already open, and reports the owner and mode
+    /// of every folder that it went through. The file is then read inside the same open folder.</summary>
+    internal static SafeFileHandle OpenInstallerFolder(string path, out List<(uint Owner, uint Mode)> chain)
+    {
+        if (!Mac && !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.Arm64 or Architecture.X64))
+            throw Refused();
+        var seen = chain = [];
+        var current = OpenAt(Mac ? -2 : -100, "/", Flags | DirectoryFlag);
+        try
+        {
+            Check();
+            foreach (var component in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var next = OpenAt(Fd(current), component, Flags | DirectoryFlag);
+                current.Dispose();
+                current = next;
+                Check();
+            }
+            return current;
+        }
+        catch { current.Dispose(); throw; }
+
+        void Check()
+        {
+            VerifyDirectory(current, onlyOwner: false, toolPath: false);
+            var entry = Read(current);
+            seen.Add((entry.Owner, entry.Mode));
+        }
+    }
+
+    internal static bool InstallerChain(IReadOnlyList<(uint Owner, uint Mode)> chain, uint installer) =>
+        chain.Count > 0 && chain.Select((entry, index) => InstallerOnly(entry.Owner, entry.Mode, installer, above: index < chain.Count - 1)).All(ok => ok);
+
+    // A folder further above may belong to root, and may be a shared one with the sticky bit, which protects each entry.
+    internal static bool InstallerOnly(uint owner, uint mode, uint installer, bool above = false) =>
+        above ? owner == 0 || owner == installer : owner == installer && (mode & 0x12) == 0;
+
     internal static FileStream OpenSourceFile(SafeFileHandle root, string relative)
     {
         var parts = relative.Split('/');
