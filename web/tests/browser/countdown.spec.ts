@@ -70,7 +70,9 @@ test("expiry retains availability and permanently stops at zero", async ({
   await page.clock.fastForward(86400000);
   await expect(downloads).toHaveCount(0);
   await expect(
-    page.locator("a[href*='github.com'], a[download], [data-copy]"),
+    page.locator(
+      "a[href*='github.com']:not([href='https://github.com/Confluxor/confluxor']), a[download], [data-copy]",
+    ),
   ).toHaveCount(0);
   await expect(page.locator("[data-resource=downloads]")).toContainText(
     "Coming Soon",

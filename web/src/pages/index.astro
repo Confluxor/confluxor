@@ -1,4 +1,5 @@
 ---
+import PreRelease from "../components/PreRelease.astro";
 import Availability from "../components/Availability.astro";
 import Countdown from "../components/Countdown.astro";
 import ExecutionDiagram from "../components/ExecutionDiagram.astro";
@@ -51,12 +52,9 @@ const highlights = [
           <a class="button" href={href("architecture/")}>
             View architecture
           </a>
-          {(privatePreview || released) && (
-            <a class="text-action" href={publication.repository} rel="external">
-              {publication.indexable ? "View source" : "View private source"}{" "}
-              <Sign id="external" />
-            </a>
-          )}
+          <a class="text-action" href={publication.repository} rel="external">
+            Public source on GitHub <Sign id="external" />
+          </a>
         </div>
       </div>
       <div class="execution-panel">
@@ -69,6 +67,15 @@ const highlights = [
           <Countdown />
         )}
       </div>
+    </section>
+    <PreRelease />
+    <section class="actions" aria-label="Setup guides">
+      <a class="button primary" href={href("installation/#local")}>
+        Configure locally <Sign id="arrow" />
+      </a>
+      <a class="button" href={href("installation/#cloud")}>
+        Cloud configuration · Coming soon
+      </a>
     </section>
     <div class="highlights">
       {highlights.map(([icon, title, copy]) => (
@@ -111,7 +118,7 @@ const highlights = [
       </header>
       <Diagram
         id="workflow"
-        alt="Work passes through authorisation, reservation and execution before verification, review and evidence. Clarification can pause a dependent step."
+        alt="Build seals the source and policy, creates a candidate, then runs independent review and final checks. Permitted revisions repeat review. Exact approval gates a draft PR. Merge is separate."
       />
       <ol class="steps">
         {workflow.map(([title, text]) => (
@@ -163,8 +170,8 @@ const highlights = [
           <>
             <h2>Get started from source</h2>
             <p>
-              Engineers with checkout access can validate a configuration
-              without acquiring provider or database resources.{" "}
+              Anyone can validate a configuration without acquiring provider or
+              database resources.{" "}
               {publication.indexable
                 ? "Use the installation guide for approved release channels."
                 : "Public installation channels are listed on the installation page."}
@@ -183,9 +190,9 @@ const highlights = [
       <div>
         <h2>Confluxor Public License 1.1</h2>
         <p>
-          Confluxor V1.0 uses a source-available licence with Apache 2.0 base terms,
-          eligibility and competing-use conditions. See releases for public source
-          and download availability.
+          Confluxor V1.0 uses a source-available licence with Apache 2.0 base
+          terms, eligibility and competing-use conditions. See releases for
+          public source and download availability.
         </p>
         <a href={href("contributing/")}>Licence and contributions</a>
       </div>
