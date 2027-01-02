@@ -83,23 +83,25 @@ variable "notification_email" {
 }
 variable "deployment" {
   type = object({
-    owner_actor_id    = string
-    repository_id     = string
-    repository_name   = optional(string, "orchestrix")
-    controller_branch = string
-    controller_sha    = string
+    owner_actor_id      = string
+    repository_owner_id = string
+    repository_id       = string
+    repository_name     = string
+    controller_branch   = string
+    controller_sha      = string
   })
   description = "Enable the narrowly scoped publishing role only after review of the exact workflow commit and GitHub OIDC subject customization."
   default     = null
   validation {
     condition = var.deployment == null ? true : (
-      can(regex("^[1-9][0-9]*$", var.deployment.owner_actor_id)) &&
-      can(regex("^[1-9][0-9]*$", var.deployment.repository_id)) &&
-      contains(["orchestrix", "confluxor"], var.deployment.repository_name) &&
+      var.deployment.owner_actor_id == "635129" &&
+      var.deployment.repository_owner_id == "373548068" &&
+      var.deployment.repository_id == "1481393647" &&
+      var.deployment.repository_name == "confluxor" &&
       var.deployment.controller_branch == "main" &&
       can(regex("^[0-9a-f]{40}$", var.deployment.controller_sha))
     )
-    error_message = "Supply an exact numeric owner actor ID, main, and the full lowercase reusable workflow commit."
+    error_message = "Supply the approved Confluxor organisation, repository and publisher IDs, main and the full reusable workflow commit."
   }
 }
 

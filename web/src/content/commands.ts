@@ -7,7 +7,7 @@ export const commands = {
   },
   worker: {
     title: "Start the reference heartbeat worker",
-    code: "dotnet restore src/Orchestrix.Worker\nDOTNET_hostBuilder__reloadConfigOnChange=false dotnet run --project src/Orchestrix.Worker --no-restore --no-launch-profile",
+    code: "dotnet restore src/Confluxor.Worker\nDOTNET_hostBuilder__reloadConfigOnChange=false dotnet run --project src/Confluxor.Worker --no-restore --no-launch-profile",
     claim: "source",
     where: "Repository root · Bash",
   },
@@ -33,25 +33,25 @@ export const commands = {
     title: "Select a workspace and start Analyze",
     code: "workspace WORKSPACE_UUID\ntask list\nrun start TASK_UUID RUN_UUID Analyze\nrun show TASK_UUID RUN_UUID\nrun graph TASK_UUID RUN_UUID\nquestions list",
     claim: "cli",
-    where: "Orchestrix session",
+    where: "Confluxor session",
   },
   observe: {
     title: "Inspect run and personal usage",
     code: "observe run TASK_UUID RUN_UUID\nbalance\nusage 2026-01-01T00:00:00Z 2026-01-08T00:00:00Z\nobserve self-financial 2026-01-01 2026-01-08",
     claim: "cli",
-    where: "Orchestrix session",
+    where: "Confluxor session",
   },
   recovery: {
     title: "Inspect unresolved settlements",
     code: "recovery list",
     claim: "cli",
-    where: "Orchestrix admin session",
+    where: "Confluxor admin session",
   },
   review: {
     title: "Inspect an exact candidate",
     code: "candidate show TASK_UUID RUN_UUID\ncandidate manifest TASK_UUID RUN_UUID",
     claim: "cli",
-    where: "Orchestrix session",
+    where: "Confluxor session",
   },
 } as const;
 
@@ -61,14 +61,14 @@ export const channels = [
     label: "Source checkout",
     title: "Developer source workflow",
     description:
-      "For engineers with repository access. These commands are documented for existing checkout workflows. They do not install a released package.",
+      "These commands are documented for existing checkout workflows. They do not install a released package.",
   },
   {
     id: "native",
     label: "Native packages",
     title: "Native installation",
     description:
-      "Native onboarding and package distribution are planned for V07. Supported platforms and package identifiers require release evidence.",
+      "Native packages are limited to approved installations. Supported platforms and package identifiers require release evidence.",
   },
   {
     id: "archive",

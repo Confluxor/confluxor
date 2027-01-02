@@ -21,8 +21,21 @@ test("public guides have canonical metadata and no private actions", async ({
       "index,follow",
     );
     await expect(
-      page.locator('a[href*="github.com"], a[download], [data-copy]'),
+      page.locator(
+        'a[href*="github.com"]:not([href="https://github.com/Confluxor/confluxor"]), a[download]',
+      ),
     ).toHaveCount(0);
+    await expect(
+      page.locator('footer a[href="https://github.com/Confluxor/confluxor"]'),
+    ).toBeVisible();
+    if (path === "installation/") {
+      await expect(
+        page
+          .locator("#local code")
+          .filter({ hasText: "python3 -I -B scripts/check-portable.py check" }),
+      ).toHaveCount(2);
+      await expect(page.locator("#cloud")).toContainText("Coming soon");
+    } else await expect(page.locator("[data-copy]")).toHaveCount(0);
   }
 });
 
@@ -32,7 +45,7 @@ test("public mobile installation status remains readable without activatable pla
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("installation/");
   const availability = page.getByRole("list", { name: "Public availability" });
-  await expect(availability.getByText("Coming Soon")).toHaveCount(6);
+  await expect(availability.getByText("Coming Soon")).toHaveCount(5);
   await expect(availability.locator("a,button,[tabindex]")).toHaveCount(0);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),

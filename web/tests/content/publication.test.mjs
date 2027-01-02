@@ -83,7 +83,7 @@ test("approved fixture builds static metadata and links under a GitHub Pages-sty
   }
 });
 
-test("pre-launch output is discoverable and every public resource remains closed", () => {
+test("pre-launch output is discoverable and only source and contributions are available", () => {
   const input = { ORCHESTRIX_PUBLICATION: "public-prelaunch" };
   const result = build(input);
   try {
@@ -110,7 +110,12 @@ test("pre-launch output is discoverable and every public resource remains closed
           new RegExp('<li data-resource="' + key + '"[^>]*>(.*?)</li>', "s"),
         );
         assert.ok(entry, page + "/" + key);
-        assert.match(entry[1], /Coming Soon/);
+        assert.match(
+          entry[1],
+          ["source", "contributing"].includes(key)
+            ? /Available/
+            : /Coming Soon/,
+        );
         assert.doesNotMatch(entry[1], /<(?:button|a)\b/);
       }
     }
@@ -194,10 +199,11 @@ test("pre-launch output is discoverable and every public resource remains closed
         path,
       );
     }
-    assert.doesNotMatch(
-      read("cli/index.html") + read("installation/index.html"),
-      /<pre\b|data-copy=/,
-    );
+    assert.doesNotMatch(read("cli/index.html"), /<pre\b|data-copy=/);
+    const setup = read("installation/index.html");
+    assert.equal(setup.match(/<pre\b/g)?.length, 4);
+    assert.match(setup, /python -I -B scripts\/check-portable.py check/);
+    assert.match(setup, /--profile practice prepare --rehearsal/);
     assert.match(
       read("robots.txt"),
       /Allow: \/\nSitemap: https:\/\/confluxor.io\/sitemap.xml/,

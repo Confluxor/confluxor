@@ -22,7 +22,7 @@ export const routes = [
   [
     "installation/",
     "Installation",
-    "Deployment options and the availability of Confluxor installation channels.",
+    "Check a local configuration on macOS, Linux or Windows, then explore a practice run on an approved Mac installation.",
   ],
   [
     "configuration/",

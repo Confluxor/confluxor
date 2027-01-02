@@ -56,6 +56,22 @@ def load_inputs(path, fields):
         return {key: value for key, value in data.items() if value is not None}
 
 
+def validate_deployment(deployment):
+    # The manual publisher is a person. Ownership of this repository belongs to an organisation.
+    identity = {
+        "owner_actor_id": "635129",
+        "repository_owner_id": "373548068",
+        "repository_id": "1481393647",
+        "repository_name": "confluxor",
+        "controller_branch": "main",
+    }
+    if (not isinstance(deployment, dict) or deployment.keys() != identity.keys() | {"controller_sha"}
+            or any(deployment[key] != value for key, value in identity.items())
+            or not isinstance(deployment["controller_sha"], str)
+            or not re.fullmatch(r"[0-9a-f]{40}", deployment["controller_sha"])):
+        raise ValueError("Check deployment identity and the approved website-delivery.yml commit.")
+
+
 def validate_inputs(root_name, vars_path, aws_account, region):
     if (root_name not in REQUIRED or not re.fullmatch(r"[0-9]{12}", aws_account)
             or aws_account == "0"*12 or region != "eu-west-2"):
@@ -113,11 +129,7 @@ def validate_inputs(root_name, vars_path, aws_account, region):
     require(data.get("create_github_oidc_provider", False) is False, "create_github_oidc_provider")
     deployment = data.get("deployment")
     if deployment is not None:
-        patterns = {"owner_actor_id": r"[1-9][0-9]*", "repository_id": r"[1-9][0-9]*",
-                    "controller_branch": r"main", "controller_sha": r"[0-9a-f]{40}"}
-        require(isinstance(deployment, dict) and patterns.keys() <= deployment.keys() <= patterns.keys() | {"repository_name"}
-                and deployment.get("repository_name", "orchestrix") in ("orchestrix", "confluxor")
-                and all(matches(pattern, deployment[key]) for key, pattern in patterns.items()), "deployment")
+        validate_deployment(deployment)
     return data
 
 
