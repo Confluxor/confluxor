@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -13,6 +14,34 @@ internal static class PersonalSubscriptionTransport
     /// configured timeout, so the managed permit deadline still ends a send first.</summary>
     internal static Func<Uri, string, HttpMessageHandler> Load(string directory, string pin, Uri endpoint, int maximumResponseBytes,
         int transferSeconds, int maximumRequestBytes)
+    {
+        var (transport, trust, revocations) = Read(directory, pin, endpoint);
+        // Refuse at load, not at the first send, when the library cannot apply the configured bound.
+        transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds, maximumRequestBytes).Dispose();
+        return (request, policy) => request == endpoint && policy == "tls13"
+            ? transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds, maximumRequestBytes)
+            : throw new InvalidOperationException("The request is outside the selected subscription transport.");
+    }
+
+    /// <summary>The same pinned transport, for a sender that gets each open connection from the guard. The handler owns
+    /// the connection.</summary>
+    internal static Func<Socket, Uri, HttpMessageHandler> LoadConnected(string directory, string pin, Uri endpoint, int maximumResponseBytes,
+        int transferSeconds, int maximumRequestBytes)
+    {
+        var (transport, trust, revocations) = Read(directory, pin, endpoint);
+        transport.RequireConnectionSupport();
+        // The same bounds are refused at load, as above.
+        transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds, maximumRequestBytes).Dispose();
+        return (connection, request) =>
+        {
+            if (request == endpoint)
+                return transport.HandlerOverConnection(connection, uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds, maximumRequestBytes);
+            connection.Dispose();
+            throw new InvalidOperationException("The request is outside the selected subscription transport.");
+        };
+    }
+
+    private static (HybridCurlTransport Transport, byte[] Trust, byte[] Revocations) Read(string directory, string pin, Uri endpoint)
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
@@ -37,10 +66,6 @@ internal static class PersonalSubscriptionTransport
             selection.RevocationsSha256, 8 * 1024 * 1024);
         var transport = HybridCurlTransport.Load(Path.Combine(root, "bridge.dylib"), selection.LibrarySha256);
         transport.RequireRevocationSupport();
-        // Refuse at load, not at the first send, when the library cannot apply the configured bound.
-        transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds, maximumRequestBytes).Dispose();
-        return (request, policy) => request == endpoint && policy == "tls13"
-            ? transport.HandlerWithRevocation(uri => uri == endpoint, trust, revocations, maximumResponseBytes, transferSeconds, maximumRequestBytes)
-            : throw new InvalidOperationException("The request is outside the selected subscription transport.");
+        return (transport, trust, revocations);
     }
 }

@@ -22,11 +22,19 @@ internal static class PersonalProviderEnrollment
     }
 
     [SupportedOSPlatform("macos")]
-    internal static int Run(string receiver, string receiverPin, string inventoryPin, string selectionPin)
+    internal static int Run(string receiver, string receiverPin, string inventoryPin, string selectionPin) =>
+        Run(() => Enroll(receiver, receiverPin, inventoryPin, selectionPin, TimeProvider.System));
+
+    /// <summary>Enrols the Worker for a sender under its own account. The arguments name the installer's route file.</summary>
+    [SupportedOSPlatform("macos")]
+    internal static int RunGuarded(string routeFile, string receiverPin, string inventoryPin, string selectionPin) =>
+        Run(() => EnrollGuarded(routeFile, receiverPin, inventoryPin, selectionPin));
+
+    private static int Run(Func<string> enroll)
     {
         try
         {
-            var pin = Enroll(receiver, receiverPin, inventoryPin, selectionPin, TimeProvider.System);
+            var pin = enroll();
             Console.WriteLine(pin);
             return 0;
         }
@@ -52,7 +60,39 @@ internal static class PersonalProviderEnrollment
         var engineering = Path.Combine(home, ".confluxor-local-profiles", profile, "profile", "engineering");
         if (receiver != Path.Combine(engineering, "senders", "subscription") || !installation.MatchesInstallation(home, receiver))
             throw Refused();
+        return Enroll(installation, profile, engineering, receiverPin, inventoryPin, selectionPin, () =>
+        {
+            var gateway = selection.LoadQualification();
+            selection.RequirePrivateFiles(gateway);
+            return gateway;
+        }, () => DedicatedProviderSender.Read(selection.DirectoryHandle, "handoff-token.sha256", 32), requireCurrent: true);
+    }
 
+    /// <summary>The Worker cannot open the sender's folder on this route, so the installer's route file names the settings,
+    /// the certificate and the token that belong together. This only ties the Worker's token to the route and starts no
+    /// call, so it needs no current proof.</summary>
+    [SupportedOSPlatform("macos")]
+    internal static string EnrollGuarded(string routeFile, string receiverPin, string inventoryPin, string selectionPin, uint installer = 0)
+    {
+        receiverPin = NormalizePin(receiverPin);
+        inventoryPin = NormalizePin(inventoryPin);
+        selectionPin = NormalizePin(selectionPin);
+        var route = PersonalSenderRoute.Load(routeFile, installer);
+        if (route.Installation is not { Profile: { } profile } installation || route.Sender.WorkerUid != PosixPrivateStorage.User ||
+            route.EnrolledReceiverSettingsSha256 != receiverPin)
+            throw Refused();
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var engineering = Path.Combine(home, ".confluxor-local-profiles", profile, "profile", "engineering");
+        if (!installation.MatchesInstallation(home, Path.Combine(engineering, "senders", "subscription"))) throw Refused();
+        return Enroll(installation, profile, engineering, receiverPin, inventoryPin, selectionPin,
+            () => new PersonalProofSource(route, TimeProvider.System).Open(route.StableRoute, null),
+            () => Convert.FromHexString(route.HandoffTokenSha256), requireCurrent: false);
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static string Enroll(PersonalSenderInstallation installation, string profile, string engineering, string receiverPin,
+        string inventoryPin, string selectionPin, Func<QualifiedGateway> receiver, Func<byte[]> handoffTokenSha256, bool requireCurrent)
+    {
         using var engineeringRoot = PosixPrivateStorage.OpenDirectory(engineering);
         PosixPrivateStorage.RequireExclusiveAcl(engineeringRoot);
         var closed = DedicatedProviderSender.Read(engineeringRoot, "selection.json", 8192);
@@ -83,8 +123,7 @@ internal static class PersonalProviderEnrollment
             ProviderEpochCredentials.ReadManifest(inventory) is not { Routes: [var entry] })
             throw Refused();
 
-        var gateway = selection.LoadQualification();
-        selection.RequirePrivateFiles(gateway);
+        var gateway = receiver();
         if (!gateway.InstallationCatalogueQualification || gateway.Route.ProviderId != entry.Provider ||
             gateway.Route.Model != entry.Model || gateway.CredentialVariable != entry.Binding)
             throw Refused();
@@ -94,9 +133,9 @@ internal static class PersonalProviderEnrollment
         ProviderCredentialVersion.Verify(custody, entry.CredentialVersion, entry.Commitment, entry.Provider, entry.Binding);
         var credential = JsonSerializer.Deserialize<GatewayInferenceProvider.Credential>(
             ProviderCredentialVersion.Open(custody, entry.CredentialVersion, entry.Commitment), QualifiedGateway.Json);
-        var expected = DedicatedProviderSender.Read(selection.DirectoryHandle, "handoff-token.sha256", 32);
+        var expected = handoffTokenSha256();
         if (credential is null || !CryptographicOperations.FixedTimeEquals(expected,
-            SHA256.HashData(Encoding.ASCII.GetBytes(credential.Token))) || !gateway.ModelQualificationCurrent)
+            SHA256.HashData(Encoding.ASCII.GetBytes(credential.Token))) || requireCurrent && !gateway.ModelQualificationCurrent)
             throw Refused();
 
         using var stillSelected = PosixPrivateStorage.OpenDirectory(enrollmentRoot);
