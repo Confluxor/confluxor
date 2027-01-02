@@ -13,8 +13,8 @@ namespace Confluxor.Worker.Inference;
 /// Build, the grant and the credential epoch stay in the Worker and in Core.
 /// </summary>
 [UnsupportedOSPlatform("windows")]
-internal sealed class PersonalProofRenewal(PersonalSenderRoute route, PersonalGuardProofs guard, TimeProvider clock,
-    Func<TimeSpan, CancellationToken, Task>? wait = null)
+internal sealed class PersonalProofRenewal(PersonalSenderRoute route, PersonalGuardProofs guard, PersonalGuardSignIn status,
+    TimeProvider clock, Func<TimeSpan, CancellationToken, Task>? wait = null)
 {
     /// <summary>How much of a general proof a call needs before it starts. A longer call gets new proofs while it runs.</summary>
     internal static readonly TimeSpan LaunchFloor = TimeSpan.FromSeconds(40);
@@ -32,6 +32,8 @@ internal sealed class PersonalProofRenewal(PersonalSenderRoute route, PersonalGu
     internal const string ServiceFileVariable = "CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_SENDER_SERVICE_FILE";
 
     private readonly Func<TimeSpan, CancellationToken, Task> wait = wait ?? ((delay, token) => Task.Delay(delay, token));
+
+    private readonly PersonalGuardSignIn signIn = status;
 
     internal SenderProofTrust Trust => route.Trust;
 
@@ -64,7 +66,8 @@ internal sealed class PersonalProofRenewal(PersonalSenderRoute route, PersonalGu
         if (Mismatch(service, route, user) is { } reason)
             throw Invalid("The guard's settings in " + (source ?? "the installed file") + " name another " + reason +
                 " than the personal sender route.");
-        return new(route, new PersonalGuardProofs(service.GuardSocket, service.GuardUserId), clock);
+        return new(route, new PersonalGuardProofs(service.GuardSocket, service.GuardUserId),
+            new PersonalGuardSignIn(new PersonalGuardClient(service), activationPending: false), clock);
     }
 
     /// <summary>Which part of the guard's settings differs from the route, or null when they describe one installation.
@@ -144,25 +147,31 @@ internal sealed class PersonalProofRenewal(PersonalSenderRoute route, PersonalGu
         proofs.LastConfirmedUtc is { } confirmed &&
         clock.GetUtcNow() + duration <= confirmed.AddMilliseconds(SenderProof.MaximumConfirmationAgeMs);
 
-    // The guard answers every renewal it will not explain with the same word, so the reason comes from its status.
+    // The guard answers every renewal it will not explain with the same word, so the reason comes from the status the
+    // portal shows. One reader for both: PersonalGuardSignIn.ReadAsync.
     private async Task ExplainAsync(TimeSpan duration, CancellationToken token)
     {
-        PersonalGuardProofs.Status status;
-        try { status = await guard.StatusAsync(token); }
-        catch (Exception error) when (error is PersonalGuardProofRefusal or IOException or SocketException or UnauthorizedAccessException)
+        ProviderSignInStatus status;
+        try { status = await signIn.ReadAsync(token); }
+        catch (Exception error) when (error is IOException or SocketException or UnauthorizedAccessException)
+        {
+            Pause(new(RenewalPending.Guard, null));
+            return;
+        }
+        if (!status.Valid)
         {
             Pause(new(RenewalPending.Guard, null));
             return;
         }
         var pending = status.State switch
         {
-            PersonalGuardProofs.Status.ConfirmationNeeded => new RenewalPending(RenewalPending.Confirmation, status.ConfirmsUntil),
+            PersonalGuardProofs.Status.ConfirmationNeeded => new RenewalPending(RenewalPending.Confirmation, status.ConfirmByUtc),
             PersonalGuardProofs.Status.SignInNeeded or PersonalGuardProofs.Status.SignedOut or PersonalGuardProofs.Status.SigningOut =>
-                new RenewalPending(RenewalPending.SignIn, status.ConfirmsUntil),
+                new RenewalPending(RenewalPending.SignIn, status.ConfirmByUtc),
             // The confirmation still counts, but not for long enough: the owner has to confirm again before this call.
-            PersonalGuardProofs.Status.SignedIn when status.ConfirmsUntil is { } until && clock.GetUtcNow() + duration > until =>
+            PersonalGuardProofs.Status.SignedIn when status.ConfirmByUtc is { } until && clock.GetUtcNow() + duration > until =>
                 new RenewalPending(RenewalPending.Confirmation, until),
-            _ => new RenewalPending(RenewalPending.Guard, status.ConfirmsUntil)
+            _ => new RenewalPending(RenewalPending.Guard, status.ConfirmByUtc)
         };
         if (Pending?.Reason != pending.Reason)
             Console.Error.WriteLine(FormattableString.Invariant($"Personal proof renewal: {pending.Reason}") +
@@ -260,11 +269,16 @@ internal sealed class PersonalCallAuthority : IDisposable
 
     private async Task KeepAsync(Action lost)
     {
+        var last = clock.GetUtcNow();
         try
         {
             while (!stopping.IsCancellationRequested)
             {
                 await renewal.WaitAsync(stopping.Token);
+                // A wait that returns without any time passing must not turn this into a busy loop that starves the
+                // threads the send needs.
+                if (clock.GetUtcNow() <= last) await Task.Yield();
+                last = clock.GetUtcNow();
                 if (!await LookAsync(stopping.Token)) { lost(); return; }
             }
         }

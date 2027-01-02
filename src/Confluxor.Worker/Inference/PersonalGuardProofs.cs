@@ -60,33 +60,14 @@ internal sealed class PersonalGuardProofs(string socketPath, uint guardUser, Tim
     }
 
     /// <summary>
-    /// What the guard says about the sign-in and the owner's confirmation. The guard answers every renewal it will not
-    /// explain with the same word, so this is how the Worker tells "the owner has to confirm" from "something is wrong".
+    /// The words the guard's status uses for the sign-in, as its portal writes them. The Worker reads the status through
+    /// <see cref="PersonalGuardSignIn"/>, which is the one reader of it; this class only asks for proofs and announces
+    /// calls, so a pause is named from the same status the portal shows.
     /// </summary>
-    internal sealed record Status(string Revision, string State, long? ConfirmBy = null, JsonElement? Attempt = null,
-        JsonElement? LastAttempt = null, string? RemoteSignOut = null)
+    internal static class Status
     {
         internal const string SignedOut = "signed-out", SignedIn = "signed-in", ConfirmationNeeded = "confirmation-needed",
             SignInNeeded = "sign-in-needed", SigningOut = "signing-out";
-        internal static readonly string[] States = [SignedOut, SignedIn, ConfirmationNeeded, SignInNeeded, SigningOut];
-
-        /// <summary>Until when the owner's confirmation counts, or null when there is none.</summary>
-        internal DateTimeOffset? ConfirmsUntil => ConfirmBy is { } at and > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null;
-    }
-
-    /// <summary>The guard's present state. It holds no token and no file path, so it is safe to read before a pause.</summary>
-    internal async Task<Status> StatusAsync(CancellationToken token)
-    {
-        var (connection, details) = await AskAsync(new(1, "chatgpt", "status"), token);
-        connection.Dispose();
-        try
-        {
-            if (details.ValueKind == JsonValueKind.Object && details.Deserialize<Status>(Json) is
-                    { Revision.Length: 64, State.Length: > 0 } status && Status.States.Contains(status.State, StringComparer.Ordinal))
-                return status;
-        }
-        catch (JsonException) { }
-        throw new PersonalGuardProofRefusal(PersonalGuardProofRefusal.InvalidAnswer);
     }
 
     /// <summary>Asks for a proof. Without a dispatch it is general, and a call may start with it. With one, it continues

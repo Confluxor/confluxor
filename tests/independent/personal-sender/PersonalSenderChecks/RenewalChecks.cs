@@ -80,7 +80,7 @@ internal static class RenewalChecks
             var guard = await Guard();
             var proofs = new PersonalProofSource(route, clock);
             var waits = new Recorder();
-            var renewal = new PersonalProofRenewal(route, guard.Client(), clock, waits.Wait);
+            var renewal = new PersonalProofRenewal(route, guard.Client(), guard.SignIn(), clock, waits.Wait);
             return (guard, proofs, renewal, waits);
         }
 
@@ -305,7 +305,7 @@ internal static class RenewalChecks
             await using var _g = guard;
             await renewal.EnsureLaunchWindowAsync(proofs, TimeSpan.FromSeconds(120), default);
             var ticks = new Ticker();
-            var moving = new PersonalProofRenewal(route, guard.Client(), clock, ticks.Wait);
+            var moving = new PersonalProofRenewal(route, guard.Client(), guard.SignIn(), clock, ticks.Wait);
             using var call = await moving.OpenCallAsync(proofs, Permit(deadline: origin.AddSeconds(900)), () => true, default);
             var lost = false;
             call.Start(() => lost = true);
@@ -422,9 +422,10 @@ internal static class RenewalChecks
 
         await checks.Check("the Worker announces the call before it is sent, with its dispatch, permit hash and deadline", async () =>
         {
-            var (guard, proofs, renewal, _) = await World();
+            var (guard, proofs, _, _) = await World();
             await using var _g = guard;
             proofs.Accept(guard.General());
+            var renewal = Await(guard);
             var (seen, dispatch) = (0, Guid.NewGuid());
             var (result, _) = await Send(proofs, renewal, (request, _) =>
             {
@@ -441,9 +442,10 @@ internal static class RenewalChecks
         });
         await checks.Check("a refused announcement sends nothing and leaves the permit unused", async () =>
         {
-            var (guard, proofs, renewal, _) = await World();
+            var (guard, proofs, _, _) = await World();
             await using var _g = guard;
             proofs.Accept(guard.General());
+            var renewal = Await(guard);
             guard.Refuse("not-permitted");
             var sent = false;
             var (result, _) = await Send(proofs, renewal, (_, _) => { sent = true; return Task.CompletedTask; }, Guid.NewGuid());
@@ -455,7 +457,7 @@ internal static class RenewalChecks
             await using var _g = guard;
             proofs.Accept(guard.General());
             var started = new TaskCompletionSource();
-            var keeping = new PersonalProofRenewal(route, guard.Client(), clock, (_, token) => started.Task.WaitAsync(token));
+            var keeping = new PersonalProofRenewal(route, guard.Client(), guard.SignIn(), clock, (_, token) => started.Task.WaitAsync(token));
             var lost = false;
             var (result, _) = await Send(proofs, keeping, async (_, token) =>
             {
@@ -473,7 +475,7 @@ internal static class RenewalChecks
             Reset();
             await using var guard = new StandIn(checks, guardKey, route, () => clock.Now) { Silent = true };
             var proofs = new PersonalProofSource(route, clock);
-            var renewal = new PersonalProofRenewal(route, guard.Client(TimeSpan.FromSeconds(5)), clock, new Recorder().Wait);
+            var renewal = new PersonalProofRenewal(route, guard.Client(TimeSpan.FromSeconds(5)), guard.SignIn(), clock, new Recorder().Wait);
             using var build = new CancellationTokenSource();
             var asking = renewal.EnsureLaunchWindowAsync(proofs, TimeSpan.FromSeconds(120), build.Token);
             build.CancelAfter(TimeSpan.FromMilliseconds(50));
@@ -484,6 +486,9 @@ internal static class RenewalChecks
             }
             catch (OperationCanceledException) { }
         });
+
+        PersonalProofRenewal Await(StandIn guard) => new(route, guard.Client(), guard.SignIn(), clock,
+            (_, token) => Task.Delay(Timeout.Infinite, token));
 
         async Task<(ExecutionResult Result, Guid Dispatch)> Send(PersonalProofSource proofs, PersonalProofRenewal renewal,
             Func<HttpRequestMessage, CancellationToken, Task> see, Guid dispatch, Func<bool>? current = null)
@@ -562,6 +567,9 @@ internal static class RenewalChecks
         private int asks, generalProofs, callProofs, announcements;
         private SenderProof.Call? announced;
         private string? refuse, statusRefuse;
+        // The two requests the guard remembers, so its status names a real open one and a real finished one.
+        private static readonly Guid OpenConfirmation = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        private static readonly Guid LastSignIn = Guid.Parse("22222222-2222-2222-2222-222222222222");
         private byte[]? answer;
         private int statusAsks;
 
@@ -592,6 +600,9 @@ internal static class RenewalChecks
         internal IReadOnlyList<DateTimeOffset> AskedAt { get { lock (gate) return [.. askedAt]; } }
 
         internal PersonalGuardProofs Client(TimeSpan? askLimit = null) => new(SocketPath, PosixPrivateStorage.User, askLimit);
+
+        /// <summary>The portal's reader of the same socket, which is the one the Worker uses to name a pause.</summary>
+        internal PersonalGuardSignIn SignIn() => new(new PersonalGuardClient(SocketPath, PosixPrivateStorage.User), activationPending: false);
 
         /// <summary>Refuses every request from now on, with one of the guard's own words.</summary>
         internal void Refuse(string reason) { lock (gate) refuse = reason; }
@@ -702,7 +713,8 @@ internal static class RenewalChecks
 
         private static string Refused(string reason) => JsonSerializer.Serialize(new { version = 1, refused = reason });
 
-        // The guard's status: its state, and until when the confirmation counts when there is a sign-in.
+        // The guard's status, with every field the real guard sends: the portal's reader parses all of them, and the
+        // Worker names a pause from that same reader.
         private string Status()
         {
             lock (gate)
@@ -711,10 +723,17 @@ internal static class RenewalChecks
                 if (statusRefuse is { } reason) return Refused(reason);
             }
             var confirmed = ConfirmedUnixMs ?? now().AddMilliseconds(-1000).ToUnixTimeMilliseconds();
-            return State == PersonalGuardProofs.Status.SignedIn
-                ? JsonSerializer.Serialize(new { version = 1, details = new { revision = Hex('a'), state = State,
-                    confirmBy = confirmed + SenderProof.MaximumConfirmationAgeMs } })
-                : JsonSerializer.Serialize(new { version = 1, details = new { revision = Hex('a'), state = State } });
+            return JsonSerializer.Serialize(new { version = 1, details = new
+            {
+                revision = new string('a', 64),
+                state = State,
+                confirmBy = State == PersonalGuardProofs.Status.SignedIn
+                    ? confirmed + SenderProof.MaximumConfirmationAgeMs : (long?)null,
+                attempt = new { kind = "confirm", operation = OpenConfirmation,
+                    deadline = now().AddMinutes(3).ToUnixTimeMilliseconds() },
+                lastAttempt = new { kind = "sign-in", operation = LastSignIn, result = "completed" },
+                remoteSignOut = (string?)null
+            } });
         }
 
         public async ValueTask DisposeAsync()

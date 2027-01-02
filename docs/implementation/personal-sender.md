@@ -132,8 +132,12 @@ Worker stops at start instead of asking another installation's guard for proofs.
 A call may start only while its whole length fits before the owner's 30-day confirmation ends, even when the proof
 itself is still valid, so a Build pauses before the next call and keeps its work. The guard answers every renewal it
 will not explain with `unavailable`, so the Worker reads its `status` to name the reason: `confirmation-needed` or
-`sign-in-needed` (`PersonalProofRenewal.Pending`). The owner is told to confirm only near the end of the stage's normal
-waiting time, so that he is asked once (`PersonalProofRenewal.PromptWithin`).
+`sign-in-needed` (`PersonalProofRenewal.Pending`). That read is `PersonalGuardSignIn.ReadAsync`, the same reader the
+portal uses, so there is one reader of the guard's status and not two. The notice to the owner fires as soon as a pause
+begins and once for that pause (`PersonalProofRenewal.TakeNotice`): the Build only retries within the stage's waiting
+time, so a late notice could leave too little time to confirm. The two shapes of one pause - `confirmation-needed`, or
+`signed-in` while the call no longer fits before `confirmBy` - are one pause, and the guard's `revision` is not used to
+tell them apart.
 
 Known limit: recovering an accepted author call reads the sender's permit ledger directly. The Worker cannot read the ledger of another account, so that recovery is refused for this route.
 
