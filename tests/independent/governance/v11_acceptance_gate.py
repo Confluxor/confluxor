@@ -172,7 +172,9 @@ class AcceptanceGateTests(unittest.TestCase):
             names.extend(f"Level 3 integration ({i})" for i in range(16))
             names.extend(f"Level 3 qualified journeys ({i})" for i in range(8))
             names.extend(f"Orchestrix portable host ({os})" for os in
-                         ("macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"))
+                         ("macos-15", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"))
+            if getattr(self, "omit_arm", False):
+                names.remove("Orchestrix portable host (macos-15)")
             return wire({"total_count": len(names), "jobs": [
                 {"name": name, "head_sha": self.run_sha, "run_id": 987, "run_attempt": 1,
                  "status": "completed", "conclusion": self.job_status if i == 6 else "success"}
@@ -361,6 +363,10 @@ class AcceptanceGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hosted qualification"):
             self.check("release")
         self.run_sha = self.candidate[0]
+        self.omit_arm = True
+        with self.assertRaisesRegex(ValueError, "qualification jobs"):
+            self.check("release")
+        self.omit_arm = False
         for status in ("skipped", "cancelled", "failure"):
             self.job_status = status
             with self.assertRaisesRegex(ValueError, "qualification jobs"):

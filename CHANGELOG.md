@@ -1,5 +1,7 @@
 # Changelog
 
+- Require the native AT09 assertion on Apple Silicon and retain Intel diagnostics on the nightly schedule (#7).
+
 - Answer "in progress" for a Build that another worker continues. `execute` returned 422 when
   the background worker had claimed the Build or one of its steps first, and 404 when it did so
   after the request had read the Build. Both now return 202 and the current state. A refusal is
