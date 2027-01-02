@@ -1,5 +1,7 @@
 # Changelog
 
+- Connect the Worker's ChatGPT sign-in API to the credential guard for status, sign-in, confirm, cancel and sign-out (Issue #45). It is used only when the installer's sender service settings are named, which no installer does yet. `installation-grants prepare-provider-sign-in` adds the owner's two sign-in permissions to the grant declaration, so that nobody edits it by hand.
+
 - Require the native AT09 assertion on Apple Silicon and retain Intel diagnostics on the nightly schedule (#7).
 
 - Answer "in progress" for a Build that another worker continues. `execute` returned 422 when

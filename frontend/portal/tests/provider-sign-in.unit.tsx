@@ -11,7 +11,7 @@ const manage = 'installation.providers.sign-in.manage';
 const route = '/api/v1/platform/providers/sign-in';
 const later = '2026-12-28T18:00:00Z';
 const signedIn = { version: 1, revision: 'a'.repeat(64), state: 'signed-in', confirmByUtc: later, attempt: null, lastAttempt: null,
-  remoteSignOut: null };
+  remoteSignOut: null, activationPending: false };
 const signedOut = { ...signedIn, state: 'signed-out', confirmByUtc: null };
 const opened = { ...signedOut, revision: 'b'.repeat(64), attempt: { kind: 'sign-in', operation: attempt, expiresAtUtc: later } };
 const cap = (grants: string[], changed?: string) => ({ principal: actor, identityKind: 'user', authorizationVersion: 1, workspace: null,
@@ -65,6 +65,13 @@ it.each([
   expect(screen.queryByRole('button', { name: 'Confirm account limits' }) !== null).toBe(confirm);
   expect(screen.queryByRole('button', { name: 'Sign out' }) !== null).toBe(signOut);
   expect(screen.queryByRole('button', { name: 'Cancel sign-in' })).toBeNull();
+});
+
+it('does not offer the subscription before the sender is activated', async () => {
+  admin({ status: { ...signedIn, activationPending: true } });
+  await screen.findByText('Waiting for activation', { selector: '.badge' });
+  expect(screen.queryByText('This installation can use the ChatGPT subscription.')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
 });
 
 it('shows the status without any action to a reader', async () => {
@@ -210,7 +217,7 @@ it('does not show fields that the status should not carry', async () => {
 });
 
 it.each([{ version: 2 }, { revision: 'A'.repeat(64) }, { revision: null }, { state: 'toString' }, { confirmByUtc: 'soon' },
-  { state: 'signed-out' }, { state: 'expired' }, { remoteSignOut: 'confirmed' }, { remoteSignOut: 'unconfirmed' }, { remoteSignOut: undefined },
+  { state: 'signed-out' }, { state: 'expired' }, { remoteSignOut: 'confirmed' }, { remoteSignOut: 'unconfirmed' }, { remoteSignOut: undefined }, { activationPending: undefined },
   { state: 'signed-out', confirmByUtc: null, remoteSignOut: 'unknown' }, { attempt: undefined }, { attempt: { kind: 'sign-in', operation: 'x', expiresAtUtc: later } },
   { attempt: { kind: 'sign-in', operation: attempt, expiresAtUtc: null } }, { state: 'signing-out', attempt: opened.attempt },
   { lastAttempt: { kind: 'sign-in', operation: attempt, result: 'renewed' } }, { lastAttempt: { kind: 'sign-in', result: 'failed' } },

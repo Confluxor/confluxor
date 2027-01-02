@@ -11,6 +11,11 @@ const states = {
   'sign-in-needed': ['Sign-in needed', 'The sign-in expired or was revoked. Sign in again to continue.'],
   'signing-out': ['Signing out', 'New calls are refused. Sign-out finishes when the sender has stopped and the credential is deleted.'],
 } as const;
+// Before activation the sign-in is stored but nothing can use it yet.
+const waiting = {
+  'signed-in': ['Waiting for activation', 'Signed in, but the ChatGPT sender is not set up yet, so no call can start.'],
+  'signing-out': ['Signing out', 'Sign-out finishes when the stored sign-in is deleted.'],
+} as const;
 const kinds = { 'sign-in': 'sign-in', confirm: 'confirmation' } as const;
 const results = {
   completed: 'completed',
@@ -26,8 +31,8 @@ const invalid = () => new ApiError(0, 'Provider sign-in status could not be veri
 const known = <T extends object>(names: T, value: unknown): value is keyof T => typeof value === 'string' && Object.hasOwn(names, value);
 
 export function signInStatus(raw: unknown) {
-  const { version, revision, state, confirmByUtc, attempt, lastAttempt, remoteSignOut } = record(raw);
-  if (version !== 1 || !digest(revision) || revision !== revision.toLowerCase() || !known(states, state) ||
+  const { version, revision, state, confirmByUtc, attempt, lastAttempt, remoteSignOut, activationPending } = record(raw);
+  if (version !== 1 || typeof activationPending !== 'boolean' || !digest(revision) || revision !== revision.toLowerCase() || !known(states, state) ||
       !(confirmByUtc === null || utcTimestamp(confirmByUtc) && state !== 'signed-out') ||
       !(remoteSignOut === null || (remoteSignOut === 'confirmed' || remoteSignOut === 'unconfirmed') &&
         (state === 'signed-out' || state === 'signing-out'))) throw invalid();
@@ -35,7 +40,7 @@ export function signInStatus(raw: unknown) {
   const last = lastAttempt === null ? null : record(lastAttempt);
   if (open && (!known(kinds, open.kind) || !uuid(open.operation) || !utcTimestamp(open.expiresAtUtc) || state === 'signing-out') ||
       last && (!known(kinds, last.kind) || !uuid(last.operation) || !known(results, last.result) || last.operation === open?.operation)) throw invalid();
-  return { revision, state, confirmByUtc, remoteSignOut,
+  return { revision, state, confirmByUtc, remoteSignOut, activationPending,
     attempt: open && { kind: open.kind as keyof typeof kinds, operation: open.operation as string, expiresAtUtc: open.expiresAtUtc as string },
     last: last && { kind: last.kind as keyof typeof kinds, result: last.result as keyof typeof results } };
 }
@@ -79,7 +84,8 @@ function SignInActions({ status, refetch }: { status?: Status; refetch: () => Pr
       {/* A new revision closes the question, so it never applies to a newer sign-in. */}
       {status.state !== 'signed-out' && status.state !== 'signing-out' && <Confirm key={status.revision} label="Sign out"
         disabled={effect.busy} action={() => submit('sign-out', status)}>
-        <p>The sender stops, active ChatGPT calls end, and new calls are refused until you sign in again.</p>
+        <p>{status.activationPending ? 'The stored sign-in is deleted. You will have to sign in again.' :
+          'The sender stops, active ChatGPT calls end, and new calls are refused until you sign in again.'}</p>
       </Confirm>}
     </div>}
     <Feedback pending={effect.busy} error={effect.error}/>
@@ -90,11 +96,13 @@ export function ProviderSignIn({ manage }: { manage: boolean }) {
   const view = useRead(route, signInStatus, { poll: 30_000 });
   if (accessDenied(view.error)) return null;
   const status = view.error ? undefined : view.data;
+  const shown = status && (status.activationPending && (status.state === 'signed-in' || status.state === 'signing-out') ?
+    waiting[status.state] : states[status.state]);
   return <Panel title="ChatGPT sign-in" actions={<Refresh query={view}>Refresh sign-in status</Refresh>}>
     <Feedback pending={view.isPending}/>
     {view.error && <p className="notice error" role="alert">The sign-in status is unavailable. This does not mean that ChatGPT is signed out.</p>}
     {status && <>
-      <p><Badge value={states[status.state][0]}/> {states[status.state][1]}</p>
+      <p><Badge value={shown![0]}/> {shown![1]}</p>
       {status.remoteSignOut === 'unconfirmed' && <p className="notice">OpenAI did not confirm that its session ended. Disconnect the app in ChatGPT Settings.</p>}
       {status.confirmByUtc && <Facts data={{ confirmAccountLimitsBy: status.confirmByUtc }}/>}
       {status.attempt ? <><p role="status">A {kinds[status.attempt.kind]} is open. Finish it on the computer that runs Confluxor.</p>

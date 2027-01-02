@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- One of the assembly names that the Worker already opens its internals to. -->
+    <AssemblyName>Confluxor.Workflows.Tests</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/Confluxor.Worker/Confluxor.Worker.csproj" />
+    <!-- Built with the checks and started by them as a separate process. -->
+    <ProjectReference Include="../GuardHost/GuardHost.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+</Project>
