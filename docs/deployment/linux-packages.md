@@ -78,8 +78,13 @@ sha256sum -c --ignore-missing SHA256SUMS
 `SHA256SUMS` also lists `Confluxor.Engineer.Cli.1.0.0.nupkg`, the tool package,
 which this page does not ask you to download. `--ignore-missing` skips the lines
 for files you do not have instead of failing on them; every line it does print
-must end in `OK`. If one does not, stop and ask for the files again. If you have
-every file the list names, `sha256sum -c SHA256SUMS` checks all of them and
+must end in `OK`. It also skips a file you do have but saved under another name,
+such as `confluxor-cli-1.0.0-linux-x64 (1).tar.gz`, even if that file is damaged,
+and the command still exits `0` when another listed file passes. Every file you
+are going to unpack or install must have its own `OK` line; if one is missing,
+rename the file to the name in the list and run the command again. If a line
+prints and does not end in `OK`, stop and ask for the files again. If you
+have every file the list names, `sha256sum -c SHA256SUMS` checks all of them and
 prints the same `OK` lines.
 
 `SHA256SUMS` detects a damaged or swapped file against the manifest you were
@@ -98,27 +103,32 @@ The `.deb` files are not in `SHA256SUMS`. The native package builder writes a
 separate list and manifest for them, `NATIVE-SHA256SUMS` and
 `native-packages.json`.
 
-If you have the whole native set — the `.deb` you are about to install, its
-receipt, `native-packages.json` and `NATIVE-SHA256SUMS` — put them in one folder
-and check every line:
+If you have the whole native set (both `.deb` files, both receipts,
+`native-packages.json` and `NATIVE-SHA256SUMS`), put them in one folder and check
+every line. The two receipts are the `<package>.deb.receipt.json` files the
+builder writes beside each package:
 
 ```bash
 sha256sum -c NATIVE-SHA256SUMS
 ```
 
-Every line must end in `OK`. If one does not, stop and do not install the
-package.
+This is the only set that passes the plain command, because the list names both
+packages and both receipts. Every line must end in `OK`. If one does not, stop
+and do not install the package.
 
-If you were given only the `.deb` files, which is what a download usually gives
-you, the plain command exits `1`: `NATIVE-SHA256SUMS` also lists each receipt and
-`native-packages.json`, which you do not have. Check the packages you do have,
-and the list skips the rest:
+If you have less than the whole set (a download usually gives you only the
+`.deb` files, and you may have one package with its receipt but not the other),
+the plain command exits `1`, because the list names files you do not have. Check
+the packages you do have, and the list skips the rest:
 
 ```bash
 sha256sum -c --ignore-missing NATIVE-SHA256SUMS
 ```
 
-Every line it prints must end in `OK`.
+Every package you are going to install must have its own `OK` line, and so must
+its receipt; a file saved under another name is skipped instead, and the command
+still exits `0` when another listed file passes. If a package's line is missing,
+rename the file to the name in the list and run the command again.
 
 Either way, compare the `sourceRevision` that `native-packages.json` records for
 that `.deb` with the revision you approved. If you do not have
@@ -232,7 +242,9 @@ accept either; nobody has tested that release.
 The runtime is the part that serves the management API and, in a build that
 includes it, the portal. It is separate from the client.
 
-From the archive:
+If you are still in the client folder from the steps above, leave it first with
+`cd ..`, because the runtime archive sits beside the client archive. From the
+archive:
 
 ```bash
 (umask 022; tar -xzf confluxor-runtime-1.0.0-linux-x64.tar.gz)
@@ -318,10 +330,15 @@ management host prints nothing, so the terminal looks stuck. Leave it running
 and check it from a second terminal.
 
 ```bash
+cd confluxor-runtime-1.0.0-linux-x64  # /usr/lib/confluxor/runtime after the .deb
 CONFLUXOR_MANAGEMENT_PROBE_CA_PEM="$HOME/confluxor-run/cert.pem" ./Confluxor.Worker ready; echo "exit $?"
 curl --cacert "$HOME/confluxor-run/cert.pem" -o /dev/null -w '%{http_code}\n' \
   https://127.0.0.1:8443/health/ready
 ```
+
+`ready` is a file in the runtime folder, so the second terminal has to be in that
+folder as well. From anywhere else the shell reports `ready` as not found, while
+the `curl` line still prints `200`.
 
 **Expected:** `exit 0`, then `200`. The start block exports
 `CONFLUXOR_MANAGEMENT_PROBE_CA_PEM` inside its own subshell, so a second terminal
@@ -338,8 +355,11 @@ publishing, and it does not sign you in.
 The portal is an optional build input, so a package may not contain it. If your
 runtime folder has a `console` folder, set
 `CONFLUXOR_MANAGEMENT_PORTAL=operations` instead of `disabled` in the block
-above, and point `CONFLUXOR_MANAGEMENT_CONSOLE_ASSETS` at that folder (for the
-`.deb`, `/usr/lib/confluxor/runtime/console`). Then open
+above, and point `CONFLUXOR_MANAGEMENT_CONSOLE_ASSETS` at that folder's absolute
+path: `/usr/lib/confluxor/runtime/console` for the `.deb`, or the full path of
+the unpacked folder's `console` folder for the archive. A relative path stops
+with `Management startup stage [console].`, the same message as the folder
+permissions case in Troubleshooting. Then open
 `https://127.0.0.1:8443/console/admin`.
 
 Your browser warns about the certificate because it is self-signed. Use
@@ -404,7 +424,7 @@ are. Delete those only if you want to lose them.
 | `Exec format error` when you run a binary | You unpacked the wrong architecture. `uname -m` against `linux-x64` or `linux-arm64`. |
 | `Confluxor.Worker manage` exits `2` with `The work-source TLS backend selection requires a macOS compatible work-source configuration.` | Do not set `CONFLUXOR_MANAGEMENT_WORK_SOURCE_TLS_BACKEND=platform` on Linux. Leave it unset. |
 | `Confluxor.Worker manage` exits `1` after `Management startup stage [stage].` | The stage in brackets names the step that failed. Read the line above it, and check that the certificate, key and state paths are absolute and that the state folder exists. |
-| `Management startup stage [console].` with the portal enabled | The runtime folder, or a folder above it, is group- or other-writable. Re-extract with `(umask 022; tar -xzf ...)`, or run `chmod -R go-w .` and `chmod go-w` on the parent folder. |
+| `Management startup stage [console].` with the portal enabled | `CONFLUXOR_MANAGEMENT_CONSOLE_ASSETS` is a relative path, or the runtime folder, or a folder above it, is group- or other-writable. Use the absolute path of the `console` folder, re-extract with `(umask 022; tar -xzf ...)`, or run `chmod -R go-w .` and `chmod go-w` on the parent folder. |
 | `ready` exits `1` while the Worker runs | The second terminal does not have `CONFLUXOR_MANAGEMENT_PROBE_CA_PEM`, or the port, certificate or trust anchor differs. Pass the variable on the command line, as the readiness step shows. |
 | A permission error on the key file or the state folder | The key file must be mode `0600` and the state folder `0700`. The `umask 077` in the start block sets both. |
 
@@ -423,11 +443,13 @@ issue #51 and issue #99; this page only rearranges them.
 | Dependency simulation, no install | Clean `ubuntu:24.04` container | Failed as in #99 |
 
 **Not tested:** ARM64 packages, Debian 12, Ubuntu 26.04, starting the service
-from a package, readiness from a package, the portal from a package, upgrading
+from a `.deb`, readiness from a `.deb`, the portal from a `.deb`, upgrading
 between versions, and the systemd template. The start, readiness and portal
 steps on this page come from the shipped Worker and from the source-setup guide
-in #95, where they were run on Ubuntu 24.04 under WSL2; they have not been run
-from a package.
+in #95, where they were run on Ubuntu 24.04 under WSL2. A reviewer also ran them
+from the `.tar.gz` of packages built from `057b717d`, on Ubuntu 24.04.5 x64,
+with the portal up to **Sign in to Confluxor**. None of them has been run from a
+`.deb`.
 
 ## What this page does not cover
 
