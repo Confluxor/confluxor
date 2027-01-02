@@ -994,5 +994,12 @@
     "tools": ["git"],
     "project": "tests/independent/distribution/V08BusyBuildWorker/V08BusyBuildWorker.csproj",
     "terminal": "V08 busy Build worker: 37 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-54-macos-signing",
+    "count": 9,
+    "mode": "python",
+    "platform": "darwin-arm64",
+    "command": ["tests/independent/distribution/mac_signing_check.py", "-v"]
   }
 ]

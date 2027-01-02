@@ -459,7 +459,7 @@ def build(args):
         if output.exists() or output.is_symlink():
             raise ValueError("The --output directory appeared during the build.")
         payload.rename(output)
-    print(f"Built unsigned private Confluxor {args.version} for {', '.join(rids)} at {output}")
+    print(f"Built private Confluxor {args.version} for {', '.join(rids)} at {output}")
 
 
 def main():

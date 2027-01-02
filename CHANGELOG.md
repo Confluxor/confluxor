@@ -1,5 +1,9 @@
 # Changelog
 
+- Add the first version of the macOS signing and notarisation procedure (refs #54): `build.py
+  --mac-sign-identity` signs the binaries with the hardened runtime before the file inventory, and
+  `mac_signing.py` signs, submits and staples the packages. Not yet run with real certificates.
+
 - Require the native AT09 assertion on Apple Silicon and retain Intel diagnostics on the nightly schedule (#7).
 
 - Answer "in progress" for a Build that another worker continues. `execute` returned 422 when
