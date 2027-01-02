@@ -128,7 +128,7 @@ at deployment. Package builders consume the exact staged product/RID tree.
 
 | Channel | Prepared V07 path | External release prerequisite |
 | --- | --- | --- |
-| macOS ARM64/x64 | Separate graphical PKG, with installer eligibility checks | Apple Developer ID Installer signing, notarization, stapling and Gatekeeper verification |
+| macOS ARM64/x64 | Separate graphical PKG, with installer eligibility checks | Apple Developer ID Installer signing, notarization, stapling and Gatekeeper verification ([procedure](macos-signing.md)) |
 | Windows ARM64/x64 | Separate ZIP and WiX graphical MSI definitions | Native WiX build and installation evidence, then Authenticode signing and approved identity |
 | Linux ARM64/x64 | Portable tar.gz and DEB definitions | Verify target distro prerequisites and lifecycle, sign APT metadata before serving |
 | Homebrew | Cask generated from per-architecture PKG checksums | Approved final HTTPS asset addresses, notarized packages and authorized tap/submission |

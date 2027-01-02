@@ -21,6 +21,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mac_app
+import mac_signing
 
 ROOT = Path(__file__).resolve().parents[2]
 RIDS = ("osx-arm64", "osx-x64", "linux-arm64", "linux-x64", "win-arm64", "win-x64")
@@ -398,7 +399,7 @@ def build(args):
                 "node": run(["node", "--version"], source, env, capture=True).strip(),
                 "npm": run([shutil.which("npm"), "--version"], source, env, capture=True).strip(),
             } if portal else None,
-            "signature": "unsigned-private-development",
+            "signature": "macos-binaries-signed" if args.mac_sign_identity else "unsigned-private-development",
         }
         run([
             "dotnet", "pack", CLI, "-c", "Release", "-m:1",
@@ -430,6 +431,10 @@ def build(args):
                          str(source / "deploy/distribution/native" / swift_source), "-o", str(runtime / executable)],
                         source, env)
                 mac_app.build(source, runtime, scratch / "app", args.version, env)
+            # Signing changes the binaries, so it comes before the inventory that the package builder checks.
+            if args.mac_sign_identity and rid.startswith("osx-"):
+                for directory in (cli, runtime):
+                    mac_signing.sign_tree(directory, args.mac_sign_identity)
 
             if portal:
                 shutil.copytree(portal, runtime / "console")
@@ -454,7 +459,7 @@ def build(args):
         if output.exists() or output.is_symlink():
             raise ValueError("The --output directory appeared during the build.")
         payload.rename(output)
-    print(f"Built unsigned private Confluxor {args.version} for {', '.join(rids)} at {output}")
+    print(f"Built private Confluxor {args.version} for {', '.join(rids)} at {output}")
 
 
 def main():
@@ -465,6 +470,7 @@ def main():
     parser.add_argument("--with-portal", action="store_true", help="Build the optional console into runtime bundles")
     parser.add_argument("--with-mac-subscription-ingress", action="store_true",
                         help="Include the TLS 1.3 subscription receiver ingress in macOS runtime bundles")
+    parser.add_argument("--mac-sign-identity", help="Sign the macOS binaries with this Developer ID Application identity")
     parser.add_argument("--committed-source", action="store_true", help="Build committed HEAD even if the checkout has edits")
     args = parser.parse_args()
     prerelease = args.version.partition("-")[2].split(".")
