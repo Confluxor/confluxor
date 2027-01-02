@@ -1,6 +1,6 @@
 # Owner service-role steps
 
-> **Historical repository binding:** The configured legacy repository identities below are retained because they describe the actual staged IAM contract, not a migrated public deployment. The canonical repository is now `Confluxor/confluxor`; a new trust policy and exact workflow pins require independent approval and verification before use. Do not substitute a new identity into the old procedure without that review.
+The deployment role targets [Confluxor/confluxor](https://github.com/Confluxor/confluxor). Migration requires the [reviewed trust change](#github-organisation-migration) below. An updated renderer does not change the installed role.
 
 Use these two stages from `web/infra` in the consolidated IAM bootstrap. The website infrastructure role can inspect the two named IAM roles. Its only IAM delegation is `iam:PassRole` on the alert role to `events.amazonaws.com`. Role creation, permissions and trust changes remain with the account owner. Terraform reads the imported roles and inline policies and rejects any plan that would change IAM. The owner installs the alert role before the first bootstrap plan and the deployment role after hosting. [AWS PassRole](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html) · [Terraform inline policy import](https://registry.terraform.io/providers/hashicorp/aws/6.30.0/docs/resources/iam_role_policy#import)
 
@@ -29,7 +29,7 @@ Return to the dedicated website profile and produce the normal saved bootstrap p
 
 Identify the exact CloudFront distribution through the production output. Confirm the account owns it and that both Confluxor hostnames are its aliases. Use the existing GitHub OIDC provider at `token.actions.githubusercontent.com`, checking its `sts.amazonaws.com` audience. If it is absent, the account owner decides whether to add the OpenID Connect provider through **IAM → Identity providers → Add provider**, URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`. Adding or changing an account provider is a separate account-level action. A website operator never modifies an existing provider. Confirm consumer compatibility before any GitHub subject-template change. [AWS OIDC providers](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html) · [GitHub OIDC subject claims](https://docs.github.com/en/actions/reference/security/oidc)
 
-Use the private identity input from the website publication procedure. Check the exact owner and repository IDs, dispatch event, controller ref and reviewed commit, content/archive bucket names, and exact distribution. Render and review this separately from the alert role. Use the console procedure above, or the owner's temporary administrator after explicit approval. Publishing requires its own authorisation.
+Use the private identity input from the website publication procedure. Check the exact organisation, repository and publishing actor IDs, dispatch event, controller ref and reviewed commit, content/archive bucket names, and exact distribution. Render and review this separately from the alert role. Use the console procedure above, or the owner's temporary administrator after explicit approval. Publishing requires its own authorisation.
 
 ```bash
 python3 -B iam/service_roles.py deploy --aws-account "$AWS_ACCOUNT" --distribution-id "$DISTRIBUTION_ID" \
@@ -44,8 +44,22 @@ Return to the verified production backend. Use `identity.tfvars.json` for the ne
 
 Inspect the role and run the existing deployment identity simulator through the operator sequence. An owner-approved controller pin change, privilege update or rollback requires fresh private rendering, comparison against the currently installed role and explicit owner execution. Retain the prior reviewed IAM documents. For a rollback, use the owner console to restore the exact previously authorised pinned trust and policy, then reconcile Terraform configuration and inspect a new no-IAM-mutation plan. The website operator cannot broaden the trust, attach a policy, assume either service role, or pass the deployment role.
 
-## Future GitHub repository rename
+## GitHub organisation migration
 
-Use `deployment.repository_name = "orchestrix"` while the private repository is named `mmeshref/orchestrix`. The only staged successor accepted by the IAM renderer and production Terraform schema is `confluxor`. Both renders bind the same exact owner/repository IDs, manual event, controller ref, controller SHA and audience to one repository name.
+The deployment configuration keeps the personal GitHub publisher separate from the organisation that owns the repository. Check each field in the private `deployment` object against the live GitHub identities.
 
-For a separately approved repository rename, record both immutable IDs, inspect all OIDC consumers, preserve the existing exact IAM trust for rollback and pause website publishing. After the owner executes the repository rename, verify both IDs and independently review the migrated workflow and its controller SHA. Update the website workflow and publisher repository binding as part of that rename. Render `repository_name = "confluxor"` with the approved pins and compare the exact new trust with the current one. The owner replaces the old subject with the new exact subject in the deployment role. Reconcile Terraform with a reviewed saved plan and verify the signed new subject and rejection of the old subject before enabling publication. If the migration fails, keep publication paused until the owner restores the matching repository and pinned trust or approves a corrected exact trust. The shared GitHub OIDC provider remains under account administration.
+| Field                 | Required value                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `repository_owner_id` | `373548068` for the Confluxor organisation                                                                         |
+| `repository_id`       | `1481393647`                                                                                                       |
+| `repository_name`     | `confluxor`                                                                                                        |
+| `owner_actor_id`      | `635129` for `mmeshref`, the authorised publisher                                                                  |
+| `controller_branch`   | `main`                                                                                                             |
+| `controller_sha`      | The full 40-character commit pinned by the caller for `Confluxor/confluxor/.github/workflows/website-delivery.yml` |
+
+For this migration, the reusable delivery commit is `4b687b0692c4d887b2647fcb555cd3a4f88474e4`. It checks out controller commit `e67befc4c9eb148c0c28041a21df215c00fcc3e5`. Use the delivery commit for `controller_sha`. Verify both pins in the reviewed workflow chain before changing the role.
+
+1. Pause website publication. Retain the current trust and inline policy privately. Record the role ARN, provider, account and distribution.
+2. Verify the repository's [immutable OIDC subject](https://docs.github.com/en/actions/reference/security/oidc) uses `repo,actor_id,event_name,workflow_ref,workflow_sha` in that order. Check the actual claims against the rendered policy without printing a token. The subject must start with `repo:Confluxor@373548068/confluxor@1481393647:actor_id:635129:event_name:workflow_dispatch:`. Only the main branch publication workflow calling the exact approved reusable workflow is eligible. If the claims differ, stop and review the subject configuration and other OIDC consumers before any change.
+3. Render the deployment role with the new inputs. Compare it against the installed role. Only the reviewed trust binding should change. The installation helper refuses an existing mismatch. The owner applies the reviewed trust replacement to the existing deployment role. Leave the shared provider and resource permissions unchanged.
+4. Verify AWS reports the exact new policy, the old subject is excluded and the production Terraform plan proposes no IAM writes. Test the approved verify operation before publishing new content. Keep publication paused on failure and reconcile the exact previous binding and workflow before any rollback.

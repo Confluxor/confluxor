@@ -539,7 +539,11 @@ selection="$engineering/selection.json"
    `candidate manifest TASK RUN`. Use the interactive approval flow to
    approve that exact digest. The CLI commands are `candidate approve TASK
    RUN` and then `candidate publish TASK RUN DIGEST` in the interactive
-   `confluxor local --profile confluxor-production` session. The resulting draft remains subject to independent human review and the repository's protected PR process; publication never authorizes a merge.
+   `confluxor local --profile confluxor-production` session. Both commands
+   first check the issue on GitHub. If it changed since the last sync, they
+   stop with `issue-changed`. If GitHub does not answer, they stop with
+   `issue-unavailable`. The draft links to the issue with `Refs`. Merging it does not
+   close the issue. The resulting draft remains subject to independent human review and the repository's protected PR process; publication never authorizes a merge.
 
 ### Rehearse an imported Build with separate review
 

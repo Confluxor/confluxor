@@ -537,6 +537,8 @@ public static class ManagementHost
                 HoldCredentialEpoch = epoch is null ? null : epoch.HoldActiveEpoch,
                 RequireInvocationAuthority = true
             };
+            // Without configured sources, imported tasks are refused. Another Worker can enable them in the same database.
+            if (scheduling is not null) workflow?.ConfigureTaskSourceCheck(backlog ?? new WorkSourceBacklog(scheduling, [], clock));
             var githubTriggerFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_FILE");
             var githubTriggerPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_SHA256");
             GitHubIssueLabelTrigger? githubTrigger = null;

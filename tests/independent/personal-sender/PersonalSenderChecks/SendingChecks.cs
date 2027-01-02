@@ -64,6 +64,26 @@ internal static class SendingChecks
             var again = await f.Receive();
             Require(again?.Status != ExecutionStatus.Succeeded && again?.NotSent != true && f.Sent == 1, "a second send or a false 'not sent'");
         });
+        foreach (var apart in new[] { false, true })
+            await Case(apart ? "the same dispatch at the same moment in two senders that share only the permit ledger is sent exactly once"
+                : "the same dispatch twice at the same moment is never sent twice, and never called unsent when it was sent", async f =>
+            {
+                // With a shared proof checker the second request usually stops early and records the work as not sent. Then the first
+                // one sends nothing either. Apart, both wait for each other just before the claim, so that only the claim can decide.
+                // Many rounds, because a claim that looks first and creates afterwards fails only now and then.
+                using var together = new Barrier(2);
+                if (apart) f.OnScheduler = () => Require(together.SignalAndWait(TimeSpan.FromSeconds(10)), "only one request came as far as the claim");
+                for (int round = 1, before = 0; round <= 50; round++)
+                {
+                    var both = await Task.WhenAll(Task.Run(() => f.Receive(apart: apart)), Task.Run(() => f.Receive(apart: apart)));
+                    var after = f.Steps.Count(step => step == "send");
+                    var (sent, answers, unsent) = (after - before, both.Count(receipt => receipt?.Status == ExecutionStatus.Succeeded), both.Count(receipt => receipt?.NotSent == true));
+                    Require((sent, answers, unsent) is (1, 1, 0) || !apart && (sent, answers, unsent) is (0, 0, 1),
+                        $"round {round}: sent {sent} times, {answers} answers, {unsent} times called unsent");
+                    before = after;
+                    f.NewDispatch(newWork: true);
+                }
+            });
         await Case("another dispatch for used work closes its connection and sends nothing", async f =>
         {
             Is(await f.Receive(), ExecutionStatus.Succeeded);
@@ -541,14 +561,17 @@ internal static class SendingChecks
         internal void Withdraw() => Store("withdrawn", [1]);
         internal IEnumerable<string> Files() => new[] { sender, ledger }.SelectMany(folder => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories));
 
-        private DedicatedSubscriptionAuthority Authority() => new(sender, gateway, service.Deployment, this)
+        private DedicatedSubscriptionAuthority Authority(PersonalGuardedRoute? own = null) => new(sender, gateway, service.Deployment, this)
         {
-            PinnedPersonalTransport = true, PersonalInstallation = new(service.Deployment, null), Guarded = WithoutGuard ? null : route,
+            PinnedPersonalTransport = true, PersonalInstallation = new(service.Deployment, null), Guarded = WithoutGuard ? null : own ?? route,
             FixtureTransport = (_, _) => throw new InvalidOperationException("The call left without the guard.")
         };
 
-        internal async Task<DedicatedSubscriptionHandoff.Receipt?> Receive(byte[]? proof = null, bool direct = false, CancellationToken token = default) =>
-            await Authority().ExecuteAsync(new MemoryStream(PermitBytes), token, direct && proof is null ? null : route.Accept(proof ?? Sign(Proof())));
+        internal async Task<DedicatedSubscriptionHandoff.Receipt?> Receive(byte[]? proof = null, bool direct = false, CancellationToken token = default, bool apart = false)
+        {
+            var own = apart ? Route(Binding) : route; // Apart: a second sender with its own proof checker.
+            return await Authority(own).ExecuteAsync(new MemoryStream(PermitBytes), token, direct && proof is null ? null : own.Accept(proof ?? Sign(Proof())));
+        }
 
         internal async Task NotSent(string? reason = null, string stage = "guard")
         {

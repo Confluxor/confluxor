@@ -30,12 +30,16 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'Confluxor/confluxor' && github.repository_id == '1481393647' &&
+      github.repository_owner_id == '373548068' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'mmeshref' &&
+      github.actor_id == '635129' && github.triggering_actor == github.actor && github.run_attempt == '1'
     permissions:
       actions: read
       contents: read
       id-token: write
-    uses: mmeshref/confluxor/.github/workflows/website-delivery.yml@90d473deeadf34a2859210c7aa979a27e437ddd4
+    uses: Confluxor/confluxor/.github/workflows/website-delivery.yml@4b687b0692c4d887b2647fcb555cd3a4f88474e4
     with:
       operation: ${{ inputs.operation }}
       revision: ${{ inputs.revision }}

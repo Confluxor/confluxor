@@ -412,7 +412,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         run_id = str(uuid.UUID(title.removeprefix("Confluxor draft for run ")))
         marker = MARKER.fullmatch(body.split("\n")[-1])
         if title != f"Confluxor draft for run {run_id}" or marker is None or marker[1].lower() != head.rsplit("/", 1)[-1] or \
-                not re.fullmatch(re.escape(f"Approved draft for run {run_id}.\n\n") + FINDINGS + re.escape(marker[0]), body):
+                not re.fullmatch(re.escape(f"Approved draft for run {run_id}.\n\n") + r"(?:Refs #[1-9][0-9]*\n\n)?" + FINDINGS + re.escape(marker[0]), body):
             self.send_error(422)
             return
         with LOCK:

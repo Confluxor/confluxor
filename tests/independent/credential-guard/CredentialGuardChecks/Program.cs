@@ -19,6 +19,7 @@ if (args is [_, "model"]) return await ModelChecks.Run(args[0]);
 if (args is [_, "portal"]) return await PortalChecks.Run(args[0]);
 if (args is [_, "proof"]) return await ProofChecks.Run(args[0]);
 if (args is [_, "new-sign-in"]) return await NewSignInChecks.Run(args[0]);
+if (args is [_, "lists"]) return await ListChecks.Run(args[0]);
 
 const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 const UnixFileMode Visible = OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;

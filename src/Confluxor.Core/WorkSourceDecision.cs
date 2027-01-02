@@ -7,11 +7,14 @@ namespace Confluxor.Core.Scheduling;
 public sealed record WorkSourceDecision(WorkSourceKey Key, Guid Actor, long Version, Guid Request, string Binding,
     bool Reconcile, DateTimeOffset RequestedAt, DateTimeOffset? Since)
 {
+    /// <summary>Limits the decision to one issue behind the actor's own task. It never authorizes an import.</summary>
+    public IssueRead? Issue { get; init; }
+
     public static TimeSpan InvocationWindow { get; } = TimeSpan.FromSeconds(2);
 
     public SchedulingStatus Admit(SchedulingTransaction tx, bool authorized)
     {
-        if (!authorized || tx.ReadWorkSource(Key, Actor) is not { } current) return SchedulingStatus.Denied;
+        if (!authorized || Issue is not null || tx.ReadWorkSource(Key, Actor) is not { } current) return SchedulingStatus.Denied;
         return current.Version == Version ? SchedulingStatus.Applied : SchedulingStatus.Conflict;
     }
 
@@ -29,6 +32,8 @@ public sealed record WorkSourceDecision(WorkSourceKey Key, Guid Actor, long Vers
     public OperationalEvent Evidence(GovernanceOutcome outcome, SchedulingStatus? status, DateTimeOffset now)
     {
         var target = FormattableString.Invariant($"source-read/v1/{Key.Workspace:N}/{Key.Connection:N}/{Version}/{Reconcile}/{Since?.UtcTicks}/{Key.Container}");
+        if (Issue is not null)
+            target = FormattableString.Invariant($"source-issue-read/v1/{Key.Workspace:N}/{Key.Connection:N}/{Version}/{Issue.Task:N}/{Issue.Id}/{Key.Container}");
         return new OperationalEvent(0, 1, "source-authority", Key.Workspace, null, null, null, null, null,
             Key.Connection, Version, null, (int?)status, now, default, null, null)
         {
@@ -45,6 +50,18 @@ public interface IWorkSourceDecisionStore : IScopedGovernanceJournal
     Task<WorkSourceCheckpoint?> ReadWorkSourceCheckpointAsync(WorkSourceKey key, Guid actor, string binding, CancellationToken token);
     Task<SchedulingStatus> DecideWorkSourceAsync(WorkSourceDecision decision, WorkSourcePage? page,
         Func<bool> authorized, CancellationToken token);
+}
+
+public sealed record IssueRead(Guid Task, string Id, Workflows.EngineeringRunIntent? Intent);
+
+/// <summary>The synced copy of an imported task. The issue is null when the requester may not act on it now.</summary>
+public sealed record ImportedIssue(WorkSourceKey Source, WorkSourceCheckpoint Checkpoint, SourceIssue? Issue);
+
+public interface IImportedIssueReader
+{
+    /// <summary>Returns null for a task that no work source imported.</summary>
+    Task<ImportedIssue?> ReadImportedIssueAsync(Guid workspace, Guid task, Guid requester,
+        Workflows.EngineeringRunIntent? intent, CancellationToken token);
 }
 
 /// <summary>Launches one source transport request against current source and administrator authority.
