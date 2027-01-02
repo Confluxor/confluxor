@@ -14,15 +14,29 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
     internal const string IngressPredecessorFile = "native-receiver.ingress-predecessor.json";
     // The certificate that the enrolled settings pin, retained when the listener certificate is renewed.
     internal const string EnrolledListenerFile = "listener.enrolled.pem";
+    internal const string SenderRouteVariable = "CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_SENDER_ROUTE_FILE";
     internal string? IngressPredecessorPin { get; init; }
+    /// <summary>Set only when the sender runs under its own account with the guard. Then the Worker reads nothing in
+    /// <see cref="Directory"/>, which belongs to that account.</summary>
+    internal PersonalSenderRoute? SenderRoute { get; init; }
+    /// <summary>Asks the guard for a proof that lasts for the given time, and passes it to the source.</summary>
+    internal Func<PersonalProofSource, TimeSpan, CancellationToken, Task<bool>>? RenewProof { get; init; }
 
-    internal static PersonalCatalogueSelection? ReadLaunch(Func<string, string?> environment, Guid? enrolledPrincipal)
+    internal static PersonalCatalogueSelection? ReadLaunch(Func<string, string?> environment, Guid? enrolledPrincipal, uint installer = 0)
     {
+
         var directory = environment("CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_DIRECTORY");
         var pin = environment("CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_SETTINGS_SHA256");
         var predecessor = environment("CONFLUXOR_MANAGEMENT_LOCAL_PERSONAL_CATALOGUE_INGRESS_PREDECESSOR_SHA256");
-        if (directory is null && pin is null && predecessor is null) return null;
+        var routeFile = environment(SenderRouteVariable);
+        if (directory is null && pin is null && predecessor is null && routeFile is null) return null;
         var identity = environment("CONFLUXOR_MANAGEMENT_LOCAL_IDENTITY_DIRECTORY");
+        if (routeFile is not null)
+        {
+            // The sender's folder belongs to another account, so it is named here only for the paths derived from it.
+            if (directory is not null || predecessor is not null || identity is null) throw Invalid();
+            directory = Path.Combine(identity, "engineering", "senders", "subscription");
+        }
         if (!OperatingSystem.IsMacOS() || enrolledPrincipal is not { } principal || principal == Guid.Empty ||
             identity is null || !QualifiedGateway.ValidDigest(pin) ||
             (predecessor is not null && (!QualifiedGateway.ValidDigest(predecessor) || predecessor == pin)) ||
@@ -34,7 +48,11 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
         var installation = new PersonalSenderInstallation(principal, profile);
         if (identity != Path.Combine(root ?? "", "profile") || !installation.MatchesInstallation(home, directory))
             throw Invalid();
-        return new(directory, pin!, installation) { IngressPredecessorPin = predecessor };
+        if (routeFile is null) return new(directory, pin!, installation) { IngressPredecessorPin = predecessor };
+        var route = PersonalSenderRoute.Load(routeFile, installer);
+        if (route.Installation != installation || route.Sender.WorkerUid != PosixPrivateStorage.User ||
+            pin != route.EnrolledReceiverSettingsSha256) throw Invalid();
+        return new(directory, pin!, installation) { SenderRoute = route };
     }
 
     [SupportedOSPlatform("macos")]
@@ -105,6 +123,7 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
             IngressPredecessorPin.ToLowerInvariant(), 8192);
 
     private readonly SemaphoreSlim renewal = new(1);
+    private readonly Dictionary<PersonalSenderRoute, PersonalProofSource> sources = new(ReferenceEqualityComparer.Instance);
     internal Func<Uri, HttpMessageHandler>? CatalogueTransport { get; init; }
     // Set only for a process started with admission and dispatch closed; they cannot reopen while it runs.
     internal bool LocalRecoveryOnly { get; init; }
@@ -115,6 +134,15 @@ internal sealed record PersonalCatalogueSelection(string Directory, string Setti
         if (!OperatingSystem.IsMacOS() || !(stableBuildRoute
             ? EngineeringGenerationInventory.Digest(pinnedIdentity) : QualifiedGateway.ValidDigest(pinnedIdentity)))
             throw Invalid();
+        if (SenderRoute is { } route)
+        {
+            // Only the lasting route opens: its name never has the form of an epoch.
+            // Every gateway shares one source, so all of them know the newest proof and one renewal serves them all.
+            PersonalProofSource proofs;
+            lock (sources) proofs = sources.TryGetValue(route, out var known) ? known : sources[route] = new(route, clock);
+            return proofs.Open(pinnedIdentity, credentialEpoch,
+                (duration, token) => RenewProof?.Invoke(proofs, duration, token) ?? Task.FromResult(false), LocalRecoveryOnly);
+        }
         var verified = PersonalSubscriptionQualification.Read(Directory, SettingsPin, Installation, clock, clock.GetUtcNow(),
             allowExpiredCatalogue: true, localRecovery: LocalRecoveryOnly);
         if (stableBuildRoute

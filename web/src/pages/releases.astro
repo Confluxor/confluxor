@@ -1,4 +1,5 @@
 ---
+import PreRelease from "../components/PreRelease.astro";
 import Availability from "../components/Availability.astro";
 import Guide from "../layouts/Guide.astro";
 import { href, publication } from "../config/publication.mjs";
@@ -44,11 +45,12 @@ import { href, publication } from "../config/publication.mjs";
     ) : (
       <>
         <h2>V1 availability</h2>
+        <PreRelease />
         <Availability resources={["source", "downloads", "artifacts"]} />
         <p>
-          Public source, downloads and installation channels open only after
-          explicit product release approval. The target launch date does not
-          open these channels.
+          The repository is public under the Confluxor Public License 1.1. No
+          general installer or hosted service is available. Live provider and
+          hosted qualification remain open.
         </p>
         <ul class="plain-links">
           <li>

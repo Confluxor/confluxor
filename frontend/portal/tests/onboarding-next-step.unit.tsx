@@ -39,18 +39,21 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-it('says how to start project setup when the service does not offer projects', async () => {
+// The page gets the same 404 for a start without project setup, default or named profile, and for access it lost.
+// It cannot tell which installation to stop, so it must not give steps that stop one.
+it('offers a safe recheck, and no restart steps, when the project read is not found', async () => {
   transport(() => new Response(null, { status: 404 }));
   render(<App/>);
-  const text = (await panel()).textContent;
-  expect(text).toContain('This start does not include project setup.');
-  expect(text).toContain('choose 4 to stop, open it again and choose 7');
+  const found = await panel();
+  expect(found.textContent).toContain('Your access may have changed, or this start may not include project setup.');
+  expect(found.textContent).not.toMatch(/choose 4|choose 7|to stop|Quit Confluxor/);
+  expect(within(found).getByRole('button', { name: 'Check setup again' })).toBeTruthy();
 });
 
 it('does not suggest another start when the project read fails for another reason', async () => {
   transport(() => new Response(null, { status: 503 }));
   render(<App/>);
-  expect((await panel()).textContent).not.toContain('This start does not include project setup.');
+  expect((await panel()).textContent).not.toContain('this start may not include project setup.');
 });
 
 it('says how to reach a practice run when this window does not offer one', async () => {

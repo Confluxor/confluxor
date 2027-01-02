@@ -416,6 +416,8 @@ public sealed partial class StockEngineeringCatalog : IEngineeringWorkflowPlans,
 
         public Task<bool> ReadyAsync(CancellationToken token) => backend.ReconcileExecutionAsync(token);
 
+        public IDisposable? TryReserveCheck() => backend.TryReserveCheck();
+
         public async Task<int?> ExecuteAsync(EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint,
             CancellationToken token)
         {

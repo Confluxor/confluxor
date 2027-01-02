@@ -76,12 +76,13 @@ def plan(reference):
     private = {f"tests/independent/pilot/test_{name}_rebind.py" for name in (
         "blocked_run", "mixed_review", "resumable_run", "terminal_run",
         "uncertain_stage_run", "unresolved_run", "waiting_revision_run")}
-    if {f for f in flat if f in native.MANUAL} != private:
-        raise ValueError("Unexpected change to private pilot inventory")
+    manual = private | {native.STOP_PATH}
+    if {f for f in flat if f in native.MANUAL} != manual:
+        raise ValueError("Unexpected change to manual inventory")
     selected = {}
     dispositions = {}
     for file in flat:
-        if file in private:
+        if file in manual:
             dispositions[file] = ("release-manual", native.MANUAL[file])
             continue
         matches = [suite for suite in inventory if covers(suite, file)]
@@ -100,7 +101,7 @@ def plan(reference):
                          and journey not in {*native.NATIVE_DATABASE, native.STAGE_CONTRACT})
             if qualified:
                 group = "qualified"
-            elif file == native.INGRESS_WINDOW:
+            elif suite.name == "v08-at09-native" or file in (native.INGRESS_WINDOW, native.OWNER_APPROVAL, native.SENDER_SETTINGS, native.SENDER_SETUP):
                 group = "mac"
             elif file.startswith(("tests/independent/governance/", "governance/tests/")):
                 group = "governance"
@@ -214,9 +215,12 @@ def main():
     applicable = sorted((suite for group, suite in plan(reference) if group == args.group), key=lambda s: s.name)
     if args.group == "governance":
         # Exercise the signed release boundary with disposable evidence, never pilot data.
-        guard, = (s for s in reference.cumulative_inventory()
-                  if s.name == "v11-authenticated-acceptance-guard")
+        cumulative = reference.cumulative_inventory()
+        guard, = (s for s in cumulative if s.name == "v11-authenticated-acceptance-guard")
         applicable.append(guard)
+        # Lightweight pull request regression for the local ChatGPT sign-out.
+        logout, = (s for s in cumulative if s.name == "v1-45-provider-logout")
+        applicable.append(logout)
     if args.group == "offline":
         # Keep the four slowest fixtures on different runners. All remaining
         # selectors retain deterministic round-robin coverage.

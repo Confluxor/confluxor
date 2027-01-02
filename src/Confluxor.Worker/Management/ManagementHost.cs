@@ -449,7 +449,11 @@ public static class ManagementHost
                 localBuildRecovery = catalog.ConfigureLocalBuild(localBuildFile, localBuildPin, localSource,
                     (IEngineeringRunSourceStore)scheduling, (IEngineeringSchedulingReads)scheduling, profilePolicies,
                     engineeringProviders, allowLocal: localSourcePolicies is not null, allowRemote: remoteSourcePolicies is not null,
-                    personalProfileDirectory: nativeEngineering is null && !personalCatalogueRehearsal ? null : localIdentityDirectory);
+                    personalProfileDirectory: nativeEngineering is null && !personalCatalogueRehearsal ? null : localIdentityDirectory,
+                    isolatedPractice: IsolatedPractice(rehearsalDatabase, operationConfiguration.PublicationEnabled,
+                        publisherSelected: publicationFile is not null || rehearsalPublisher is not null,
+                        remoteSources: remoteSourcePolicies is not null, workSources: sourceProfile is not null,
+                        issueTrigger: Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_FILE") is not null));
             }
             var provisioningFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_FILE");
             var provisioningPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_LOCAL_PROVISIONING_SHA256");
@@ -533,6 +537,8 @@ public static class ManagementHost
                 HoldCredentialEpoch = epoch is null ? null : epoch.HoldActiveEpoch,
                 RequireInvocationAuthority = true
             };
+            // Without configured sources, imported tasks are refused. Another Worker can enable them in the same database.
+            if (scheduling is not null) workflow?.ConfigureTaskSourceCheck(backlog ?? new WorkSourceBacklog(scheduling, [], clock));
             var githubTriggerFile = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_FILE");
             var githubTriggerPin = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_GITHUB_TRIGGER_SHA256");
             GitHubIssueLabelTrigger? githubTrigger = null;
@@ -562,7 +568,8 @@ public static class ManagementHost
                 consoleRegistration is not null && !workspaceEnabled))
                 throw new InvalidOperationException("The console requires an enabled portal, assets and workspace management for a tenant registration.");
             var consolePortal = portalProfile == "disabled" || consoleAssets is null ? null :
-                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin, ownerRegistration, identity?.Owner);
+                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin,
+                    ownerRegistration, identity?.Owner, identity);
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
             var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
             var minimumTls = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_MIN_TLS") ?? "1.2";
@@ -1160,6 +1167,11 @@ public static class ManagementHost
         if (questions is not null)
             questions.Map(app, context => Transport(context), identity);
     }
+
+    // The practice containment exception needs test storage and no route to publish, fetch or receive outside work.
+    internal static bool IsolatedPractice(bool rehearsalDatabase, bool publicationEnabled, bool publisherSelected,
+        bool remoteSources, bool workSources, bool issueTrigger) =>
+        rehearsalDatabase && !publicationEnabled && !publisherSelected && !remoteSources && !workSources && !issueTrigger;
 
     internal static PostgreSqlConnectionSource CreateClarificationDatabase(bool rehearsal, bool windowsService, CredentialEpochFence? epoch, bool rehearsalTls = false)
     {

@@ -1,0 +1,105 @@
+---
+import Code from "./Code.astro";
+import { publication } from "../config/publication.mjs";
+import { commands } from "../content/commands";
+---
+
+<nav class="plain-links" aria-label="Configuration guides">
+  <a href="#local">Local configuration</a> ·{" "}
+  <a href="#practice">Mac practice run</a> ·{" "}
+  <a href="#cloud">Cloud configuration</a>
+</nav>
+<section class="prose-block" id="local">
+  <h2>Local configuration</h2>
+  <p>
+    Start with the configuration check on macOS, Linux or Windows. It builds a
+    temporary probe and exits. You can leave PostgreSQL, cloud accounts and
+    model credentials out of this step.
+  </p>
+  <h3>1. Prepare the tools</h3>
+  <p>
+    Install Python 3.9 or later and a stable .NET 10.0 SDK (10.0.300 or later in
+    that line). In Terminal or PowerShell, check <code>dotnet --list-sdks</code>{" "}
+    and <code>python3 --version</code>. On Windows, use <code>python</code>{" "}
+    throughout.
+  </p>
+  <h3>2. Get the source</h3>
+  <p>
+    Open <a href={publication.repository}>Confluxor/confluxor on GitHub</a>,
+    select <strong>dev</strong> in the branch menu and choose{" "}
+    <strong>Code → Download ZIP</strong>. Extract the archive to a new
+    directory. Open a terminal in the folder containing <code>global.json</code>{" "}
+    and <code>scripts</code>.
+  </p>
+  <h3>3. Validate the default profile</h3>
+  <p>
+    Allow access to your configured NuGet feeds for package restore and
+    auditing. The probe does not call a model or open a database.
+  </p>
+  <Code {...commands.probe} title="Check the default profile" />
+  <Code
+    title="Check the default profile on Windows"
+    where="Repository root · PowerShell"
+    code="python -I -B scripts/check-portable.py check"
+  />
+  <h3>4. Check your settings</h3>
+  <p>
+    On Apple Silicon, inspect <code>config/providers.json</code>. The reference
+    profile selects a local Codex process with <code>enabled</code> set to{" "}
+    <code>false</code>. Leave it disabled for this check. On other platforms,
+    keep the portable defaults from step 3.
+  </p>
+  <Code
+    title="Validate the Mac reference profile"
+    where="Repository root · macOS"
+    code={commands.probe.code + " config/providers.json"}
+  />
+  <h3>5. Confirm the result</h3>
+  <p>
+    Immediately run <code>echo $?</code> in Bash or zsh, or{" "}
+    <code>$LASTEXITCODE</code> in PowerShell. Zero means configuration
+    validation passed. If it fails, check <code>dotnet --version</code> from the
+    checkout, your feed access and the reported configuration field. Correct the
+    error and repeat the check.
+  </p>
+  <p>
+    This completes the source check. It leaves no server running. For the
+    optional worker heartbeat or a dedicated PostgreSQL 17 database, follow{" "}
+    <code>docs/installation.md</code> in the same checkout.
+  </p>
+</section>
+<section class="prose-block" id="practice">
+  <h2>Run a local rehearsal on Apple Silicon</h2>
+  <p>
+    Continue only with an approved macOS runtime and CLI, PostgreSQL 17, Docker
+    and the check image already available. Use a fresh profile named{" "}
+    <code>practice</code>. The source check alone does not install these tools.
+  </p>
+  <h3>1. Prepare the profile and open the portal</h3>
+  <p>Run each command in order. Stop if any command fails.</p>
+  <Code
+    title="Start a provider-free rehearsal"
+    where="Terminal · macOS"
+    code={`/Applications/Confluxor/host/ConfluxorHost local --profile practice prepare --rehearsal
+/Applications/Confluxor/host/ConfluxorHost local --profile practice start --engineering-setup
+/Applications/Confluxor/host/ConfluxorHost local --profile practice portal`}
+  />
+  <h3>2. Select the sample repository</h3>
+  <p>
+    Once a workspace and project exist, choose{" "}
+    <strong>Set up a practice run</strong>. Confirm in the macOS dialog and wait
+    for the portal to reopen.
+  </p>
+  <h3>3. Inspect the proposed change</h3>
+  <p>
+    Open <strong>Projects → Project intent from a prompt</strong>. Enter a short
+    request, record it, capture the source and execute. Read the review. A fixed
+    proposal is expected. This rehearsal uses no live model.
+  </p>
+</section>
+<section class="prose-block" id="cloud">
+  <h2>Cloud configuration</h2>
+  <p class="callout">
+    <strong>Coming soon</strong>
+  </p>
+</section>

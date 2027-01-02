@@ -12,12 +12,24 @@ V08 = "tests/independent/v08"
 EXPORT_TLS = "tests/independent/engineering/test_cli_export_tls.py"
 CLI_HELP = "tests/independent/cli-help/test_cli_help.py"
 INGRESS_WINDOW = "tests/independent/native-ingress/test_connection_window.py"
+ISSUE_REFERENCE = "tests/independent/publication/test_t05_issue_reference.py"
+OWNER_APPROVAL = "tests/independent/owner-approval/test_owner_approval.py"
+EMERGENCY_STOP = "tests/independent/emergency-stop/test_emergency_stop.py"
+STOP_PATH = "tests/independent/emergency-stop/test_stop_path.py"
+OWNER_COMMANDS = "tests/independent/sender-setup/test_owner_commands.py"
+SENDER_SETTINGS = "tests/independent/sender-setup/test_sender_settings.py"
+SENDER_SETUP = "tests/independent/sender-setup/test_sender_setup.py"
 # Registered manual checks. They need an input that no disposable fixture may supply,
 # so each names that input instead of being an unattended suite.
 STOPPED_PILOT = "Requires an authorized stopped pilot whose private history holds the exact run shape"
 MANUAL = {
     "tests/independent/crypto/native-curl/test_timed_revocation_transfer.py":
         "Requires the exact built native curl bridge and its approved digest",
+    "tests/independent/crypto/native-curl/test_connected_socket_transfer.py":
+        "Requires macOS, the exact built native curl bridge and the exact OpenSSL, with their digests",
+    "tests/independent/personal-sender/WholePath/test_whole_path.py":
+        "Requires macOS, the exact built native curl bridge and the exact OpenSSL, with their digests",
+    STOP_PATH: "Requires macOS, the exact built native curl bridge and the exact OpenSSL, with their digests",
     **{f"tests/independent/pilot/test_{name}_rebind.py": STOPPED_PILOT for name in (
         "blocked_run", "mixed_review", "resumable_run", "terminal_run", "uncertain_stage_run", "unresolved_run",
         "waiting_revision_run")},
@@ -51,6 +63,23 @@ HOST = {
     "RevisedImportedBuild": r"PASS Revised imported Build \((26) checks\)",
     "StagedSettlementFence": r"PASS Staged settlement fence \((13) checks\)",
 }
+# The guard's checks and their exact counts. Some checks need macOS access rules, so Linux has fewer.
+CREDENTIAL_GUARD = {
+    "front_door": ("front door", 59),
+    "exit": ("exit", 51),
+    "sign_in": ("sign-in", 57 if sys.platform == "darwin" else 56),
+    "model_check": ("model check", 34),
+    "new_sign_in": ("new sign-in", 89),
+    "proof": ("proof", 103 if sys.platform == "darwin" else 99),
+    "portal": ("portal", 82),
+    "revocation_lists": ("revocation lists", 20),
+}
+# The installer's checks run in parts, and each part prints its own count. The setup is a macOS program.
+SENDER_SETUP_PARTS = {
+    "simulated": 181, "setup-interrupted": 5, "removal-interrupted": 4, "finish": 188,
+    "finish-failure": 2, "finish-power-failure-before": 2, "finish-power-failure-after": 2,
+    "removal-failure": 2, "removal-power-failure-before": 2, "removal-power-failure-after": 2, "real-macos": 68,
+}
 HOST_POSTGRES = {"ImportedCandidatePresentation", "ImportedExportDeliveryFence", "ImportedSourceJourney"}
 HOST_DOCKER = {"DockerBuildImageVolumes", "LocalCliVerifier"}
 HOST_MAC = {"DockerBuildImageVolumes", "ImportedSourceJourney", "ManagedWorkSourceTlsProfile", "ManagementLoopbackHost"}
@@ -60,6 +89,10 @@ JOURNEYS = {
     "held_computation_record": (("HeldComputationRecord",), 1),
     "held_review_export": (("HeldReviewExport", "HeldRevisionExport"), 2),
     "imported_build_successor_safety": (("ImportedBuildSuccessorSafety",), 1),
+    "imported_issue_isolation": (("ImportedIssueIsolation",), 3),
+    "imported_issue_read_authority": (("ImportedIssueReadAuthority",), 2),
+    "imported_issue_text_limit": (("ImportedIssueTextLimit",), 2),
+    "imported_issue_unsynced_edit": (("ImportedIssueUnsyncedEdit",), 7),
     "imported_reviewed_build": (("ImportedReviewedBuild",), 1),
     "legacy_review_installed_journey": (("LegacyReviewInstalledJourney", "PersonalLegacyReviewInstalledJourney",
                                          "PersonalNativeUnsentReviewInstalledJourney",
@@ -98,7 +131,9 @@ JOURNEYS = {
 }
 NATIVE_DATABASE = {"imported_reviewed_build", "remote_candidate_export"}
 STAGE_CONTRACT = "qualified_imported_stage"
-PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
+GUARD_PATHS = {name: f"tests/independent/credential-guard/test_{name}.py" for name in CREDENTIAL_GUARD}
+PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, ISSUE_REFERENCE, OWNER_APPROVAL, EMERGENCY_STOP, OWNER_COMMANDS, SENDER_SETTINGS, SENDER_SETUP,
+                *GUARD_PATHS.values(), *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
 
 
 def inventory(suite, python):
@@ -123,6 +158,24 @@ def inventory(suite, python):
     yield suite("v1-native-ingress-window", python + [INGRESS_WINDOW, "."],
                 {"checks": r"PASS: ingress connection window bound is 41\.\.910 s; (7) cases"},
                 "local integration", ("xcrun",))
+    yield suite("v1-draft-issue-reference", python + [ISSUE_REFERENCE],
+                {"checks": r"Issue reference checks: (16) passed, 0 failed\."}, "offline", ("dotnet",))
+    for name, (title, count) in CREDENTIAL_GUARD.items():
+        yield suite("v1-credential-guard-" + name.replace("_", "-"), python + [GUARD_PATHS[name]],
+                    {"checks": rf"Credential guard {title}: ({count}) passed, 0 failed, 0 skipped\."}, "offline", ("dotnet",))
+    yield suite("v1-owner-approval", python + [OWNER_APPROVAL],
+                {"unittest": r"Ran (19) tests in [0-9.]+s", "result": "OK"},
+                "local integration", ("swiftc", "openssl"), "unittest cases")
+    yield suite("v1-emergency-stop", python + [EMERGENCY_STOP],
+                {"checks": r"Emergency stop: (40) passed, 0 failed, 0 skipped\."}, "offline", ("dotnet",))
+    yield suite("v1-owner-commands", python + [OWNER_COMMANDS],
+                {"checks": r"Owner commands: (32) passed, 0 failed\."}, "offline", ("dotnet",))
+    # With the exact built HTTPS library it has three more checks. That run is manual, so the library is left out here.
+    yield suite("v1-sender-settings", ["env", "-u", "CONFLUXOR_HTTPS_LIBRARY", *python, SENDER_SETTINGS],
+                {"checks": r"Sender settings: (38) passed, 0 failed\."}, "local integration", ("dotnet", "env", "openssl"))
+    yield suite("v1-sender-setup", python + [SENDER_SETUP],
+                {part: rf"Sender setup, {part}: ({count}) passed, 0 failed\." for part, count in SENDER_SETUP_PARTS.items()},
+                "local integration", ("dotnet", "cc"))
     yield suite(PERSONAL_CATALOGUE, python + ["scripts/platform/v1-reference-probe.py", PERSONAL_CATALOGUE],
                 {"checks": r"Personal catalogue: (60) passed, 0 failed, 0 skipped\."},
                 "local integration", ("dotnet",))
@@ -156,6 +209,10 @@ def docker_cli(config, *arguments):
 
 
 def missing_prerequisite(selector):
+    if (selector.startswith("v1-credential-guard-") or selector in {"v1-emergency-stop", "v1-owner-commands"}) and os.name != "posix":
+        return "Requires POSIX private storage"
+    if selector in {"v1-owner-approval", "v1-sender-settings", "v1-sender-setup"} and (sys.platform, platform.machine()) != ("darwin", "arm64"):
+        return "Requires macOS on Apple Silicon"
     if (selector in {PERSONAL_CATALOGUE, QUALIFICATION_REFRESH, "v1-native-ingress-window"} or selector.removeprefix("native-host-") in HOST_MAC) and \
             sys.platform != "darwin":
         return "Requires the macOS native fixture"

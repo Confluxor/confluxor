@@ -20,6 +20,6 @@ it('gives the code profile form the full width and says why the policy ID starts
   expect(screen.getByText('The saved policy ID is not shown here. Enter it each time you save.')).toBeTruthy();
   fireEvent.blur(screen.getByLabelText('Profile name'));
   fireEvent.blur(input);
-  expect(screen.getByText('Enter a profile name of up to 120 characters.')).toBeTruthy();
-  expect(screen.getByText('Enter the policy ID: 36 characters, like 00000000-0000-0000-0000-000000000000.')).toBeTruthy();
+  expect(screen.getByText('Enter a profile name of up to 120 characters without leading or trailing whitespace or control characters.')).toBeTruthy();
+  expect(screen.getByText('Enter the enrolled policy ID from your operator: 36 characters. The all-zero example is not an ID.')).toBeTruthy();
 });

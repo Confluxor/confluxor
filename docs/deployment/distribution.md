@@ -84,6 +84,18 @@ back to the previous compatible release. After a schema change follow the
 [recovery runbook](recovery.md) and use a new isolated restore if compatibility
 is uncertain.
 
+The macOS runtime package stops this installation's running services before an
+upgrade replaces its files, and refuses to install if they cannot be stopped.
+The installer and the uninstaller also stop, without changing any file, if a
+service is still listed but its details cannot be read.
+Start them again afterwards with `local start`. To remove the macOS runtime, run
+`/Applications/Confluxor/uninstall-confluxor.command`; it keeps local data. Both
+handle one macOS account only: the installer acts for the user at the console and
+the uninstaller for the user who runs it. Stop Confluxor in every other logged-in
+account first. The database does not run from an installation, so the Worker's
+launch file of its profile tells which installation it belongs to; a database
+without that file is treated as this installation's.
+
 Stop and remove only the enrolled application service, then remove the binary
 directories or uninstall the corresponding Windows/Debian package. For macOS
 use the package receipt and verified file inventory to identify package-owned

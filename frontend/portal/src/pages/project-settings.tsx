@@ -179,11 +179,11 @@ function CodeProfiles({ path, manage, validName }: { path: string; manage: boole
         <legend>{editing ? 'Edit code profile' : 'Create code profile'}</legend>
         {editing && !current && <p role="status">The selected revision changed. Select the current profile before saving.</p>}
         <Field key={`name ${action.result?.revision ?? 0} ${editing?.id ?? ''}`} label="Profile name"
-          error={validName(name) ? undefined : 'Enter a profile name of up to 120 characters.'}>
+          error={validName(name) ? undefined : 'Enter a profile name of up to 120 characters without leading or trailing whitespace or control characters.'}>
           <input maxLength={120} value={name} onChange={event => setName(event.target.value)}/>
         </Field>
         <Field key={`policy ${action.result?.revision ?? 0} ${editing?.id ?? ''}`} label="Enrolled policy ID"
-          error={uuid(policy) ? undefined : 'Enter the policy ID: 36 characters, like 00000000-0000-0000-0000-000000000000.'}>
+          error={uuid(policy) ? undefined : 'Enter the enrolled policy ID from your operator: 36 characters. The all-zero example is not an ID.'}>
           <input maxLength={36} value={policy} onChange={event => setPolicy(event.target.value)}/>
         </Field>
         <p className="meta">The saved policy ID is not shown here. Enter it each time you save.</p>

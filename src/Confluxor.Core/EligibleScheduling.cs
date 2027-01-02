@@ -41,10 +41,11 @@ public sealed partial class SchedulingTransaction
         evidence.Job.State is ScheduledState.Queued or ScheduledState.Deferred &&
         evidence.Job.EligibleAt <= now && CurrentJobAuthority(evidence, now);
 
-    public static bool MayResumeRemoteBuildVerification(JobAuthorityEvidence evidence, DateTimeOffset now) =>
+    /// <summary>The author has settled and only the checks are outstanding. They need the same current authority as a new claim.</summary>
+    public static bool MayResumeBuildVerification(JobAuthorityEvidence evidence, DateTimeOffset now) =>
         evidence.Job is { State: ScheduledState.Completed, TerminalConfirmed: true, DispatchId: not null } &&
         evidence.Latest is { Kind: ClarificationEventKind.Dispatched, Inputs.EngineeringIntent.Intent:
-            { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" } intent } &&
+            { Mode: WorkflowMode.Build, Policy.SourceKind: "remote-git" or "local-directory" or "local-git" } intent } &&
         intent.Run == evidence.Job.Work.Id && CurrentJobAuthority(evidence, now);
 
     private static bool CurrentJobAuthority(JobAuthorityEvidence evidence, DateTimeOffset now) =>

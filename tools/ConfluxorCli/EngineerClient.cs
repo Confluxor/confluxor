@@ -1082,6 +1082,24 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             {
                 message = "Verify the workspace member allowance and the deployment's global and provider concurrency and token limits before resubmitting."
             }));
+        if (code is 409 or 503 && method == HttpMethod.Post && path.Contains("/candidate/publication/", StringComparison.Ordinal) &&
+            response.Headers.TryGetValues("X-Confluxor-Engineering", out var issueCheck) &&
+            issueCheck.SequenceEqual([code == 409 ? "issue-changed" : "issue-unavailable"], StringComparer.Ordinal))
+        {
+            using var guidance = JsonDocument.Parse(code == 409
+                ? """{"message":"The issue changed on GitHub after the review. Review the change, sync it, then request a new Build."}"""
+                : """{"message":"The issue could not be checked on GitHub, so Confluxor stopped. Please try again."}""");
+            return new(code == 409 ? "issue-changed" : "issue-unavailable", code, guidance.RootElement.Clone());
+        }
+        if (code == 409 && method == HttpMethod.Post && path.EndsWith("/engineering/intents", StringComparison.Ordinal) &&
+            response.Headers.TryGetValues("X-Confluxor-Engineering", out var refusal) &&
+            refusal.SequenceEqual(["issue-text-too-long"], StringComparer.Ordinal))
+        {
+            using var guidance = JsonDocument.Parse("""
+                {"message":"This issue's text is over the 8,192-byte build limit. Shorten or split the issue, sync it, then request the build again."}
+                """);
+            return new("issue-text-too-long", code, guidance.RootElement.Clone());
+        }
         if (code is < 200 or >= 300) return new(code switch
         { 401 => "sign-in-required", 403 => "denied", 404 => "not-found-or-denied", 409 => "conflict", _ => "unavailable" }, code, null);
         if (response.Content.Headers.ContentLength > maximumResponse) throw new IOException("Response size.");
@@ -1134,7 +1152,7 @@ public sealed class EngineerClient(HttpClient http, Uri origin, TextWriter outpu
             output.WriteLine($"STATUS\t{status}\nHTTP\t{httpStatus}");
             if (data is { } value) Render(value, "", output);
         }
-        return status switch { "ok" or "signed-out" => 0, "waiting" => 3, "conflict" or "approval-cancelled" or "session-changed" or "reconciliation-required" => 4,
+        return status switch { "ok" or "signed-out" => 0, "waiting" => 3, "conflict" or "issue-changed" or "approval-cancelled" or "session-changed" or "reconciliation-required" => 4,
             "sign-in-required" or "denied" or "interactive-approval-required" or "interactive-outcome-confirmation-required" => 5, _ => 2 };
     }
     private static bool ContainsSecret(JsonElement value, string secret) => value.ValueKind switch

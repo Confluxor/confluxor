@@ -49,5 +49,16 @@ class PrivateVariableTests(unittest.TestCase):
 
     def test_adjustable_waf_threshold_and_pinned_deployment_identity(self):
         values = {**self.production, "waf_requests_per_five_minutes": 2500, "deployment":{
-            "owner_actor_id":"1","repository_id":"2","controller_branch":"main","controller_sha":"a"*40}}
+            "owner_actor_id":"635129","repository_owner_id":"373548068","repository_id":"1481393647",
+            "repository_name":"confluxor","controller_branch":"main","controller_sha":"a"*40}}
         self.assertEqual(self.check("production", values), values)
+        for field, invalid in (("owner_actor_id", "373548068"), ("repository_owner_id", "635129"),
+                               ("repository_id", "123456"), ("repository_name", "orchestrix"),
+                               ("repository_name", "*"), ("controller_branch", "dev"),
+                               ("controller_sha", "HEAD"), ("controller_sha", "a"*39 + "?")):
+            with self.subTest(field=field, invalid=invalid), self.assertRaisesRegex(ValueError, "deployment"):
+                self.check("production", {**values, "deployment": {**values["deployment"], field: invalid}})
+        legacy = dict(values["deployment"])
+        del legacy["repository_owner_id"]
+        with self.assertRaisesRegex(ValueError, "deployment"):
+            self.check("production", {**values, "deployment": legacy})

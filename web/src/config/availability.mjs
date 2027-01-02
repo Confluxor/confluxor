@@ -18,16 +18,20 @@ export function resourceAvailability(key, publication) {
   const released = publication.mode === "public-release";
   const channels = new Set(publication.downloads.map((item) => item.channel));
   const approved = {
-    source: released && Boolean(publication.repository),
+    source: Boolean(publication.repository),
     downloads: channels.size > 0,
     installation: channels.size > 0,
     homebrew: false,
     packages: channels.has("native"),
     containers: channels.has("container"),
-    contributing: false,
+    contributing: Boolean(publication.repository),
     artifacts: channels.size > 0,
     documentation: released && publication.docsVersion === publication.version,
     screenshots: false,
   };
-  return { label: resources[key], available: released && approved[key] };
+  return {
+    label: resources[key],
+    available:
+      (released || key === "source" || key === "contributing") && approved[key],
+  };
 }

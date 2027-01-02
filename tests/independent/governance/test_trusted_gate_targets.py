@@ -215,7 +215,7 @@ class RefreshTests(unittest.TestCase):
                 with self.subTest(target=target, changes=changes), patch.object(
                         gate, "api", return_value={"check_runs": [dict(check, **changes)]}) as read:
                     self.assertEqual(gate.has_result(REPO, RID, 7, snapshot, "reader"), expected)
-                    self.assertIn(f"/commits/{MERGE}/check-runs?", read.call_args.args[0])
+                    self.assertIn(f"/commits/{MERGE}/check-runs?", read.call_args_list[0].args[0])
 
     def test_refresh_uses_live_merge_and_full_evaluation(self):
         current = pull()
@@ -257,7 +257,7 @@ class RefreshTests(unittest.TestCase):
                    ORCHESTRIX_REPOSITORY_ID=str(RID), ORCHESTRIX_OPERATOR_IDS=str(OWNER),
                    PUBLISHER_TOKEN="publisher", REFRESH_PR="7")
         with patch.dict(os.environ, env, clear=True), patch.object(gate, "api", return_value=pull()), \
-                patch.object(gate, "has_result", side_effect=[True, False]), \
+                patch.object(gate, "published_runs", return_value=[]), patch.object(gate, "has_result", side_effect=[True, False]), \
                 patch.object(gate, "publish", return_value=0) as publish:
             self.assertEqual(gate.main(), 0)
             publish.assert_not_called()
@@ -316,6 +316,371 @@ class RefreshTests(unittest.TestCase):
             validate()
         with self.assertRaises(ValueError):
             gate.reconcile(plan, {}, {}, 12, 1)
+
+
+
+class MergeWindowTests(unittest.TestCase):
+    def setUp(self):
+        # Windows test hosts do not expose the trusted Linux runner's timers.
+        if not hasattr(gate.signal, "setitimer"):
+            self.enterContext(patch.object(gate, "signal"))
+        self.current = pull()
+        self.snapshot = gate.pull_snapshot(self.current, RID, 7)
+        self.scope = dict(approval_scope(RID, 7, 111, BASE, HEAD, []), target_ref="dev")
+        self.window = dict(scope=self.scope, authority="operator")
+        self.review = dict(id=12, user=dict(id=99, type="User"), state="APPROVED", commit_id=HEAD,
+                           body=APPROVAL_PREFIX + json.dumps(dict(self.scope, reason="Verified exact scope")))
+        self.writes = []
+        self.clock = 0
+
+    def monitor(self, change):
+        def sleep(seconds):
+            self.clock += seconds
+            change()
+
+        def pages(path, *args, **kwargs):
+            return [self.review] if path.endswith("reviews") else [self.current]
+
+        def write(*args):
+            self.writes.append(args[-2])
+
+        with patch.object(gate, "api", side_effect=lambda *_: self.current), \
+                patch.object(gate, "assert_trusted_main"), patch.object(gate, "pages", pages), \
+                patch.object(gate, "record_on_head", write), patch.object(gate.time, "sleep", sleep), \
+                patch.object(gate.time, "monotonic", lambda: self.clock):
+            gate.merge_window(REPO, RID, 7, "r", "p", {99}, self.snapshot, self.window)
+
+    def test_regeneration_rechecks_objects_and_expires(self):
+        def evaluate(*args, window):
+            self.assertEqual(args[-1][4], TRUSTED)
+            window.update(self.window)
+            return True, "approved"
+
+        with patch.object(gate, "evaluate", side_effect=evaluate) as checked:
+            self.monitor(lambda: self.current.update(merge_commit_sha=TRUSTED))
+            checked.assert_called_once()
+        self.assertEqual(self.writes, ["success", "failure"])
+        self.assertEqual(self.clock, gate.MERGE_WINDOW_SECONDS)
+
+    def test_dismissed_or_withdrawn_before_and_during_window(self):
+        for state in ("DISMISSED", "CHANGES_REQUESTED"):
+            self.review.update(state="APPROVED")
+            self.writes.clear()
+            with self.assertRaises(ValueError):
+                self.monitor(lambda: self.review.update(state=state))
+            self.assertEqual(self.writes, ["success", "failure"])
+            self.writes.clear()
+            with self.assertRaises(ValueError):
+                self.monitor(lambda: None)
+            self.assertEqual(self.writes, [])
+
+    def test_regenerated_merge_with_lost_approval_or_changed_scope(self):
+        for passed in (True, False):
+            self.current = pull()
+            self.writes.clear()
+            with patch.object(gate, "evaluate", return_value=(passed, "different")), self.assertRaises(ValueError):
+                self.monitor(lambda: self.current.update(merge_commit_sha=TRUSTED))
+            self.assertEqual(self.writes, ["success", "failure"])
+
+    def test_base_head_target_and_identity_changes_end_window(self):
+        for change in (dict(base=dict(pull()["base"], sha=TRUSTED)), dict(head=dict(sha=TRUSTED)),
+                       dict(base=pull("main")["base"]), dict(id=112), dict(user=dict(id=97))):
+            self.current = pull()
+            self.writes.clear()
+            with self.assertRaises(ValueError):
+                self.monitor(lambda: self.current.update(change))
+            self.assertEqual(self.writes, ["success", "failure"])
+
+    def test_manual_publish_and_lost_response(self):
+        env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_RUN_ATTEMPT="1",
+                   GITHUB_SHA=TRUSTED, GITHUB_RUN_ID="22")
+        for fault in (False, True):
+            checks = []
+            def api(path, token, *, method="GET", body=None):
+                if method == "GET":
+                    return self.current if path.endswith("/pulls/7") else {"object": {"sha": TRUSTED}}
+                checks.append(body)
+                if fault and body.get("head_sha") == HEAD and body["conclusion"] == "success":
+                    raise gate.URLError("lost response")
+                return {"id": 8}
+
+            def evaluate(*args, window):
+                window.update(self.window)
+                return True, "approved"
+
+            with patch.dict(os.environ, env), patch.object(gate, "api", api), \
+                    patch.object(gate, "evaluate", evaluate), \
+                    patch.object(gate, "live_window", side_effect=[self.snapshot, None]), \
+                    patch.object(gate.time, "sleep"):
+                args = (REPO, RID, 7, "r", "p", {99}, self.snapshot)
+                if fault:
+                    with self.assertRaises(gate.URLError):
+                        gate.publish(*args)
+                    self.assertEqual(checks[-1]["conclusion"], "failure")
+                else:
+                    self.assertEqual(gate.publish(*args), 0)
+            self.assertEqual([item["conclusion"] for item in checks if item.get("head_sha") == HEAD],
+                             ["success", "failure"])
+            self.assertTrue(all(item["external_id"] == gate.check_id(RID, 7, self.snapshot)
+                                for item in checks if "head_sha" in item))
+
+    def test_reader_failure_closes_window(self):
+        with self.assertRaises(gate.URLError):
+            self.monitor(lambda: (_ for _ in ()).throw(gate.URLError("offline")))
+        self.assertEqual(self.writes, ["success", "failure"])
+
+
+class HeadResultTests(unittest.TestCase):
+    """Scheduled jobs never open a protected merge window."""
+    CLEAN = (True, "No protected paths changed.")
+
+    def run_gate(self, evaluation, *, latest=None, head_runs=(), current=None):
+        """Run main() for one PR and return its exit code and its check writes in order."""
+        current = current or pull()
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_REF="refs/heads/main", GITHUB_SHA=TRUSTED,
+                   GITHUB_REPOSITORY_ID=str(RID), GITHUB_EVENT_NAME="schedule", GITHUB_RUN_ID="22",
+                   ORCHESTRIX_REPOSITORY_ID=str(RID), ORCHESTRIX_OPERATOR_IDS=str(OWNER),
+                   READER_TOKEN="reader", PUBLISHER_TOKEN="publisher", REFRESH_PR="7")
+        writes, reads = [], []
+
+        def api(path, token, *, method="GET", body=None):
+            if method != "GET":
+                self.assertEqual(token, "publisher")
+                writes.append((method, path, body))
+                return {"id": 8}
+            self.assertEqual(token, "reader")
+            if path.endswith("/git/ref/heads/main"):
+                return {"object": {"sha": TRUSTED}}
+            if "/check-runs?" in path:
+                return {"check_runs": list(head_runs) if f"/commits/{HEAD}/" in path else []}
+            reads.append(path)
+            return current if len(reads) == 1 else (latest or current)
+
+        def evaluate(*_):
+            if isinstance(evaluation, BaseException):
+                raise evaluation
+            return evaluation
+
+        with patch.dict(os.environ, env, clear=True), patch.object(gate, "api", api), \
+                patch.object(gate, "evaluate", evaluate):
+            try:
+                code = gate.main()
+            except Exception as error:
+                code = error
+        return code, writes
+
+    @staticmethod
+    def on_head(writes):
+        return [body for method, _, body in writes if method == "POST" and body["head_sha"] == HEAD]
+
+    @staticmethod
+    def earlier(**changes):
+        return dict(dict(head_sha=HEAD, name=gate.TARGET_CHECKS["dev"], status="completed",
+                         conclusion="success", app=dict(slug="mmeshref-orchestrix-integrity")), **changes)
+
+    def test_unprotected_pass_is_recorded_on_merge_then_head(self):
+        for target in ("main", "dev"):
+            with self.subTest(target=target):
+                code, writes = self.run_gate(self.CLEAN, current=pull(target))
+                self.assertEqual(code, 0)
+                self.assertEqual([method for method, _, _ in writes], ["POST", "PATCH", "POST"])
+                self.assertEqual((writes[0][2]["head_sha"], writes[0][2]["status"]), (MERGE, "in_progress"))
+                self.assertEqual(writes[1][2]["conclusion"], "success")
+                head = writes[2][2]
+                self.assertEqual((head["head_sha"], head["status"], head["conclusion"], head["name"]),
+                                 (HEAD, "completed", "success", gate.TARGET_CHECKS[target]))
+                self.assertEqual(head["external_id"], f"{RID}:7:{target}:{BASE}:{HEAD}")
+
+    def test_scheduled_approved_protected_change_never_reaches_head(self):
+        for message in ("Exact protected changes approved by an authorised operator.",
+                        "Exact protected changes signed off by their verified repository administrator author.",
+                        "Exact protected changes signed off by the repository owner for the first version."):
+            with self.subTest(message=message):
+                code, writes = self.run_gate((True, message))
+                self.assertEqual(code, 0)
+                self.assertEqual(writes[-1][2]["conclusion"], "success")
+                self.assertEqual(self.on_head(writes), [])
+
+    def test_refused_or_withdrawn_approval_adds_no_head_result(self):
+        code, writes = self.run_gate((False, "Protected changes require exact approval."))
+        self.assertEqual(code, 1)
+        self.assertEqual(writes[-1][2]["conclusion"], "failure")
+        self.assertEqual(self.on_head(writes), [])
+
+    def test_changed_head_base_or_merge_during_evaluation_records_no_head_pass(self):
+        for latest in (dict(pull(), head=dict(sha=TRUSTED)), dict(pull(), merge_commit_sha=TRUSTED),
+                       dict(pull(), base=dict(pull()["base"], sha=TRUSTED)), pull("main")):
+            with self.subTest(latest=latest):
+                code, writes = self.run_gate(self.CLEAN, latest=latest)
+                self.assertEqual(code, 1)
+                self.assertEqual(writes[-1][2]["conclusion"], "failure")
+                self.assertEqual(self.on_head(writes), [])
+
+    def test_failure_replaces_an_earlier_head_pass(self):
+        for evaluation in ((False, "Protected changes require exact approval."), ValueError("unstable")):
+            with self.subTest(evaluation=evaluation):
+                code, writes = self.run_gate(evaluation, head_runs=[self.earlier()])
+                self.assertEqual(code, 1)
+                (head,) = self.on_head(writes)
+                self.assertEqual((head["name"], head["status"], head["conclusion"]),
+                                 (gate.TARGET_CHECKS["dev"], "completed", "failure"))
+
+    def test_unfinished_publication_also_replaces_an_earlier_head_pass(self):
+        code, writes = self.run_gate(RuntimeError("interrupted"), head_runs=[self.earlier()])
+        self.assertIsInstance(code, RuntimeError)
+        self.assertEqual([body["conclusion"] for body in self.on_head(writes)], ["failure"])
+
+    def test_only_this_checks_own_pass_is_replaced(self):
+        for changes in (dict(conclusion="failure"), dict(name="other"), dict(app=dict(slug="other")),
+                        dict(app=None), dict(head_sha=TRUSTED)):
+            with self.subTest(changes=changes):
+                _, writes = self.run_gate((False, "refused"), head_runs=[self.earlier(**changes)])
+                self.assertEqual(self.on_head(writes), [])
+
+    def test_evaluation_reports_the_unprotected_message_only_without_protected_changes(self):
+        env = dict(GITHUB_SHA=TRUSTED, GITHUB_EVENT_NAME="schedule")
+        delta = [dict(path="governance/github_gate.py", before=None, after=None)]
+        with tempfile.TemporaryDirectory() as directory:
+            env["GITHUB_STEP_SUMMARY"] = str(Path(directory) / "summary")
+            with patch.dict(os.environ, env, clear=True), patch.object(gate, "assert_trusted_main"), \
+                    patch.object(gate, "get_objects", return_value=(TRUSTED, BASE, HEAD, MERGE)), \
+                    patch.object(gate, "pages", return_value=[]), \
+                    patch.object(gate, "protected_merge_changes", side_effect=[[], delta, delta]), \
+                    patch.object(gate, "authorised", side_effect=[True, False]):
+                snapshot = gate.pull_snapshot(pull(), RID, 7)
+                results = [gate.evaluate(REPO, RID, 7, "reader", {99}, snapshot) for _ in range(3)]
+        self.assertEqual(results[0], self.CLEAN)
+        self.assertEqual([passed for passed, _ in results], [True, True, False])
+        self.assertNotIn(self.CLEAN[1], [message for _, message in results[1:]])
+
+
+class HeadRecoveryTests(unittest.TestCase):
+    """The scheduled refresh repairs a head that disagrees with the completed merge result."""
+    CLEAN = (True, "No protected paths changed.")
+    APPROVED = (True, "Exact protected changes approved by an authorised operator.")
+    REFUSED = (False, "Protected changes require exact approval. See the trusted job summary.")
+
+    def setUp(self):
+        self.runs = []       # Check runs held by the fake GitHub, oldest first.
+        self.current = pull()
+        self.head_fault = None  # None, "rejected" or "response lost", for one head write.
+        self.evaluations = 0
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.output = Path(directory.name) / "output"
+
+    def api(self, path, token, *, method="GET", body=None):
+        if method == "GET":
+            self.assertEqual(token, "reader")
+            if path.endswith("/git/ref/heads/main"):
+                return {"object": {"sha": TRUSTED}}
+            if "/check-runs?" in path:
+                commit = path.split("/commits/")[1].split("/")[0]
+                return {"check_runs": [run for run in self.runs if run["head_sha"] == commit][-1:]}
+            return [self.current] if "/pulls?" in path else self.current
+        self.assertEqual(token, "publisher")
+        if method == "PATCH":
+            self.runs[int(path.rsplit("/", 1)[1]) - 1].update(body)
+            return {}
+        fault = self.head_fault if body["head_sha"] == HEAD else None
+        if fault:
+            self.head_fault = None
+        if fault != "rejected":
+            self.runs.append(dict(dict(conclusion=None), **body, id=len(self.runs) + 1,
+                                  app=dict(slug="mmeshref-orchestrix-integrity")))
+        if fault:
+            raise gate.URLError(fault)
+        return {"id": len(self.runs)}
+
+    def gate(self, evaluation, *arguments):
+        def evaluate(*_):
+            self.evaluations += 1
+            return evaluation
+
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_REF="refs/heads/main", GITHUB_SHA=TRUSTED,
+                   GITHUB_REPOSITORY_ID=str(RID), GITHUB_EVENT_NAME="schedule", GITHUB_RUN_ID="22",
+                   ORCHESTRIX_REPOSITORY_ID=str(RID), ORCHESTRIX_OPERATOR_IDS=str(OWNER),
+                   READER_TOKEN="reader", PUBLISHER_TOKEN="publisher", REFRESH_PR="7",
+                   GITHUB_OUTPUT=str(self.output))
+        with patch.dict(os.environ, env, clear=True), patch.object(gate, "api", self.api), \
+                patch.object(gate, "evaluate", evaluate), patch.object(sys, "argv", ["gate", *arguments]):
+            return gate.main()
+
+    def discovered(self):
+        self.output.write_text("")
+        self.assertEqual(self.gate(self.REFUSED, "--discover"), 0)
+        return json.loads(self.output.read_text().removeprefix("numbers="))
+
+    def conclusions(self, commit):
+        return [run["conclusion"] for run in self.runs if run["head_sha"] == commit]
+
+    def settled(self):
+        """Nothing is discovered, and a queued refresh neither evaluates nor writes."""
+        before = copy.deepcopy(self.runs), self.evaluations
+        self.assertEqual(self.discovered(), [])
+        self.assertEqual(self.gate(self.CLEAN), 0)
+        self.assertEqual((self.runs, self.evaluations), before)
+
+    def test_refresh_recovers_after_the_head_result_was_not_published(self):
+        for fault in ("rejected", "response lost"):
+            with self.subTest(fault=fault):
+                self.runs, self.evaluations, self.head_fault = [], 0, fault
+                with self.assertRaises(gate.URLError):
+                    self.gate(self.CLEAN)
+                self.assertEqual(self.conclusions(MERGE), ["success"])
+                self.assertNotEqual(self.conclusions(HEAD)[-1:], ["success"])
+                self.assertEqual(self.discovered(), [7])
+                self.assertEqual(self.gate(self.CLEAN), 0)
+                self.assertEqual(self.evaluations, 2)
+                self.assertEqual(self.conclusions(HEAD)[-1], "success")
+                self.settled()
+
+    def test_recovery_evaluates_again_and_never_copies_the_earlier_pass(self):
+        self.head_fault = "rejected"
+        with self.assertRaises(gate.URLError):
+            self.gate(self.CLEAN)
+        self.assertEqual(self.gate(self.REFUSED), 1)
+        self.assertEqual(self.conclusions(MERGE), ["success", "failure"])
+        self.assertEqual(self.conclusions(HEAD), [])
+        self.settled()
+
+    def test_scheduled_scan_retires_an_orphaned_window(self):
+        self.assertEqual(self.gate(self.APPROVED), 0)
+        self.runs.append(dict(self.runs[-1], head_sha=HEAD, output=dict(summary=gate.WINDOW_MESSAGE)))
+        self.assertEqual(self.discovered(), [7])
+        self.assertEqual(self.gate(self.APPROVED), 0)
+        self.assertEqual(self.conclusions(HEAD), ["success", "failure"])
+        self.settled()
+
+    def test_refresh_retries_a_head_withdrawal_that_was_not_published(self):
+        self.assertEqual(self.gate(self.CLEAN), 0)
+        self.current = dict(pull(), merge_commit_sha=TRUSTED)
+        self.head_fault = "rejected"
+        with self.assertRaises(gate.URLError):
+            self.gate(self.REFUSED)
+        self.assertEqual(self.conclusions(TRUSTED), ["failure"])
+        self.assertEqual(self.conclusions(HEAD), ["success"])
+        self.assertEqual(self.discovered(), [7])
+        self.assertEqual(self.gate(self.REFUSED), 1)
+        self.assertEqual(self.conclusions(HEAD), ["success", "failure"])
+        self.settled()
+
+    def test_refused_and_approved_results_are_left_alone_without_a_head_result(self):
+        for evaluation, code in ((self.REFUSED, 1), (self.APPROVED, 0)):
+            with self.subTest(evaluation=evaluation):
+                self.runs = []
+                self.assertEqual(self.gate(evaluation), code)
+                self.settled()
+                self.assertEqual(self.conclusions(HEAD), [])
+
+    def test_withdrawn_approval_stays_refused_after_the_merge_is_regenerated(self):
+        self.assertEqual(self.gate(self.APPROVED), 0)
+        self.current = dict(pull(), merge_commit_sha=TRUSTED)
+        self.assertEqual(self.discovered(), [7])
+        self.assertEqual(self.gate(self.REFUSED), 1)
+        self.assertEqual(self.conclusions(TRUSTED), ["failure"])
+        self.assertEqual(self.conclusions(HEAD), [])
+        self.settled()
 
 
 if __name__ == "__main__":

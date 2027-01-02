@@ -69,6 +69,14 @@ export async function bounded(url: string | URL, init: RequestInit = {}, maxByte
         throw new ApiError(409, `The target branch advanced to ${tip}. Confluxor stopped publication.`, 'BaseAdvanced');
       throw new ApiError(409, 'The target branch changed. Confluxor stopped publication.', 'BaseAdvanced');
     }
+    if ([409, 503].includes(response.status) && init.method === 'POST' &&
+        /\/candidate\/publication\/[a-f0-9]{64}\/(?:approve|publish)$/i.test(new URL(url, location.origin).pathname)) {
+      const issue = response.headers.get('X-Confluxor-Engineering');
+      if (response.status === 409 && issue === 'issue-changed')
+        throw new ApiError(409, 'The issue changed on GitHub after the review. Review the change, sync it, then request a new Build.', 'IssueChanged');
+      if (response.status === 503 && issue === 'issue-unavailable')
+        throw new ApiError(503, 'The issue could not be checked on GitHub, so Confluxor stopped. Reload the page, then try again.', 'IssueUnavailable');
+    }
     if (response.status === 422 && init.method === 'POST' &&
         /\/engineering\/intents\/[0-9a-f-]+\/execute$/i.test(new URL(url, location.origin).pathname) &&
         response.headers.get('X-Confluxor-Engineering') === 'capacity-required')
@@ -76,6 +84,10 @@ export async function bounded(url: string | URL, init: RequestInit = {}, maxByte
     if (response.status === 422 && init.method === 'POST' &&
         /\/engineering\/intents\/[0-9a-f-]+\/execute$/i.test(new URL(url, location.origin).pathname))
       throw new ApiError(422, 'The server refused this Build. A failing check is the usual cause; review the check command you set up.');
+    if (response.status === 409 && init.method === 'POST' &&
+        /\/engineering\/intents$/i.test(new URL(url, location.origin).pathname) &&
+        response.headers.get('X-Confluxor-Engineering') === 'issue-text-too-long')
+      throw new ApiError(409, 'This issue’s text is over the 8,192-byte build limit. Shorten or split the issue, sync it, then request the build again.', 'InputLimitExceeded');
     throw new ApiError(response.status);
   }
   if (Number(response.headers.get('content-length')) > maxBytes) {

@@ -373,7 +373,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
       </Confirm></div>
     </fieldset>
     <Feedback error={action.error} pending={action.busy}/>
-    {action.error && retry && <p>Retry the same request to recover its receipt.</p>}
+    {action.error && retry && !(action.error instanceof ApiError && action.error.reasonCode === 'InputLimitExceeded') && <p>Retry the same request to recover its receipt.</p>}
     {action.result && <>{(!executable || !source.result) &&
       <p role="status">Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.</p>}
       <Facts data={action.result} fields={['state', 'mode', 'profileRevision', 'project', 'profile', 'task', 'taskRevision', 'run']}/>

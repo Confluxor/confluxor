@@ -255,6 +255,31 @@ public interface IRemoteBuildVerification
     Task<string?> ReadRemoteBuildVerificationAsync(Guid run, Guid dispatch, CancellationToken token);
 }
 
+/// <summary>
+/// Durable continuation of a Build without stages. Its author has settled before its checks, so it has no queued job left
+/// and a worker finds its outstanding checks only through this record, also after a restart.
+/// </summary>
+public interface IBuildVerificationQueue
+{
+    /// <summary>
+    /// Records that the checks of a local Build are outstanding, and after which time a worker may continue them. Without a
+    /// time only an explicit request does. False when the checks were cancelled or the Build's authority is not current.
+    /// </summary>
+    Task<bool> QueueLocalBuildVerificationAsync(EngineeringIntentExecution binding, Guid dispatch, TimeSpan? retryAfter,
+        CancellationToken token);
+
+    /// <summary>Records the outcome of a local Build's checks. No worker continues them afterwards.</summary>
+    Task CompleteLocalBuildVerificationAsync(EngineeringIntentExecution binding, Guid dispatch, string? candidateReference,
+        CancellationToken token);
+
+    /// <summary>
+    /// Cancels the outstanding checks of a local or remote Build. The caller must keep every worker from running them
+    /// meanwhile. Conflict when no checks are outstanding.
+    /// </summary>
+    Task<SchedulingStatus> CancelBuildVerificationAsync(EngineeringIntentExecution binding, Guid dispatch,
+        CancellationToken token);
+}
+
 public interface IEngineeringIntentScheduling
 {
     Task<SchedulingResult> RegisterEngineeringIntentAsync(SchedulingMutation.RegisterEngineeringIntent mutation,

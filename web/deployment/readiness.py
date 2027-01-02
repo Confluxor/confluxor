@@ -6,8 +6,8 @@ import re
 from datetime import datetime, timezone
 
 import smoke
-from artifact import ASSET, CSS, DIGEST, DOMAIN, HASHED_ASSET, REVISION, inspect, require
-from publish import AWS, require_activated, require_staged
+from artifact import ASSET, CSS, DIGEST, DOMAIN, HASHED_ASSET, REVISION, require
+from publish import AWS, inspect_archived, require_activated, require_staged
 
 
 def origin_controls(api, region, account):
@@ -64,7 +64,7 @@ def readiness(api, phase, revision, digest, region, account, *, check_endpoint=s
     else:
         require_staged(state, revision, digest)
     require(etag, "Missing versioned stage pointer")
-    doc, files = inspect(api.load_artifact(digest), digest, revision)
+    doc, files = inspect_archived(api, digest, revision)
     edge, origin = origin_controls(api, region, account)
     listing = api.cli("s3api", "list-objects-v2", "--bucket", api.site, "--region", region,
                       "--expected-bucket-owner", account)
