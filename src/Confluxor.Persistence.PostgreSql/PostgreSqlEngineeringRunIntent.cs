@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text;
 using Confluxor.Core.Observability;
 using Confluxor.Core.Scheduling;
 using Confluxor.Core.Workflows;
@@ -86,6 +87,13 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEngineeringRun
             return saved.RequestDigest == digest && saved.Project == request.Project && saved.Profile == request.Profile &&
                 saved.ProfileRevision == request.ProfileRevision && saved.Policy == policy
                 ? new(SchedulingStatus.AlreadyApplied, saved) : new(SchedulingStatus.Conflict);
+
+        // A later step never accepts a longer instruction, so the request is refused before a run exists.
+        if (request is { Mode: WorkflowMode.Build, ImportedTask: { } issueTask } && policy.SourceKind == "remote-git" &&
+            await ReadAuthoritySourceAsync(db, issueTask, ct) is { Tasks: [var requested] } &&
+            Encoding.UTF8.GetByteCount(string.IsNullOrWhiteSpace(requested.Issue.Description)
+                ? requested.Issue.Title : requested.Issue.Description) > MaximumImportedInstructionBytes)
+            return new(SchedulingStatus.Conflict) { BuildReason = BuildReasonCode.InputLimitExceeded };
 
         if (request.Supersedes is { } predecessor &&
             (!await TaskExecutionSchemaAvailableAsync(db, ct) ||

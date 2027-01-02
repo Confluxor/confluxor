@@ -98,7 +98,7 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
 
     internal IEngineeringExecutionRecovery ConfigureLocalBuild(string path, string pin, LocalDirectorySourceCapture capture,
         IEngineeringRunSourceStore sources, IEngineeringSchedulingReads runs, EngineeringProfilePolicies policies,
-        ProviderRegistry registry, bool allowLocal = true, bool allowRemote = false, string? personalProfileDirectory = null)
+        ProviderRegistry registry, bool allowLocal = true, bool allowRemote = false, string? personalProfileDirectory = null, bool isolatedPractice = false)
     {
         if ((!IsOfflineRehearsal && gateways is null) || !Path.IsPathFullyQualified(path) ||
             !EngineeringGenerationInventory.Digest(pin) || OperatingSystem.IsWindows())
@@ -206,7 +206,8 @@ public sealed partial class StockEngineeringCatalog : IQualifiedImportedBuildSta
                 config.Verification.CreateBackend(allowLocalImageId: OperatingSystem.IsMacOS() && allowRemote &&
                     config.ReviewImportedBuild && gateways?.PersonalInstallation == true &&
                     gateways.FindService(config.Recipient) is { InstallationCatalogueQualification: true,
-                        UsesPersonalSubscription: true }) is not IEngineeringBuildBackend
+                        UsesPersonalSubscription: true },
+                    isolatedPractice: isolatedPractice && IsDeterministicRehearsal && gateways is null && !allowRemote) is not IEngineeringBuildBackend
                     { ContainmentApproved: true } backend || backend is not IEngineeringExecutionRecovery)
                 throw new InvalidDataException("Invalid local Build recipient, funding or verification policy.");
             if (OperatingSystem.IsMacOS() && config is { Version: 3, ReviewImportedBuild: true } &&
