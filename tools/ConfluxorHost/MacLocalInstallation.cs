@@ -4,9 +4,11 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -21,7 +23,7 @@ namespace Confluxor.Host;
 
 internal sealed partial class MacLocalInstallation(string root, string release, uint user, string? profileName = null)
 {
-    private const string Launchctl = "/bin/launchctl";
+    internal string Launchctl { get; init; } = "/bin/launchctl";
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
     private const string Host = "127.0.0.1";
@@ -157,6 +159,12 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         var rehearsalRequested = arguments[0] == "prepare" && arguments[^1] == "--rehearsal";
         if (rehearsalRequested && profileName is null)
             throw new LocalSetupException("Prepare a rehearsal database only in an explicitly named profile.");
+        if (arguments[0] == "status")
+        {
+            // Status only reads. It must work while the portal or another command holds the installation.
+            await WriteStatus(token);
+            return;
+        }
         if (profileName is not null)
             await ValidateNamedDirectories(createContainer: arguments[0] == "prepare", token);
         if (arguments[0] == "prepare" && !Directory.Exists(root))
@@ -173,7 +181,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         catch (InvalidOperationException) { throw new LocalSetupException("The local directory lacks the verified private installation marker."); }
         if (ReadInstallationMarker(marker, profileName) is not { } deployment)
             throw new LocalSetupException("The local installation marker does not match the selected profile.");
-        using var owned = new FileStream(Path.Combine(root, "installation"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var owned = HoldInstallation();
 
         var configuration = ReadConfiguration();
         if (arguments[0] == "prepare")
@@ -384,24 +392,6 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             }
             return;
         }
-        if (arguments[0] == "status")
-        {
-            var loaded = await JobLoaded(WorkerLabel, token);
-            if (loaded)
-            {
-                await WaitForWorker(workerPort, token);
-                Console.WriteLine($"Confluxor is ready at https://{Host}:{workerPort}.");
-            }
-            else
-            {
-                if (WorkerOwnsState() || await JobLoaded(DatabaseLabel, token) || MacLocalPostgreSql.HasPostmasterFile(Database) ||
-                    await JobLoaded(MeteredSenderLabel, token) || await JobLoaded(SubscriptionSenderLabel, token))
-                    throw new LocalSetupException("Local shutdown is not confirmed. Run local stop before taking a backup.");
-                Console.WriteLine($"Local installation prepared and stopped. State is in {root}.");
-            }
-            return;
-        }
-
         if ((await Process(Launchctl, ["print", Domain], token)).Code != 0)
             throw new LocalSetupException("Sign in to the macOS desktop to manage this local installation.");
         if (arguments[0] == "diagnostic")
@@ -420,6 +410,9 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
                 throw new LocalSetupException("Start Confluxor using your macOS account before opening the personal portal.");
             await WaitForWorker(workerPort, token);
             VerifyPrivateFile(FilePath("management-ca.pem"), 32768);
+            // The window can stay open for hours, so stop must stay available. A practice setup
+            // requested from the window therefore runs without this lock.
+            owned.Dispose();
             while (true)
             {
                 await OpenLocalPortal(workerPort, configuration?.Rehearsal == true, token);
@@ -577,6 +570,400 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         if (engineering is null)
             Console.WriteLine("Inference remains disabled.");
     }
+
+    private FileStream HoldInstallation()
+    {
+        try { return new FileStream(Path.Combine(root, "installation"), FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException error) when (error.GetType() == typeof(IOException))
+        {
+            throw new LocalSetupException("Another local setup command is using this profile. Wait for it to finish, then try again.");
+        }
+    }
+
+    private enum StatusState { Ok, Stopped, Info, Problem }
+
+    private sealed record StatusLine(string Component, StatusState State, string Detail, string? Code = null, string? Next = null, string? Cause = null);
+
+    // Codes are stable. Details name files and services, never their content.
+    [SupportedOSPlatform("macos")]
+    private async Task WriteStatus(CancellationToken token)
+    {
+        var lines = new List<StatusLine>();
+        var profile = await ReadStatusProfile(lines, token);
+        if (profile is { Prepared: true })
+            await ReadStatusServices(lines, profile.Value.Configuration, token);
+
+        Console.WriteLine($"Local status for {(profileName is null ? "the default profile" : "profile " + profileName)}");
+        foreach (var line in lines)
+        {
+            Console.WriteLine($"[{line.State.ToString().ToLowerInvariant()}] {line.Component}: {line.Detail}" +
+                (line.Code is null ? "" : $" ({line.Code})"));
+            if (line.Cause is not null) Console.WriteLine($"    Cause: {line.Cause}");
+            if (line.Next is not null) Console.WriteLine($"    Next: {line.Next}");
+        }
+
+        var problems = lines.Where(line => line.State == StatusState.Problem).ToArray();
+        // A damaged file must not hide that the services are cleanly stopped, nor the reverse.
+        var stopped = lines.Count(line => line is { Component: "Worker" or "PostgreSQL", State: StatusState.Stopped }) == 2 &&
+            !lines.Any(line => line.Component.EndsWith("sender", StringComparison.Ordinal));
+        if (problems.Length != 0)
+            throw new LocalSetupException($"Local status found {problems.Length} problem{(problems.Length == 1 ? "" : "s")}, starting with {problems[0].Code}. " +
+                (stopped ? "The services are stopped." : "The services are not confirmed stopped, so do not take a backup yet."));
+        Console.WriteLine(lines.Any(line => line is { Component: "Worker", State: StatusState.Ok })
+            ? $"Confluxor is ready at https://{Host}:{profile!.Value.Configuration!.Value.WorkerPort}."
+            : $"Local installation prepared and stopped. State is in {root}.");
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task<(bool Prepared, (string Bin, int PostgresPort, int WorkerPort, bool Rehearsal)? Configuration)?> ReadStatusProfile(
+        List<StatusLine> lines, CancellationToken token)
+    {
+        void Problem(string component, string code, string detail, string next, Exception? error = null) =>
+            lines.Add(new(component, StatusState.Problem, detail, code, next, StatusCause(error)));
+
+        try
+        {
+            if (profileName is not null) await ValidateNamedDirectories(createContainer: false, token);
+        }
+        catch (Exception error) when (StatusFailure(error))
+        {
+            Problem("Profile", "PROFILE_PERMISSIONS", error is LocalSetupException ? error.Message : "The profile directories could not be checked.",
+                "Restore your ownership and mode 0700 on the profile directories.", error);
+            return null;
+        }
+        if (!Directory.Exists(root))
+        {
+            Problem("Profile", "PROFILE_NOT_FOUND", "No local installation exists for this profile.",
+                "Check the profile name. To create this profile, run local prepare.");
+            return null;
+        }
+        try
+        {
+            if (ReadInstallationMarker(PostgreSqlMountedCredential.Read(root, "installation", token), profileName) is null)
+            {
+                Problem("Profile", "PROFILE_MISMATCH", "The installation marker does not match the selected profile.",
+                    "Select the profile this directory was prepared for. Do not edit the marker.");
+                return null;
+            }
+        }
+        catch (Exception error) when (StatusFailure(error))
+        {
+            Problem("Profile", "PROFILE_MARKER_UNREADABLE", "The private installation marker is missing or its permissions are not owner-only.",
+                "Restore the installation file in the profile directory with mode 0600.", error);
+            return null;
+        }
+        lines.Add(new("Profile", StatusState.Ok, "The installation marker matches."));
+
+        try
+        {
+            if (ReadConfiguration() is { } configuration)
+            {
+                lines.Add(new("Configuration", StatusState.Ok, "The prepared settings are valid."));
+                return (true, configuration);
+            }
+            var interrupted = Directory.Exists(Profile) || File.Exists(Profile);
+            Problem("Configuration", "CONFIGURATION_INCOMPLETE", "Preparation did not finish.", interrupted
+                ? "Keep this profile as it is and prepare a new profile under another name."
+                : "Run local prepare again. Earlier attempts are kept.");
+            return (interrupted, null);
+        }
+        catch (Exception error) when (StatusFailure(error))
+        {
+            Problem("Configuration", "CONFIGURATION_INVALID", "The local-settings file is damaged, unreadable or does not match the database directory.",
+                "Restore local-settings from a backup of this profile with mode 0600.", error);
+            return (true, null);
+        }
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task ReadStatusServices(List<StatusLine> lines,
+        (string Bin, int PostgresPort, int WorkerPort, bool Rehearsal)? configuration, CancellationToken token)
+    {
+        void Problem(string component, string code, string detail, string next, Exception? error = null) =>
+            lines.Add(new(component, StatusState.Problem, detail, code, next, StatusCause(error)));
+
+        string[] credentials = ["management.frames", "runtime/" + MacLocalPostgreSql.RuntimeCredential(configuration?.Rehearsal == true)];
+        string[] certificates = ["management.pem", "management.key", "management-ca.pem", "postgres-ca.pem"];
+        var privateFiles = StatusFiles("Files", "FILES", configuration is null ? credentials[..1] : credentials);
+        if (privateFiles) lines.Add(new("Files", StatusState.Ok, "The private files have owner-only access."));
+        var trust = StatusFiles("TLS files", "TLS_FILE", certificates) && StatusCertificate();
+        if (!Executable(Worker))
+            Problem("Runtime", "RUNTIME_MISSING", "The installed runtime Worker is missing or cannot run.", "Reinstall the Confluxor runtime. The profile data stays in place.");
+
+        // Without the desktop session launchd reports every job as absent, which must not look like stopped.
+        if ((await Process(Launchctl, ["print", Domain], token)).Code != 0)
+        {
+            Problem("Services", "SESSION_UNAVAILABLE", "The services could not be checked without a macOS desktop session.",
+                "Sign in to the macOS desktop with this account, then check again.");
+            return;
+        }
+
+        var worker = await StatusJob("Worker", "WORKER", WorkerLabel);
+        var workerRunning = worker?.Process?.IsRunning() == true;
+        var workerLoaded = worker?.Loaded == true;
+        if (worker is not null)
+        {
+            bool? holdsState = null;
+            try { holdsState = WorkerOwnsState(); }
+            catch (Exception error) when (StatusFailure(error))
+            {
+                Problem("Worker", "WORKER_STATE_UNREADABLE", "The Worker state lock could not be checked.", "Restore your ownership and mode 0700 on the profile's state directory.", error);
+            }
+            if (workerRunning)
+                lines.Add(new("Worker", StatusState.Ok, "The process is running."));
+            else if (holdsState == true)
+                Problem("Worker", "WORKER_LINGERING", "A process outside launchd still holds this profile's Worker state.",
+                    $"Find it with: /usr/sbin/lsof {ShellQuote(FilePath("state/management.lock"))}. If it is this profile's Confluxor.Worker, ask it to quit with kill -TERM and its process ID, then run local stop.");
+            else if (workerLoaded)
+                Problem("Worker", "WORKER_NOT_RUNNING", "The launchd job is loaded but has no running process.",
+                    $"Read {WorkerLabel}.log in the profile directory for the cause, then run local stop and local start.");
+            else if (holdsState == false)
+                lines.Add(new("Worker", StatusState.Stopped, "Not running."));
+        }
+
+        var databaseRunning = await StatusDatabase(workerRunning);
+        foreach (var (name, label) in new[] { ("Metered sender", MeteredSenderLabel), ("Subscription sender", SubscriptionSenderLabel) })
+        {
+            if (await StatusJob(name, "SENDER", label) is not { Loaded: true } sender) continue;
+            if (sender.Process?.IsRunning() != true)
+                Problem(name, "SENDER_NOT_RUNNING", "The launchd job is loaded but has no running process.",
+                    $"Read {label}.log in the profile directory for the cause, then run local stop and start again.");
+            else if (!workerLoaded && worker is not null)
+                Problem(name, "SENDER_WITHOUT_WORKER", "The sender is running without the Worker.", "Run local stop, then start again.");
+            else lines.Add(new(name, StatusState.Ok, "The process is running."));
+        }
+
+        if (databaseRunning && worker is { Loaded: false } && lines.All(line => line.Code != "WORKER_LINGERING"))
+            Problem("Worker", "WORKER_MISSING", "PostgreSQL is running without the Worker.", "Run local stop, then local start.");
+        if (!workerRunning)
+        {
+            lines.Add(new("HTTPS", StatusState.Info, "Not checked because the Worker is not running."));
+            return;
+        }
+        if (configuration is { } selected && trust && Executable(Worker))
+            await StatusHttps(selected.WorkerPort);
+        else
+            lines.Add(new("HTTPS", StatusState.Info, "Not checked because of the problems above."));
+        try
+        {
+            var account = ProfileSetting("LOCAL_IDENTITY_DIRECTORY", Profile);
+            lines.Add(new("Identity", StatusState.Info, account ? "Uses your macOS account." : "Uses a configured identity issuer."));
+            lines.Add(new("Portal", StatusState.Info, account && Executable(Portal) && Directory.Exists(Path.Combine(release, "console"))
+                ? "Available from local setup." : "Not available for this start."));
+            lines.Add(new("Engineering", StatusState.Info, ProfileSetting("ADMISSION", "enabled") && ProfileSetting("DISPATCH", "enabled")
+                ? "New runs are allowed. Provider and funding readiness are not checked here."
+                : "Closed. New runs cannot start until an approved engineering selection is started."));
+        }
+        catch (Exception error) when (StatusFailure(error))
+        {
+            Problem("Identity", "SERVICE_SETTINGS_UNREADABLE", "The settings of the running Worker could not be read.",
+                "Run local stop and start again to write them again.", error);
+        }
+
+        bool StatusFiles(string component, string code, string[] names)
+        {
+            var valid = true;
+            foreach (var name in names)
+            {
+                var path = FilePath(name);
+                if (!File.Exists(path))
+                    Problem(component, code + "_MISSING", $"{name} is missing from the profile directory.", $"Restore {name} from a backup of this profile with mode 0600.");
+                else if (!Private(path))
+                    Problem(component, code + "_PERMISSIONS", $"{name} is empty, unreadable or not limited to your account.", $"Restore your ownership and mode 0600 on {name}, and mode 0700 on its directory.");
+                else continue;
+                valid = false;
+            }
+            return valid;
+        }
+
+        static bool Private(string path)
+        {
+            try { VerifyPrivateFile(path, 32768, text: false); return true; }
+            catch (Exception error) when (StatusFailure(error)) { return false; }
+        }
+
+        bool StatusCertificate()
+        {
+            try
+            {
+                using var certificate = X509Certificate2.CreateFromPem(VerifyPrivateFile(FilePath("management.pem"), 32768));
+                using var anchor = X509Certificate2.CreateFromPem(VerifyPrivateFile(FilePath("management-ca.pem"), 32768));
+                using var key = RSA.Create();
+                key.ImportFromPem(VerifyPrivateFile(FilePath("management.key"), 32768));
+                using var chain = new X509Chain { ChainPolicy = StatusTrust(anchor) };
+                using var certified = certificate.GetRSAPublicKey();
+                var now = DateTime.Now;
+                if (now < certificate.NotBefore || now > certificate.NotAfter || now > anchor.NotAfter)
+                    Problem("TLS files", "TLS_EXPIRED", string.Create(CultureInfo.InvariantCulture,
+                        $"The management certificate is valid only from {certificate.NotBefore:yyyy-MM-dd} to {certificate.NotAfter:yyyy-MM-dd}."),
+                        "Check the date on this Mac. If the certificate has expired, keep the profile and ask the maintainer. This version has no renewal command.");
+                else if (certified is null || !certified.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()) || !chain.Build(certificate))
+                    Invalid();
+                else
+                {
+                    lines.Add(new("TLS files", StatusState.Ok, string.Create(CultureInfo.InvariantCulture,
+                        $"The management certificate is valid until {certificate.NotAfter:yyyy-MM-dd}.")));
+                    return true;
+                }
+            }
+            catch (Exception error) when (StatusFailure(error)) { Invalid(error); }
+            return false;
+
+            void Invalid(Exception? error = null) => Problem("TLS files", "TLS_INVALID", "The management certificate, key and trust anchor do not belong together.",
+                "Restore management.pem, management.key and management-ca.pem together from one backup of this profile.", error);
+        }
+
+        async Task<(bool Loaded, ProcessIdentity? Process)?> StatusJob(string component, string code, string label)
+        {
+            try { return await InspectJob(label, token); }
+            catch (Exception error) when (StatusFailure(error))
+            {
+                Problem(component, code + "_FOREIGN", error is LocalSetupException ? error.Message : "The launchd job could not be inspected.",
+                    $"Review it with: launchctl print {Domain}/{label}. Do not start or stop this profile until its origin is clear.", error);
+                return null;
+            }
+        }
+
+        async Task<bool> StatusDatabase(bool required)
+        {
+            const string component = "PostgreSQL";
+            if (await StatusJob(component, "POSTGRESQL", DatabaseLabel) is not { } job) return false;
+            ProcessIdentity? postmaster = null;
+            var recorded = false;
+            try
+            {
+                recorded = MacLocalPostgreSql.HasPostmasterFile(Database);
+                if (recorded && configuration is { } selected && MacLocalPostgreSql.ReadPostmasterFile(Database) is { } record)
+                {
+                    var pid = MacLocalPostgreSql.ParsePostmasterPid(record, Database, selected.PostgresPort);
+                    // PostgreSQL records its start time. A later process can reuse the same ID.
+                    if (ProcessIdentity.Observe(pid) is { } live && long.TryParse(record.Split('\n')[2], NumberStyles.None, CultureInfo.InvariantCulture, out var started) &&
+                        Math.Abs(new DateTimeOffset(live.Started).ToUnixTimeSeconds() - started) <= 5)
+                        postmaster = live;
+                }
+            }
+            catch (Exception error) when (StatusFailure(error))
+            {
+                Problem(component, "POSTGRESQL_UNVERIFIED", "The PostgreSQL PID file does not identify this profile's database.",
+                    "Keep the database directory unchanged and restore the matching local-settings and postgres directory from one backup.", error);
+                return false;
+            }
+
+            if (recorded && configuration is null)
+            {
+                Problem(component, "POSTGRESQL_UNVERIFIED", "PostgreSQL may be running. It cannot be identified without valid settings.",
+                    "Repair the configuration first.");
+                return false;
+            }
+            if (job.Process is { } managed && managed.IsRunning())
+            {
+                if (postmaster != managed)
+                {
+                    Problem(component, "POSTGRESQL_UNVERIFIED", "The launchd process and the database PID file do not match.",
+                        $"Read {DatabaseLabel}.log in the profile directory. If PostgreSQL has only just started, wait a few seconds first.");
+                    return false;
+                }
+                try
+                {
+                    await MacLocalPostgreSql.VerifyRuntime(Profile, configuration!.Value.PostgresPort, token, wait: false, rehearsal: configuration.Value.Rehearsal);
+                    lines.Add(new(component, StatusState.Ok, "Running. The TLS connection and runtime access were verified."));
+                }
+                catch (Exception error) when (StatusFailure(error))
+                {
+                    Problem(component, "POSTGRESQL_CHECK_FAILED", error is LocalSetupException ? error.Message : "The runtime connection could not be verified.",
+                        $"Read {DatabaseLabel}.log in the profile directory for the matching error.", error);
+                }
+                return true;
+            }
+            var tool = configuration is { } prepared ? $"LC_ALL=C {ShellQuote(Path.Combine(prepared.Bin, "pg_ctl"))} -D {ShellQuote(Database)}" : "";
+            if (postmaster is not null)
+            {
+                Problem(component, "POSTGRESQL_LINGERING", "PostgreSQL is running outside launchd.",
+                    $"Close the Worker first if it is still running. Then run: {tool} -m smart -w stop");
+                return false;
+            }
+            if (recorded)
+                Problem(component, "POSTGRESQL_STALE_PID", "PostgreSQL is not running but its PID file remains, for example after a crash or power loss.",
+                    $"Do not delete the file. Let PostgreSQL recover and close cleanly. Run: {tool} -w start && {tool} -m smart -w stop");
+            else if (job.Loaded || required)
+                Problem(component, "POSTGRESQL_NOT_RUNNING", required ? "The Worker needs PostgreSQL, but it is not running." : "The launchd job is loaded but has no running process.",
+                    $"Read {DatabaseLabel}.log in the profile directory for the cause, then run local stop and local start.");
+            else lines.Add(new(component, StatusState.Stopped, "Not running."));
+            return false;
+        }
+
+        async Task StatusHttps(int port)
+        {
+            const string component = "HTTPS";
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                using var client = new TcpClient();
+                await client.ConnectAsync(IPAddress.Loopback, port, deadline.Token);
+            }
+            catch (Exception error) when (error is SocketException or OperationCanceledException && !token.IsCancellationRequested)
+            {
+                Problem(component, "HTTPS_UNREACHABLE", $"Nothing accepts connections on {Host}:{port}.",
+                    $"If Confluxor has only just started, wait a few seconds. Otherwise read {WorkerLabel}.log in the profile directory.", error);
+                return;
+            }
+            var ready = await Process(Worker, ["ready"], token, environment: ReadinessEnvironment(port));
+            if (ready.Code == 0)
+                lines.Add(new(component, StatusState.Ok, "The listener is trusted and ready."));
+            else if (await ProbeListener(port) is var (untrusted, failure) && untrusted)
+                Problem(component, "HTTPS_UNTRUSTED", "The listener does not present this profile's certificate.",
+                    $"Another program may be using the port. Find it with: /usr/sbin/lsof -nP -iTCP:{port} -sTCP:LISTEN", failure);
+            else
+                Problem(component, "HTTPS_NOT_READY", "The Worker is running but does not report ready.",
+                    $"Correct any PostgreSQL problem above first. Otherwise read {WorkerLabel}.log in the profile directory.", failure);
+        }
+
+        async Task<(bool Untrusted, Exception? Failure)> ProbeListener(int port)
+        {
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                using var anchor = X509Certificate2.CreateFromPem(VerifyPrivateFile(FilePath("management-ca.pem"), 32768));
+                using var client = new TcpClient();
+                await client.ConnectAsync(IPAddress.Loopback, port, deadline.Token);
+                await using var secure = new SslStream(client.GetStream());
+                await secure.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = Host, CertificateChainPolicy = StatusTrust(anchor)
+                }, deadline.Token);
+                return (false, null);
+            }
+            catch (AuthenticationException error) { return (true, error); }
+            catch (Exception error) when (StatusFailure(error) || error is OperationCanceledException && !token.IsCancellationRequested) { return (false, error); }
+        }
+    }
+
+    private static X509ChainPolicy StatusTrust(X509Certificate2 anchor) => new()
+    {
+        TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { anchor },
+        RevocationMode = X509RevocationMode.NoCheck, DisableCertificateDownloads = true
+    };
+
+    // Type and code only. An exception message can hold paths or file content.
+    private static string? StatusCause(Exception? error)
+    {
+        // The text of a local setup exception is our own. Only an exception behind it adds a cause.
+        if (error is LocalSetupException) error = error.InnerException;
+        if (error is null) return null;
+        for (var cause = error; ; cause = cause.InnerException)
+        {
+            if (MacLocalPostgreSql.ServerErrorCode(cause) is { } state) return $"{cause.GetType().Name}, {state}";
+            if (cause is SocketException socket) return $"{nameof(SocketException)}, {socket.SocketErrorCode}";
+            if (cause is Win32Exception system) return string.Create(CultureInfo.InvariantCulture, $"{system.GetType().Name}, {system.NativeErrorCode}");
+            if (cause.InnerException is null) return string.Create(CultureInfo.InvariantCulture, $"{cause.GetType().Name}, 0x{cause.HResult:X8}");
+        }
+    }
+
+    private static bool StatusFailure(Exception error) => error is LocalSetupException or IOException or UnauthorizedAccessException or
+        InvalidOperationException or CryptographicException or SocketException or Win32Exception or JsonException or
+        System.Xml.XmlException or ArgumentException;
 
     private bool ProfileSetting(string key, string expected)
     {
@@ -1465,7 +1852,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            throw new LocalSetupException("Confluxor shutdown could not be confirmed before the deadline. Keep the cluster intact and inspect its private logs.");
+            throw new LocalSetupException("Confluxor shutdown could not be confirmed before the deadline. Keep the cluster intact. Run local status to see which part is still running.");
         }
     }
 
@@ -1512,16 +1899,18 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         internal bool IsRunning() => Observe(Id) == this;
     }
 
+    private Dictionary<string, string> ReadinessEnvironment(int port) => new()
+    {
+        ["CONFLUXOR_MANAGEMENT_PORT"] = port.ToString(CultureInfo.InvariantCulture),
+        ["CONFLUXOR_MANAGEMENT_PROBE_CA_PEM"] = FilePath("management-ca.pem"),
+    };
+
     private async Task WaitForWorker(int port, CancellationToken token, bool provisioningSelected = false, bool buildStartup = false)
     {
         var elapsed = Stopwatch.StartNew();
         for (var attempt = 0; buildStartup ? elapsed.Elapsed < TimeSpan.FromSeconds(60) : attempt < 15; attempt++)
         {
-            var result = await Process(Worker, ["ready"], token, environment: new()
-            {
-                ["CONFLUXOR_MANAGEMENT_PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["CONFLUXOR_MANAGEMENT_PROBE_CA_PEM"] = FilePath("management-ca.pem"),
-            });
+            var result = await Process(Worker, ["ready"], token, environment: ReadinessEnvironment(port));
             if (result.Code == 0)
             {
                 if (buildStartup)
@@ -1624,4 +2013,4 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
     private static extern uint EffectiveUser();
 }
 
-internal sealed class LocalSetupException(string message) : Exception(message);
+internal sealed class LocalSetupException(string message, Exception? cause = null) : Exception(message, cause);

@@ -78,3 +78,22 @@ files. No existing test was changed.
 - The container limits are written in the host and in the Worker; a host test fails if they
   differ. An image that declares volumes is refused at setup, as a Build refuses it.
 - A practice setup cannot be edited afterwards.
+
+## Follow-up: form and layout polish
+
+Run on the polish commit on top of the first part, 26 December 2026.
+
+| Check | Result |
+|---|---|
+| Portal unit tests, with coverage | 944 passed, 0 failed (68 files) |
+| Portal type check, lint and build | Passed |
+| `tests/independent/onboarding`, both files | Passed |
+| `tests/Confluxor.Host.Tests` | Passed |
+| `scripts/check-portable.py check` and `tests` | Passed |
+
+`verify.sh` was not rerun: this part changes no .NET project.
+
+With the browser suite repairs merged in, the Playwright suite (Chromium, WebKit and mobile
+WebKit, including its accessibility checks) passed 105 of 105, both for the first part and
+with the polish. It was run directly, not through `verify-owner-native.sh`. The visual
+references changed by the polish were regenerated.

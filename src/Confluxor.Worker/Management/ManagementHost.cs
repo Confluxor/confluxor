@@ -579,7 +579,8 @@ public static class ManagementHost
                 consoleRegistration is not null && !workspaceEnabled))
                 throw new InvalidOperationException("The console requires an enabled portal, assets and workspace management for a tenant registration.");
             var consolePortal = portalProfile == "disabled" || consoleAssets is null ? null :
-                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin, ownerRegistration, identity?.Owner);
+                new ConsolePortal(consoleAssets, consoleRegistration, $"https://127.0.0.1:{port}", consolePublicOrigin,
+                    ownerRegistration, identity?.Owner, identity);
             var capacity = ReadInteger("CAPACITY", 256, 1, 4096);
             var interval = ReadInteger("POLL_MS", 1000, 250, 10000);
             var minimumTls = Environment.GetEnvironmentVariable("CONFLUXOR_MANAGEMENT_MIN_TLS") ?? "1.2";
