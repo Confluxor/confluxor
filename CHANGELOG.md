@@ -1,5 +1,7 @@
 # Changelog
 
+- The personal credential guard can check the issuers' revocation lists itself (Issue #46). With the new optional setting `revocationListDirectory` it reads the stored lists from that folder and checks them with the same code as the Worker's ChatGPT sign-in. It is off by default, and the guard downloads nothing. Nothing schedules the command that stores the lists yet, and the installer does not set the folder yet, so the guard still cannot reach the real OpenAI. Tested offline on Linux with made-up issuers, not on macOS. [Details](docs/implementation/personal-credential-guard.md#known-limit-certificate-revocation)
+
 - Add a `--revocation-download` option to `provider-login`, `provider-reauthorize`, `provider-refresh` and `provider-check-registered-model`, so that a shell sign-in can read the issuer's revocation lists without an exported setting (Refs #46). Without the option or the setting, nothing changes. Tested with synthetic certificates and credentials only.
 
 - Filter portal issuer scope mappings to each session or owner registration's required scopes, including the separate governance exception scope. Enforce the 16,384-byte serialized UTF-8 response limit for session and owner registrations. Add backend boundary and large-map coverage plus frontend registration-size and filtered-map checks.

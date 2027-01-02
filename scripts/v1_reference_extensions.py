@@ -65,6 +65,7 @@ CREDENTIAL_GUARD = {
     "new_sign_in": ("new sign-in", 89),
     "proof": ("proof", 103 if sys.platform == "darwin" else 99),
     "portal": ("portal", 82),
+    "revocation_lists": ("revocation lists", 20),
 }
 HOST_POSTGRES = {"ImportedCandidatePresentation", "ImportedExportDeliveryFence", "ImportedSourceJourney"}
 HOST_DOCKER = {"DockerBuildImageVolumes", "LocalCliVerifier"}

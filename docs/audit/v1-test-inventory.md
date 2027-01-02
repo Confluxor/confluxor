@@ -89,7 +89,7 @@ workflow would fail on the help tests. The local selector above is unaffected.
 
 | Checks | Registration | Where they run |
 | --- | --- | --- |
-| Seven suites in `tests/independent/credential-guard` | `v1-credential-guard-*` in `scripts/v1_reference_extensions.py`: 59, 51, 57, 34, 89, 103 and 82 checks on macOS. Linux has 56 instead of 57 and 99 instead of 103, because five checks need macOS access rules | CI group `offline` on Linux, and the cumulative runner |
+| Eight suites in `tests/independent/credential-guard` | `v1-credential-guard-*` in `scripts/v1_reference_extensions.py`: 59, 51, 57, 34, 89, 103, 82 and 20 checks on macOS. Linux has 56 instead of 57 and 99 instead of 103, because five checks need macOS access rules | CI group `offline` on Linux, and the cumulative runner |
 | `tests/independent/owner-approval/test_owner_approval.py` | `v1-owner-approval` (19 tests) | macOS on Apple Silicon only: CI group `mac`, and the cumulative runner |
 | `SenderProofChecks` | `v1-055-sender-proof` (60 checks) in `scripts/v1-additive-registrations.json` | Cumulative runner, macOS or Linux |
 | `PersonalSenderChecks` | `v1-055-personal-sender` (374 checks) in the same file | Cumulative runner, macOS on Apple Silicon. Linux skips the 154 macOS checks and is no full result |
