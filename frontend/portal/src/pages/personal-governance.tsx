@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { utcTimestamp, ApiError, query, record, rows, sameId, uuid, workspacePath } from '../api';
 import { downloadGovernancePage } from './governance-download';
 import { useRead, useScope } from '../session';
-import { Feedback, Panel, Table } from '../ui';
+import { Feedback, Panel, Table, Pager } from '../ui';
 
 const rules = new Set('EngineeringAdmission EngineeringContinuation DraftReview DraftApproval DraftPublication DraftReconciliation Cancellation WorkspaceAuthorization GuardrailEligibility DeploymentControls SourceAuthority MembershipAuthority FinancialAuthority DispatchAuthority ClarificationAuthority RouteScope ManagedTool OperationalMonitoring OutcomeReporting PrerequisiteAuthority DeliveryAuthority EngineeringDisclosure'.split(' '));
 const outcomes = new Set('Allowed Denied Conflict Unconfirmed Resolved Changed Replayed Unavailable'.split(' '));
@@ -42,8 +42,8 @@ export function PersonalGovernance({task,run}:{task:string;run:string}) {
         workspace,task,run,rows:page.entries,coverage:'operational-window-personal-run-decisions',
         suppression:'unattributed-and-other-recipients-excluded',watermark:page.watermark,nextAfter:page.next,
       })}>Download decisions JSON</button>
-      <button type="button" disabled={!after} onClick={() => setAfter(undefined)}>First decisions</button>
-      <button type="button" disabled={!page.next} onClick={() => { if (page.next) setAfter(page.next); }}>Next decisions</button>
+      <Pager first={{ label: 'First decisions', disabled: !after, go: () => setAfter(undefined) }}
+        next={{ label: 'Next decisions', disabled: !page.next, go: () => { if (page.next) setAfter(page.next); } }}/>
     </>}
   </Panel>;
 }

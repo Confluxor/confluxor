@@ -49,6 +49,13 @@ var named: [String: Any] = ids
 named["folder"] = "/etc"
 expect(practiceRequestLine(named, folder: nil, files: []) == nil, "the page cannot name a folder")
 expect(practiceRequestLine(["workspace": "x", "project": "y"], folder: nil, files: []) == nil, "identifiers")
+private let install = root.deletingLastPathComponent()
+expect(dockIcon(beside: root) == nil, "no icon without the console assets")
+private let icon = dockIcon(beside: install)
+expect(icon?.size == NSSize(width: 512, height: 512), "icon size")
+private let pixels = icon.flatMap { $0.tiffRepresentation }.flatMap(NSBitmapImageRep.init(data:))
+private let ground = pixels?.colorAt(x: pixels!.pixelsWide / 2, y: pixels!.pixelsHigh / 6)?.usingColorSpace(.sRGB)
+expect(ground != nil && ground!.alphaComponent > 0.9 && ground!.blueComponent < 0.3, "the mark sits on the dark ground")
 print("PASS")
 '''
 
@@ -65,6 +72,9 @@ class LocalPortalSetup(unittest.TestCase):
                 path = base / "code" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("x\n", encoding="utf-8")
+            mark = base / "console/assets/symbol-dark-abc.svg"
+            mark.parent.mkdir(parents=True)
+            mark.write_bytes((ROOT / "web/brand/symbol-dark.svg").read_bytes())
             harness = base / "main.swift"
             harness.write_text(source[:source.index(ENTRY)] + CASES, encoding="utf-8")
             built = subprocess.run(["swiftc", str(harness), "-o", str(base / "cases")], capture_output=True, text=True)

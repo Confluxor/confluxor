@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { ApiError, id, query, sameId } from '../api';
 import { membership } from '../auth';
 import { useAction, useRead, useScope, useWorkspace } from '../session';
-import { Confirm, Feedback, Heading, Panel, Refresh, Table } from '../ui';
+import { Confirm, Feedback, Heading, Panel, Refresh, Table, Pager, Field } from '../ui';
+import { Icon } from '../icons';
 import { keyColumns } from './data';
 import { ProjectSettings } from './project-settings';
 import { EngineeringIntent } from './engineering-intent';
@@ -36,16 +37,12 @@ export function Projects({ workspace, principal }: { workspace: string; principa
       {unavailable ? <Feedback empty="Projects are unavailable in this workspace."/> :
         <Feedback error={result.error} pending={result.isPending}/>}
       {data && <><Table caption="Visible projects" data={data.projects} columns={columns} actions={active ? row =>
-        <button type="button" aria-label={`Settings for ${String(row.name)}`}
+        <button type="button" className="icon" title="Settings" aria-label={`Settings for ${String(row.name)}`}
           aria-pressed={sameId(row.id, selected?.id)} onClick={() => selectProject(sameId(row.id, selectedProject) ? undefined : id(row.id))}>
-          Settings
-        </button> : undefined}/>
-        <div className="actions"><span className="meta">Page {pages.length + 1}</span>
-          <button type="button" disabled={pages.length === 0} onClick={() => page(pages.slice(0, -1))}>Previous page</button>
-          <button type="button" disabled={!data.after} onClick={() => {
-            const next = data.after;
-            if (next) page([...pages, next]);
-          }}>Next page</button></div></>}
+          <Icon name="gear"/>
+        </button> : undefined} pager={<Pager meta={`Page ${pages.length + 1}`}
+          previous={{ disabled: pages.length === 0, go: () => page(pages.slice(0, -1)) }}
+          next={{ disabled: !data.after, go: () => { const next = data.after; if (next) page([...pages, next]); } }}/>}/></>}
       {!data && cursor && <button type="button" onClick={() => page([])}>Return to first page</button>}
     </Panel>
     {selected && <ProjectSettings key={id(selected.id)} path={path + '/' + id(selected.id)} name={selected.name}
@@ -99,10 +96,12 @@ export function CreateProject({ path, workspace, principal, personalCreationAllo
     });
   }
 
-  return <Panel title="Create project"><fieldset disabled={!enabled || busy} className="stack narrow">
+  return <Panel title="Create project"><fieldset disabled={!enabled || busy} className="stack form">
     <legend>Project details</legend>
-    <label>Project name<input maxLength={120} value={name} onChange={event => setName(event.target.value)}/></label>
-    {name && !validProjectName(name) && <p role="status">Use a name of up to 120 characters without leading or trailing whitespace or control characters.</p>}
+    <Field key={result ? String(result.id) : 'new'} label="Project name" error={validProjectName(name) ? undefined
+      : name ? 'Use a name of up to 120 characters without leading or trailing whitespace or control characters.' : 'Enter a project name.'}>
+      <input maxLength={120} value={name} onChange={event => setName(event.target.value)}/>
+    </Field>
     <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value === 'shared' ? 'shared' : 'personal')}>
       <option value="personal" disabled={!personalCreationAllowed}>Personal</option>
       <option value="shared" disabled={!administrator}>Shared (workspace administrators)</option>

@@ -370,7 +370,7 @@ transport returned a response for validation. Use the authenticated
 terminal outcome and usage for reconciliation. If those are unavailable,
 preserve the original permit and reservations.
 
-For a Sign in with ChatGPT failure, capture the reported stage and numeric HTTP status if present. Callback wait, callback validation, token exchange, signing keys, identity validation, granted permissions and credential persistence are distinct failure stages. Do not copy callback URLs or provider payloads into support evidence. If dynamic registration may already have succeeded remotely, recover the issued client in the intended account before opening another consent flow. An absent local credential file alone cannot clear that condition. If the current Worker retained an issued-client checkpoint, use the original private directory and host for separately authorized reauthorization. The Worker will reuse that client and will require freshly validated identity and consent before activating it. For a verified TLS failure, preserve trust settings and investigate certificate chain and revocation status before another consent attempt. Where the platform cannot establish revocation for a CRL-only issuer, the operator can set `CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled` so that the Worker reads the issuer's current lists itself. With it enabled, check that this computer can reach the list addresses named in the server and intermediate certificates over HTTP port 80. The optional pinned native OAuth profile verifies a current CRL for each certificate in the applicable chain. [Native OAuth trust configuration](deployment/provider-credential-references.md#chatgpt-oauth-certificate-revocation)
+For a Sign in with ChatGPT failure, capture the reported stage and numeric HTTP status if present. Callback wait, callback validation, token exchange, signing keys, identity validation, granted permissions and credential persistence are distinct failure stages. Do not copy callback URLs or provider payloads into support evidence. If dynamic registration may already have succeeded remotely, recover the issued client in the intended account before opening another consent flow. An absent local credential file alone cannot clear that condition. If the current Worker retained an issued-client checkpoint, use the original private directory and host for separately authorized reauthorization. The Worker will reuse that client and will require freshly validated identity and consent before activating it. For a verified TLS failure, preserve trust settings and investigate certificate chain and revocation status before another consent attempt. Where the platform cannot establish revocation for a CRL-only issuer, the operator can add `--revocation-download` as the last argument of the command so that the Worker reads the issuer's current lists itself. With it enabled, check that this computer can reach the list addresses named in the server and intermediate certificates over HTTP port 80. The optional pinned native OAuth profile verifies a current CRL for each certificate in the applicable chain. [Native OAuth trust configuration](deployment/provider-credential-references.md#chatgpt-oauth-certificate-revocation)
 
 If a reconciled workspace receipt returns HTTP 200 but completed handoff evidence is missing, correlate the read with its durable uncertainty record and recipient authorization under the same request. PostgreSQL finalization uses the configured operation timeout after a successful body handoff. For an installed publication timeout, identify whether the manifest GET or publication POST was waiting before making an effect retry decision. [Workspace response evidence](verification/v06-residual-closure.md#completed-workspace-response-evidence)
 
@@ -482,6 +482,33 @@ cancellation answers Not Found. The current Host then accepts the cancelled run
 during the rebind; Hosts before the unresolved-request correction did not. A run
 whose job is still Queued still refuses, as does any other live or holding
 stage or any unrelated unsettled operation.
+
+### Local status codes
+
+`local status` (option 3 in Local Setup) lists each part of the selected profile. It changes
+nothing. Exit 0 means the profile is ready or cleanly stopped. Exit 2 means at least one part
+has a problem. Every problem has a code in brackets and a `Next:` line. If an unexpected error is
+behind the problem, a `Cause:` line gives its type and a code, for example
+`SocketException, ConnectionRefused`. It never shows the error message, which can hold paths. Copy
+this line into a bug report.
+
+| Code | Meaning |
+| --- | --- |
+| `PROFILE_NOT_FOUND`, `PROFILE_MISMATCH`, `PROFILE_MARKER_UNREADABLE`, `PROFILE_PERMISSIONS` | The selected profile is absent, belongs to another name or is not private. Nothing else is read. |
+| `CONFIGURATION_INCOMPLETE`, `CONFIGURATION_INVALID` | Preparation did not finish, or the settings are damaged. |
+| `FILES_MISSING`, `FILES_PERMISSIONS`, `RUNTIME_MISSING` | A named private file or the installed Worker is unavailable. |
+| `TLS_FILE_MISSING`, `TLS_FILE_PERMISSIONS`, `TLS_INVALID`, `TLS_EXPIRED` | The loopback certificate files cannot be used. |
+| `SESSION_UNAVAILABLE` | launchd cannot be read without a desktop session, so services are unknown. |
+| `POSTGRESQL_NOT_RUNNING`, `POSTGRESQL_CHECK_FAILED`, `POSTGRESQL_UNVERIFIED`, `POSTGRESQL_FOREIGN` | The database is down, refuses the runtime check or cannot be matched to this profile. |
+| `POSTGRESQL_STALE_PID`, `POSTGRESQL_LINGERING` | PostgreSQL ended without cleaning up, or runs outside launchd. Follow the printed `pg_ctl` command. |
+| `WORKER_NOT_RUNNING`, `WORKER_MISSING`, `WORKER_FOREIGN`, `WORKER_STATE_UNREADABLE` | The Worker job is down, absent, from another location or cannot be checked. |
+| `WORKER_LINGERING` | A process still holds the Worker state after its launchd job disappeared. Identify it before asking it to quit. |
+| `SENDER_NOT_RUNNING`, `SENDER_WITHOUT_WORKER`, `SENDER_FOREIGN` | A personal sender job needs attention. |
+| `HTTPS_UNREACHABLE`, `HTTPS_NOT_READY`, `HTTPS_UNTRUSTED` | The port is closed, the Worker is not ready or another certificate answers. |
+| `SERVICE_SETTINGS_UNREADABLE` | The settings of the running Worker cannot be read. |
+
+Engineering eligibility shows only whether admission and dispatch are open. It does not check
+providers or funding.
 
 ## Onboarding
 

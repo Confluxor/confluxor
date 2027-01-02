@@ -79,7 +79,8 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
     internal async Task<ExecutionResult> ExecuteAsync(Stream input, CancellationToken token,
         Func<Func<CancellationToken, Task<HttpResponseMessage>>, CancellationToken, Task<HttpResponseMessage>>? committedLaunch = null,
         Action<Guid>? observeProviderRequest = null, PersonalSenderInstallation? personalInstallation = null,
-        Action? recordSubscriptionNotSent = null)
+        Action? recordSubscriptionNotSent = null, PersonalGuardedRoute? guarded = null, SenderProof.Refusal? guardProof = null,
+        Action<string>? recordGuardRefusal = null)
     {
         ExecutionResult Refused(ExecutionStatus status = ExecutionStatus.PolicyUnavailable) =>
             new(status, null, null, null, TimeSpan.Zero, null);
@@ -96,8 +97,9 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             configuration.PermitLedgerIdentity is not { Length: > 0 } ledgerIdentity ||
             PosixPrivateStorage.DirectoryTreesOverlap(directory, ledgerPath))
             return Refused();
-        if (configuration.Version != 1 || !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory) ||
+        if (configuration.Version != 1 || !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory, guarded?.Service) ||
             configuration.RequireCommittedHandoff && committedLaunch is null ||
+            guarded is not null && !guarded.Matches(configuration) ||
             route.UsesPrivateQwenEnvelope && (personalInstallation is null || !configuration.RequireCommittedHandoff) ||
             configuration.InputTokens < 1 || configuration.InputTokens > route.MaximumMeteredInputTokens ||
             route.OutputTokens < 1 || route.OutputTokens > route.MaximumDedicatedOutputTokens ||
@@ -179,10 +181,36 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
             if (permit.ReservedUsd != 0 || permit.LocalInputUpperBound is not null || payload is null || route.SubscriptionInputLimits is null && inputBound is null ||
                 Digest(payload) != permit.RequestSha256)
                 return Refused();
-            var credentialBytes = Read(root, "subscription.json", 16384);
-            if (Digest(credentialBytes) != configuration.SubscriptionCredentialSha256)
-                return Refused(ExecutionStatus.AuthenticationUnavailable);
-            string credential = System.Text.Encoding.UTF8.GetString(credentialBytes);
+            string? credential = null;
+            PersonalGuardedCall? opened = null;
+            if (guarded is null)
+            {
+                var credentialBytes = Read(root, "subscription.json", 16384);
+                if (Digest(credentialBytes) != configuration.SubscriptionCredentialSha256)
+                    return Refused(ExecutionStatus.AuthenticationUnavailable);
+                credential = System.Text.Encoding.UTF8.GetString(credentialBytes);
+            }
+            else
+            {
+                // The guard comes before the scheduler's fence and the one-use claim. Whatever stops the call here,
+                // the permit is unused and nothing was sent.
+                try
+                {
+                    opened = await guarded.OpenAsync(guardProof, new(scope.Dispatch, Digest(signed!.Payload),
+                        permit.Deadline.ToUnixTimeMilliseconds()), Current, deadline.Token);
+                }
+                catch (PersonalGuardRefusal refusal)
+                {
+                    recordGuardRefusal?.Invoke(refusal.Reason);
+                    return Refused();
+                }
+                catch (OperationCanceledException)
+                {
+                    recordGuardRefusal?.Invoke("guard-cancelled");
+                    return Refused(token.IsCancellationRequested ? ExecutionStatus.Cancelled : ExecutionStatus.TimedOut);
+                }
+            }
+            using var guardedCall = opened; // Closes the connection unless the send took it over.
             var subscription = new OpenAiResponsesProvider(route, uri => new SenderTransport(async (message, ct) =>
             {
                 var bytes = await ExactBody(message, permit, uri, ct);
@@ -193,8 +221,11 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                     outbound.Headers.AcceptEncoding.ParseAdd("identity");
                 outbound.Content.Headers.ContentType = message.Content!.Headers.ContentType;
                 var claimIdentity = route.SubscriptionInputLimits is null ? scope.Dispatch : scope.WorkId;
-                Task<HttpResponseMessage> Start(CancellationToken sendToken) => claims.SendAsync(claimIdentity,
-                    permit.Deadline, bytes, Current, SendSubscriptionAsync, sendToken, recordSubscriptionNotSent);
+                // A start that was too slow is refused here, before the claim, so it is still provably not sent.
+                Task<HttpResponseMessage> Start(CancellationToken sendToken) => guardedCall?.LongEnoughToStart == false
+                    ? Task.FromResult<HttpResponseMessage>(new LocalSendRefusal("proof-ends-soon"))
+                    : claims.SendAsync(claimIdentity, permit.Deadline, bytes, () => Current() && guardedCall?.Current != false,
+                        SendSubscriptionAsync, sendToken, recordSubscriptionNotSent);
                 return await Launch(Start, ct);
 
                 async Task<HttpResponseMessage> SendSubscriptionAsync(CancellationToken sendToken)
@@ -202,12 +233,13 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                     // The durable claim and its scope check precede this boundary.
                     // Starting the transport does not prove transmission or provider acceptance.
                     ObserveHandoff("transport-start");
-                    var response = await SendTransport(outbound, uri, sendToken);
+                    var response = await SendTransport(outbound, uri, sendToken, guardedCall);
                     ObserveHandoff("response-buffered");
                     return response;
                 }
             }), _ => credential, clock, diagnosticDispatch: scope.Dispatch, personalIdentityEncoding: configuration.PersonalInstallation is not null,
-                allowUntypedEventStream: pinnedPersonalTransport && configuration.PersonalInstallation is not null);
+                allowUntypedEventStream: pinnedPersonalTransport && configuration.PersonalInstallation is not null,
+                guardToken: guardedCall?.Token);
             var result = await subscription.ExecuteAsync(request, deadline.Token);
             return result.Usage?.InputTokens > inputBound ? result with
                 { Status = ExecutionStatus.InvalidOutput, FinalResponse = null } : result;
@@ -279,7 +311,7 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 ? PosixPrivateStorage.OpenReceipt(root, SenderSubscriptionActivation.PendingFile) : null;
             if (withdrawal is not null || activation is not null ||
                 Digest(Read(root, "configuration.json", 16384)) != configurationDigest ||
-                !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory))
+                !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory, guarded?.Service))
                 return false;
             // The credential directory may be restored independently. The
             // signed permit still names the original, separately retained ledger.
@@ -315,10 +347,11 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
                 observeProviderRequest(parsed);
             return response;
         }
-        async Task<HttpResponseMessage> SendTransport(HttpRequestMessage message, Uri endpoint, CancellationToken ct)
+        async Task<HttpResponseMessage> SendTransport(HttpRequestMessage message, Uri endpoint, CancellationToken ct,
+            PersonalGuardedCall? call = null)
         {
             ct.ThrowIfCancellationRequested();
-            using var client = new HttpClient(transport(endpoint, configuration.TransportPolicy))
+            using var client = new HttpClient(call is null ? transport(endpoint, configuration.TransportPolicy) : call.Transport(endpoint))
                 { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = route.MaximumResponseStreamBytes };
             return await client.SendAsync(message, ct);
         }
