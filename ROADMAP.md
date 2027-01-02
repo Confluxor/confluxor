@@ -2,6 +2,12 @@
 
 > **Current reading note (27 December 2026):** [Current source and release status](docs/current-status.md) reconciles the now-public repository, `main` and `dev`, Issue #50/PR #60, and outstanding V1 work. Historical milestone plans below retain their original approval and evidence scopes. Public source access does not establish an official release.
 
+Issue #103 is in review. A Build that another worker continues, or that waits for the checks
+of another Build, is reported as in progress and is continued by the background worker, for
+Builds with and without stages. It corrects the cause of the AT08 and AT10 failures on Linux.
+Both tests stay in the nightly and manual runs until PR coverage is restored.
+[Evidence](docs/verification/busy-build-worker.md)
+
 Issue #45 (portal provider sign-in) is in progress. The Worker API and the portal panel for the
 personal ChatGPT sign-in are implemented and tested against a synthetic guard. The credential
 guard of Issue #55, its connection and hosted sign-in remain. [Contract and limits](docs/frontend/v06.1/provider-sign-in.md),
@@ -12,10 +18,12 @@ practice run. Still open: a real provider, spending and compute limits, the host
 the unavailable provider and denied operation cases, and an installed-bundle journey.
 [Test record](docs/verification/issue-42-onboarding.md)
 Issue #56 (imported Build path) is in progress. A Build of an issue over 8,192 UTF-8
-bytes is now refused before a run exists. Registered tests cover a second issue, a synced
-late edit and altered code. Still open work includes: approve and publish do not notice an
-issue edited on GitHub until the next sync, and a run with a real issue and provider.
-[Test record](docs/verification/issue-56-imported-build-tests.md)
+bytes is now refused before a run exists. Approve and publish now check the issue on GitHub
+and refuse a changed one. The draft links to that issue with `Refs`. Jira sources still rely
+on their last sync and get no link. Registered tests cover a second issue, synced and unsynced
+late edits, and altered code. Still open work includes a run with a real issue and provider.
+Test records: [text limit and isolation](docs/verification/issue-56-imported-build-tests.md),
+[unsynced edits and issue link](docs/verification/issue-56-unsynced-issue-edit.md)
 
 Issue #50 is delivered. Replacement M (run 2f86c2e6) was accepted without errors, passed
 its contained verification and was published as draft PR #60 after the owner's exact

@@ -360,7 +360,9 @@ scope, acceptance criteria and the input revision. Missing material evidence
 durably pauses the workflow in `AwaitingClarification`. Core owns the
 checkpoint and authorised answer validation. Resume rechecks permission,
 scope, budget and revision and queues once. Isolated jobs use scoped service
-identity. The publisher receives an exact candidate approval and reconciles
+identity. Approval, the branch push and the draft request each first compare an
+imported GitHub issue with its synced copy and stop when it changed or cannot be
+read. The draft then refers to the issue that this last check confirmed. The publisher receives an exact candidate approval and reconciles
 uncertain publication before retry. Humans retain merge and release authority.
 [Planned trust and lifecycle diagrams](diagrams.md#planned-end-state)
 
@@ -586,6 +588,7 @@ Generated Builds can bind a supplemental executable check. The Windows Worker se
 - **Platform acceptance is scoped.** Six native portable suites and ARM64/x64 Linux container probes passed. External target-network PostgreSQL and unattended operation need deployment-specific acceptance. Both interactive test-purpose .NET Keychain reads have scoped evidence.
 - **Production remains unmigrated.** Production composition, rollout and writes require explicit operator authorisation.
 - **Unattended credential access is unverified.** The live evidence covers interactive native Keychain retrieval. Same-user process isolation remains outstanding.
+- **Waiting does not extend an imported Build's start window.** An imported Build that waits for the checks of another Build longer than the start window of its verification stage still stops with `ExecutionDeadlineExceeded`.
 - **Clean-install database provisioning is unverified end to end.** The accepted live run used an existing secured environment.
 - **Codex preventive containment remains outstanding.** Strict coordinated execution is denied. Hard prevention of usage-credit consumption remains unverified, and subscription quota checks are non-atomic.
 - **Execution and storage have separate failure boundaries.** Provider inference lies outside database transactions. B has local evidence for lost application acknowledgement after a real commit; this does not establish provider completion or new PostgreSQL wire-level fault acceptance.

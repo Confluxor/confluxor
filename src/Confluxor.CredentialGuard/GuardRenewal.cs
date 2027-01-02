@@ -4,6 +4,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using Confluxor.Worker.Inference;
 
 namespace Confluxor.CredentialGuard;
 
@@ -26,10 +27,13 @@ internal static class GuardRenewal
     /// The same connection rules as the Worker's direct provider connections. One handler opens one connection, because
     /// .NET would otherwise repeat a request by itself after a dropped connection.
     /// </summary>
-    internal static SocketsHttpHandler Transport(Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? connect = null)
+    /// <param name="lists">Gives the issuers' lists when the system leaves revocation unknown. Without it the guard refuses.</param>
+    internal static SocketsHttpHandler Transport(Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? connect = null,
+        Func<Uri, CancellationToken, byte[]>? lists = null)
     {
         var connections = 0;
         var handler = Rules();
+        if (lists is not null) IssuerRevocationLists.Apply(handler.SslOptions, lists);
         handler.ConnectCallback = (context, token) => Interlocked.Increment(ref connections) == 1
             ? (connect ?? Connect)(context, token) : throw new IOException("A second connection was refused.");
         return handler;
