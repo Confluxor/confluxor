@@ -1,5 +1,6 @@
 import { projectPage } from './pages/project-page';
 import { PracticeSetup } from './pages/practice-setup';
+import { ProjectSetup, projectSetupOffered } from './pages/project-setup';
 import { deferredPanel } from './pages/deferred-panel';
 import { createContext, Suspense, useContext, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { accessDenied, ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
@@ -144,8 +145,8 @@ function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
             <li>Spending and compute limits: Not set up</li>
             <li>Engineering execution: Not set up</li>
           </ul>
-          {state.projectsNotFound && <p>Project setup could not be read. Your access may have changed, or this start may not include
-            project setup. Select Check setup again. If this stays, ask whoever started this installation to check how it was started.</p>}
+          {state.projectsNotFound && (projectSetupOffered() ? <ProjectSetup/> : <p>Project setup could not be read. Your access may have changed, or this start may not include
+            project setup. Select Check setup again. If this stays, ask whoever started this installation to check how it was started.</p>)}
           {state.hasProject !== undefined && <p>Next step: {state.hasProject ? 'set up engineering execution' : 'create a project'}.</p>}
           <PracticeSetup workspace={state.workspace} project={state.projectId}>
             <button type="button" onClick={reload}>Check setup again</button>

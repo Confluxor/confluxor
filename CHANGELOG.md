@@ -1,5 +1,8 @@
 # Changelog
 
+- After a normal start on macOS, the personal portal window can turn on project setup: it confirms natively, then
+  restarts the same installation with engineering setup, so a project can be created without Terminal (refs #42).
+
 - Require the native AT09 assertion on Apple Silicon and retain Intel diagnostics on the nightly schedule (#7).
 
 - Answer "in progress" for a Build that another worker continues. `execute` returned 422 when

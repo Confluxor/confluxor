@@ -12,7 +12,7 @@ const bindings = {
   PracticeSetup:['workspace.personal-setup'], Box:['workspace.personal-setup'], Level:['workspace.personal-setup'], Pager:['navigation.shared'],
   ChoicePages:['engineer.intent-record'], EngineeringIntent:['engineer.intent-record'], IntentForm:['engineer.intent-record'],
   IntentBuild:['engineer.intent-build'], ExceptionHistory:['local.exception-history'],
-  Projects:['workspace.projects'], CreateProject:['workspace.projects'], ProjectMembers:['workspace.project-members'],
+  Projects:['workspace.projects'], CreateProject:['workspace.projects'], ProjectSetup:['workspace.projects'], ProjectMembers:['workspace.project-members'],
   CodeProfiles:['workspace.code-profiles'], PageButtons:['workspace.project-members','workspace.code-profiles'],
   Link:['navigation.shared'], Shell:['navigation.shared'], Portal:['auth.pkce','auth.session','workspace.select','navigation.shared','auth.mode-switch','platform.installation-health','platform.installation-configuration'],
   WorkspaceDelegatedPolicies:['workspace.delegated-policies'], RoutingRestrictions:['workspace.delegated-policies'],

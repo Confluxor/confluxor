@@ -108,6 +108,9 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
                     await afterStart(interrupted.Token);
                     await installation.Run(["portal"], interrupted.Token);
                 }
+                Task? restart = null;
+                installation.RestartForProjectSetup(command => installation.Run(command, interrupted.Token), ref restart);
+                if (restart is not null) await restart;
                 return 0;
             }
             finally
@@ -1165,6 +1168,7 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
             start.ArgumentList.Add(profileName);
         var answers = false;
         AddPracticeArguments(rehearsal, start.ArgumentList, ref answers);
+        AddProjectSetupArguments(rehearsal, start.ArgumentList, ref answers);
         start.RedirectStandardOutput = answers;
         using var process = System.Diagnostics.Process.Start(start)
             ?? throw new LocalSetupException("The Confluxor local portal could not open.");
@@ -1180,7 +1184,10 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         }
         if (process.ExitCode != 0)
             throw new LocalSetupException("The Confluxor local portal refused the selected loopback service.");
-        if (output is not null) TakePracticeAnswer(await output);
+        if (output is null) return;
+        var answer = await output;
+        TakePracticeAnswer(answer);
+        TakeProjectSetupAnswer(answer);
     }
 
     // MacLocalPractice.cs implements these. A build without that file offers no practice run.
@@ -1188,6 +1195,10 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
     partial void TakePracticeAnswer(string output);
     partial void ComposeRequestedPractice(Guid deployment, CancellationToken token, ref Task<bool>? setup);
     partial void TakePracticeRestart(ref string[]? start, ref Func<CancellationToken, Task>? afterStart);
+    // MacLocalProjectSetup.cs implements these.
+    partial void AddProjectSetupArguments(bool rehearsal, Collection<string> arguments, ref bool answers);
+    partial void TakeProjectSetupAnswer(string output);
+    partial void RestartForProjectSetup(Func<string[], Task> run, ref Task? restart);
 
     [SupportedOSPlatform("macos")]
     private void EnsureLocalAccount()

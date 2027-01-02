@@ -97,3 +97,19 @@ With the browser suite repairs merged in, the Playwright suite (Chromium, WebKit
 WebKit, including its accessibility checks) passed 105 of 105, both for the first part and
 with the polish. It was run directly, not through `verify-owner-native.sh`. The visual
 references changed by the polish were regenerated.
+
+## Follow-up: project setup after a normal start
+
+After a normal start the Worker does not offer project routes, so the portal could not create a project without Local
+Setup. The native window now offers "Turn on project setup". After a native confirmation the host stops and starts
+the same profile as `local start --engineering-setup` does, then opens the window again. Admission, dispatch and
+publication stay disabled. If that start fails, the host starts the installation normally. It is not offered for
+rehearsal profiles, diagnostics starts, or starts that already include engineering setup.
+
+Checks on macOS, each seen failing before the change: `project-setup.unit.tsx` (4 cases, 2 failing first),
+`ProjectSetupCheck` (7 cases; 3 failing first, then 2 more added after review and failing first), `local_project_setup_check.py` (failed to compile first).
+
+Not run: an installed-package journey with the real window and restart. A later normal start does not keep project
+setup; the window offers it again. Spending and compute limits for real providers, and engineering profile files,
+still need an operator.
+
