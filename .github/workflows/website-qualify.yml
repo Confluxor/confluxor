@@ -22,7 +22,11 @@ permissions:
   contents: read
 jobs:
   seal:
-    if: github.actor == github.repository_owner && github.triggering_actor == github.actor && github.run_attempt == '1'
+    if: >-
+      github.repository == 'Confluxor/confluxor' && github.repository_id == '1481393647' &&
+      github.repository_owner_id == '373548068' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'mmeshref' &&
+      github.actor_id == '635129' && github.triggering_actor == github.actor && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -57,32 +61,20 @@ jobs:
           printf '%s  %s\n' "$ARTIFACT_SHA" "$RUNNER_TEMP/review/site.zip" \
             "$RECEIPT_SHA" "$RUNNER_TEMP/native.json" \
             "$PROPOSAL_SHA" web/tests/visual/refined-hybrid-v1-portal/proposal.json | sha256sum --check --strict
-          if [[ "$(git rev-parse HEAD:web/src/pages/roadmap.astro)" == "4079d0118938e6fd6e1f1719c80d697e3d37fed2" ]]; then
-            jq -e '.profile == "2026-12-confluxor-content"' "$RUNNER_TEMP/native.json" >/dev/null
-          fi
-          if jq -e 'has("profile")' "$RUNNER_TEMP/native.json" >/dev/null; then
-            test "$(git hash-object web/deployment/focused.py)" = "6dc3f561f11d7cf367de25352a89d4cd1ebe9a35"
-            git diff --quiet 09073e71d6a455c3603b72ef8431cb62dd5d91af HEAD -- web/deployment \
-              ':(exclude)web/deployment/focused.py' ':(exclude)web/deployment/maintain.py' ':(exclude)web/deployment/README.md'
-          else
-            jq -e --arg r "$REVISION" --arg t "$TREE" --arg a "$ARTIFACT_SHA" --arg p "$PROPOSAL_SHA" '
-              .revision==$r and .tree==$t and .artifact==$a and .proposal==$p and .website.os=="darwin-arm64" and
-              (.infrastructure_sha256|test("^[a-f0-9]{64}$")) and
-              .website.browserTests.passed==135 and .website.browserTests.failed==0 and
-              .website.browserTests.skipped==0 and .website.browserTests.blocked==0 and
-              (.website.stages|length==14 and all(.status=="passed"))' "$RUNNER_TEMP/native.json" >/dev/null
-          fi
-          python3 -I -B - "$RUNNER_TEMP/review" "$TREE" <<'PY'
+          jq -e --arg r "$REVISION" --arg t "$TREE" --arg a "$ARTIFACT_SHA" --arg p "$PROPOSAL_SHA" '
+            (has("profile") | not) and
+            .revision==$r and .tree==$t and .artifact==$a and .proposal==$p and .website.os=="darwin-arm64" and
+            (.infrastructure_sha256|test("^[a-f0-9]{64}$")) and
+            .website.browserTests.passed==135 and .website.browserTests.failed==0 and
+            .website.browserTests.skipped==0 and .website.browserTests.blocked==0 and
+            (.website.stages|length==14 and all(.status=="passed"))' "$RUNNER_TEMP/native.json" >/dev/null
+          python3 -I -B - "$RUNNER_TEMP/review" <<'PY'
           import json, os, sys
           from pathlib import Path
           sys.path.insert(0, "web/deployment")
           from artifact import inspect
           review = Path(sys.argv[1])
-          revision, tree, artifact = os.environ["REVISION"], sys.argv[2], os.environ["ARTIFACT_SHA"]
-          receipt = json.loads((review.parent / "native.json").read_bytes())
-          if "profile" in receipt:
-              from focused import validate
-              validate(receipt, revision, tree, artifact)
+          revision, artifact = os.environ["REVISION"], os.environ["ARTIFACT_SHA"]
           manifest, _ = inspect((review / "site.zip").read_bytes(), artifact, revision)
           (review / "manifest.json").write_text(json.dumps(manifest))
           (review / "SHA256SUMS").write_text(os.environ["ARTIFACT_SHA"] + "  site.zip\n")

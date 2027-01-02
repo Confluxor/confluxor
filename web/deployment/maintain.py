@@ -2,7 +2,6 @@
 import argparse
 import base64
 from datetime import datetime, timezone
-import fcntl
 from hashlib import sha1
 import json
 import os
@@ -12,16 +11,14 @@ import time
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
-from artifact import DIGEST, DOMAIN, HASHED_ASSET, REVISION, inspect, json_bytes, require, sha
-from focused import PRIOR_ARTIFACT, PRIOR_REVISION, validate as validate_focused
-from publish import AWS
+from artifact import DIGEST, DOMAIN, REVISION, inspect, json_bytes, require, sha
+from publish import AWS, OPERATOR, OPERATOR_ID, ORGANISATION_ID, REPOSITORY, REPOSITORY_ID
 from readiness import readiness
 
 WEB = Path(__file__).resolve().parents[1]
-REPOSITORY = "mmeshref/confluxor"
 API = "repos/" + REPOSITORY
 WORKFLOWS = ("website-qualify.yml", "website-publish.yml")
-DELIVERY_SHA = "90d473deeadf34a2859210c7aa979a27e437ddd4"
+DELIVERY_SHA = "4b687b0692c4d887b2647fcb555cd3a4f88474e4"
 SUBJECT_KEYS = ["repo", "actor_id", "event_name", "workflow_ref", "workflow_sha"]
 VARIABLES = ("CONTENT_BUCKET", "ARCHIVE_BUCKET", "DISTRIBUTION_ID", "DEPLOY_ROLE_ARN", "AWS_REGION")
 ISSUER = "token.actions.githubusercontent.com"
@@ -47,48 +44,60 @@ def atomic(path, body):
     Path(file.name).replace(path)
 
 
+def public_summary(website):
+    # Git blobs in this repository are public. Neither logs nor arbitrary local
+    # browser diagnostic fields may be copied to the published native receipt.
+    stages = ("typecheck", "lint", "format:check", "lock", "unit", "deployment-contracts",
+              "visual-receipts", "audit", "registry-signatures", "build", "output:check",
+              "test:publication", "browser-preflight", "playwright")
+    expected = {"passed": 135, "failed": 0, "skipped": 0, "blocked": 0}
+    browser = website["browserTests"]
+    require(website["os"] == "darwin-arm64" and tuple(step["name"] for step in website["stages"]) == stages
+            and all(step["status"] == "passed" and step["exit"] == 0 for step in website["stages"])
+            and all(type(browser[key]) is int and browser[key] == value for key, value in expected.items()),
+            "Native acceptance is incomplete")
+    return {"os": website["os"], "browserTests": {key: browser[key] for key in expected},
+            "stages": [{"name": step["name"], "status": step["status"]} for step in website["stages"]]}
+
+
 def load_candidate(report):
     revision = run("git", "rev-parse", "HEAD").decode().strip()
     tree = run("git", "rev-parse", "HEAD^{tree}").decode().strip()
-    require(not run("git", "status", "--porcelain") and REVISION.fullmatch(revision), "Use a clean, qualified candidate")
+    require(not run("git", "status", "--porcelain") and REVISION.fullmatch(revision)
+            and REVISION.fullmatch(tree), "Use a clean, qualified candidate")
     archive = report / "final-envelope/site.zip"
     artifact = sha(archive.read_bytes())
     inspect(archive.read_bytes(), artifact, revision)
-    focused = report / "focused.json"
-    if run("git", "rev-parse", "HEAD:web/src/pages/roadmap.astro").decode().strip() == "4079d0118938e6fd6e1f1719c80d697e3d37fed2":
-        require(focused.is_file(), "The corrected roadmap requires a completed focused receipt")
-    if focused.exists():
-        receipt = focused.read_bytes()
-        validate_focused(json.loads(receipt), revision, tree, artifact)
-        return revision, artifact, archive, receipt
     proposal_path = WEB / "tests/visual/refined-hybrid-v1-portal/proposal.json"
     proposal = sha(proposal_path.read_bytes())
     require(proposal_path.with_name("owner-approved.sha256").read_text().strip() == proposal,
             "Exact visual approval is required")
-    website = json.loads((report / "verify.json").read_bytes())
-    browser = website["browserTests"]
-    require(website["os"] == "darwin-arm64" and len(website["stages"]) == 14 and
-            all(step["status"] == "passed" for step in website["stages"]) and
-            {key: browser[key] for key in ("passed", "failed", "skipped", "blocked")} ==
-            {"passed": 135, "failed": 0, "skipped": 0, "blocked": 0}, "Native acceptance is incomplete")
+    raw_report = (report / "verify.json").read_bytes()
+    website = public_summary(json.loads(raw_report))
     infrastructure = (report / "infra-final.log").read_bytes()
     require(all(check in infrastructure for check in (
         b"Generated IAM Terraform mock passed: owner-plan",
         b"Generated IAM Terraform mock passed: owner-apply",
         b"Trivy reported 9 findings.")), "Website infrastructure receipt is incomplete")
     receipt = json_bytes({"revision": revision, "tree": tree, "artifact": artifact, "proposal": proposal,
-                          "website": website, "infrastructure_sha256": sha(infrastructure)})
+                          "website": website, "website_sha256": sha(raw_report), "infrastructure_sha256": sha(infrastructure)})
     return revision, artifact, archive, receipt
 
 
-def review(ref, revision, artifact, archive, receipt, *, resume=False):
+def check_identity(meta, actor):
+    require(meta["private"] is False and meta["full_name"] == REPOSITORY and meta["id"] == REPOSITORY_ID
+            and meta["owner"]["type"] == "Organization" and meta["owner"]["id"] == ORGANISATION_ID
+            and meta["owner"]["login"] == REPOSITORY.split("/")[0] and meta["permissions"]["admin"] is True
+            and actor["id"] == OPERATOR_ID and actor["login"] == OPERATOR,
+            "Use the approved operator account for the public Confluxor repository")
+
+
+def review(ref, revision, artifact, receipt, *, resume=False):
     meta = gh(API)
-    owner = gh("user")
-    require(meta["private"] and meta["full_name"] == REPOSITORY and owner["id"] == meta["owner"]["id"],
-            "Use the owner session for the private website repository")
+    check_identity(meta, gh("user"))
     require(ref == "main" == meta["default_branch"] and
             gh(f"{API}/git/ref/heads/{quote(ref, safe='/')}")["object"]["sha"] == revision,
-            "Private main must point to the exact reviewed revision")
+            "Public main must point to the exact reviewed revision")
     subject = gh(f"{API}/actions/oidc/customization/sub")
     require(subject.get("use_default") is False and subject.get("use_immutable_subject") is True
             and subject.get("include_claim_keys") == SUBJECT_KEYS, "Repository OIDC claims differ")
@@ -109,8 +118,9 @@ def review(ref, revision, artifact, archive, receipt, *, resume=False):
             (pending is None or (resume and (pending["action"], pending["revision"], pending["digest"]) ==
                                  ("publish", revision, artifact))),
             "Resolve any unrelated pending operation before a website update")
-    expected_subject = (f"repo:{owner['login']}@{owner['id']}/{meta['name']}@{meta['id']}"
-                        f":actor_id:{owner['id']}:event_name:workflow_dispatch:workflow_ref:"
+    org, repo = REPOSITORY.split("/")
+    expected_subject = (f"repo:{org}@{ORGANISATION_ID}/{repo}@{REPOSITORY_ID}"
+                        f":actor_id:{OPERATOR_ID}:event_name:workflow_dispatch:workflow_ref:"
                         f"{REPOSITORY}/.github/workflows/website-publish.yml@refs/heads/{ref}:workflow_sha:" + "?" * 40)
     expected_trust = {"Version": "2012-10-17", "Statement": [{
         "Effect": "Allow", "Principal": {"Federated": f"arn:aws:iam::{account}:oidc-provider/{ISSUER}"},
@@ -119,25 +129,9 @@ def review(ref, revision, artifact, archive, receipt, *, resume=False):
                                         ISSUER + ":job_workflow_ref":
                                         f"{REPOSITORY}/.github/workflows/website-delivery.yml@{DELIVERY_SHA}"},
                           "StringLike": {ISSUER + ":sub": expected_subject}}}]}
-    if json.loads(receipt).get("profile"):
-        require(prior["current"] == PRIOR_ARTIFACT or (resume and prior["current"] == artifact),
-                "Focused qualification applies only to the recorded prior deployment")
-        _, previous = inspect(api.load_artifact(PRIOR_ARTIFACT), PRIOR_ARTIFACT, PRIOR_REVISION)
-        _, candidate = inspect(archive.read_bytes(), artifact, revision)
-        changed = {key for key in previous.keys() & candidate.keys() if previous[key] != candidate[key]}
-        expected_pages = {"index.html", "features/index.html", "roadmap/index.html", "docs/index.html"}
-        require(changed == expected_pages and previous.keys() <= candidate.keys(),
-                "Unexpected change to the deployed site files")
-        additions = [HASHED_ASSET.fullmatch(key) for key in candidate.keys() - previous.keys()]
-        require(all(additions) and {match[2] for match in additions} ==
-                {"diagrams/policy-routing.svg", "diagrams/roadmap-v1.png", "diagrams/roadmap-v2.png",
-                 "diagrams/roadmap-v3.png"}, "Unexpected additions to the deployed site")
-        condition = expected_trust["Statement"][0]["Condition"]
-        condition["StringEquals"][ISSUER + ":sub"] = expected_subject[:-40] + revision
-        del condition["StringLike"]
     return {"domain": DOMAIN, "repository": REPOSITORY, "ref": ref, "revision": revision,
             "artifact": artifact, "native_receipt": sha(receipt), "previous": prior["current"],
-            "settings": settings, "owner": owner["id"], "account": account,
+            "settings": settings, "actor": OPERATOR_ID, "account": account,
             "trust_before": role["AssumeRolePolicyDocument"], "trust_after": expected_trust}
 
 
@@ -146,7 +140,7 @@ def save_blob(payload):
     # authenticates the approved release and native receipt bytes.
     expected = sha1(f"blob {len(payload)}\0".encode() + payload, usedforsecurity=False).hexdigest()
     remote = gh(f"{API}/git/blobs", {"content": base64.b64encode(payload).decode(), "encoding": "base64"})
-    require(remote["sha"] == expected, "Private Git blob differs from reviewed bytes")
+    require(remote["sha"] == expected, "Public Git blob differs from reviewed bytes")
     return expected
 
 
@@ -163,7 +157,7 @@ def ensure_run(journal, path, phase, name, title, inputs, approved):
         # An interrupted HTTP request may already have dispatched the run.
         history = gh(f"{API}/actions/workflows/{name}/runs?head_sha={approved['revision']}&event=workflow_dispatch")
         matches = [row["id"] for row in history["workflow_runs"] if row["display_title"] == title
-                   and row["created_at"] >= entry["started"] and row["actor"]["id"] == approved["owner"]]
+                   and row["created_at"] >= entry["started"] and row["actor"]["id"] == approved["actor"]]
         require(len(matches) == 1, "Dispatch outcome uncertain. Inspect GitHub before retrying.")
         entry["id"] = matches[0]
         atomic(path, journal)
@@ -172,8 +166,8 @@ def ensure_run(journal, path, phase, name, title, inputs, approved):
         require(row["head_sha"] == approved["revision"] and row["head_branch"] == approved["ref"] and
                 row["path"] == f".github/workflows/{name}" and
                 row["event"] == "workflow_dispatch" and row["run_attempt"] == 1 and
-                row["actor"]["id"] == approved["owner"] == row["triggering_actor"]["id"],
-                "The GitHub run does not match the approved owner, workflow and exact ref")
+                row["actor"]["id"] == approved["actor"] == row["triggering_actor"]["id"],
+                "The GitHub run does not match the approved operator, workflow and exact ref")
         if row["status"] == "completed":
             require(row["conclusion"] == "success", f"GitHub run {entry['id']} failed. Review journal and rollback status.")
             return entry["id"]
@@ -186,9 +180,9 @@ def publish(args, revision, artifact, archive, receipt):
     require(DIGEST.fullmatch(args.approve) and sha(args.review.read_bytes()) == args.approve and
             (approved["revision"], approved["artifact"], approved["native_receipt"]) == (revision, artifact, sha(receipt)),
             "Exact publication review and candidate approval are required")
-    current = review(args.ref, revision, artifact, archive, receipt, resume=True)
+    current = review(args.ref, revision, artifact, receipt, resume=True)
     require(current["trust_before"] == approved["trust_after"] and
-            all(current[k] == approved[k] for k in ("settings", "owner", "account", "ref", "trust_after")) and
+            all(current[k] == approved[k] for k in ("settings", "actor", "account", "ref", "trust_after")) and
             current["previous"] in (approved["previous"], artifact),
             "Website identity, trust or live release changed. Review again.")
     filename = args.review.with_suffix(".run.json")
@@ -199,7 +193,9 @@ def publish(args, revision, artifact, archive, receipt):
         if current["previous"] != artifact:
             inputs = {"revision": revision, "artifact_sha": artifact, "receipt_sha": sha(receipt)}
             if "blobs" not in journal:
-                journal["blobs"] = {"artifact_blob": save_blob(archive.read_bytes()), "receipt_blob": save_blob(receipt)}
+                payload = archive.read_bytes()
+                require(sha(payload) == artifact, "Reviewed website bytes changed before upload")
+                journal["blobs"] = {"artifact_blob": save_blob(payload), "receipt_blob": save_blob(receipt)}
                 atomic(filename, journal)
             qualified = ensure_run(journal, filename, "qualification", WORKFLOWS[0],
                                    f"Seal website {revision}", inputs | journal["blobs"], approved)
@@ -219,10 +215,12 @@ def publish(args, revision, artifact, archive, receipt):
 
 
 def main():
+    import fcntl
+
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=["review", "publish"])
-    parser.add_argument("--ref", choices=["main"], default="main", help="Private main at the qualified revision")
+    parser.add_argument("--ref", choices=["main"], default="main", help="Public main at the qualified revision")
     parser.add_argument("--review", required=True, type=Path, help="Private review JSON outside the checkout")
     parser.add_argument("--approve", help="Owner-approved SHA-256 of the exact review JSON")
     parser.add_argument("--report", type=Path, default=WEB / ".reports/prelaunch")
@@ -236,7 +234,7 @@ def main():
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.operation == "review":
             require(not args.review.exists(), "Choose a fresh review file")
-            body = review(args.ref, revision, artifact, archive, receipt)
+            body = review(args.ref, revision, artifact, receipt)
             atomic(args.review, body)
             atomic(args.review.with_suffix(".trust-before.json"), body["trust_before"])
             atomic(args.review.with_suffix(".trust.json"), body["trust_after"])

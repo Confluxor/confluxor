@@ -14,6 +14,18 @@ import smoke
 from artifact import DIGEST, REVISION, inspect, json_bytes, metadata, mutable, require, sha
 
 
+REPOSITORY = "Confluxor/confluxor"
+REPOSITORY_ID = 1481393647
+ORGANISATION_ID = 373548068
+OPERATOR = "mmeshref"
+OPERATOR_ID = 635129
+
+
+def inspect_archived(api, digest, revision=None):
+    """Only stored journal artifacts may use the former source availability labels."""
+    return inspect(api.load_artifact(digest), digest, revision, archived=True)
+
+
 class AWS:
     def __init__(self, bucket, archive, distribution):
         valid_bucket = r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]"
@@ -124,15 +136,15 @@ def transition(api, action, revision, digest, check, payload=None, *, snapshot=N
         pending = state.get("pending", {})
         require(pending.get("digest") == digest and pending.get("revision") == revision,
                 "Recovery must identify the interrupted candidate")
-        _, displaced = inspect(api.load_artifact(digest), digest, revision)
+        _, displaced = inspect_archived(api, digest, revision)
         restore(api, state, etag, displaced, check, "interrupted")
         return
     require("pending" not in state, "Interrupted transaction requires exact recover dispatch")
     if action == "rollback":
         require(state["previous"] == digest, "Rollback target must be the previous verified deployment")
         payload = api.load_artifact(digest)
-    doc, files = inspect(payload, digest, revision)
-    _, prior_files = inspect(api.load_artifact(current), current) if current else (None, {})
+    doc, files = inspect(payload, digest, revision, archived=action == "rollback")
+    _, prior_files = inspect_archived(api, current) if current else (None, {})
     if digest == current:
         check(doc)
         return
@@ -158,7 +170,7 @@ def transition(api, action, revision, digest, check, payload=None, *, snapshot=N
 def restore(api, state, etag, displaced, check, reason):
     pending = state["pending"]
     current = state["current"]
-    prior_doc, prior_files = inspect(api.load_artifact(current), current) if current else (None, {})
+    prior_doc, prior_files = inspect_archived(api, current) if current else (None, {})
     api.sync(prior_files, displaced, purge=not current)
     if prior_doc:
         check(prior_doc)
@@ -191,11 +203,11 @@ def dispatch(api, action, revision, digest, public_check, edge_check, payload=No
     if action == "activate" or (action == "stage" and "staged" in state):
         if action == "activate" and "activation_record" in state:
             require_activated(api, state, revision, digest)
-            doc, _ = inspect(api.load_artifact(digest), digest, revision)
+            doc, _ = inspect_archived(api, digest, revision)
             public_check(doc)
             return
         require_staged(state, revision, digest)
-        doc, _ = inspect(api.load_artifact(digest), digest, revision)
+        doc, _ = inspect_archived(api, digest, revision)
         if action == "stage":
             edge_check(doc)
             return
@@ -221,10 +233,12 @@ def dispatch(api, action, revision, digest, public_check, edge_check, payload=No
 def authorize_dispatch(env, event, action, revision, digest):
     """Guard the live entry point; AWS separately verifies the signed job identity."""
     require(env.get("GITHUB_ACTIONS") == "true" and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and env.get("GITHUB_RUN_ATTEMPT") == "1" and env.get("GITHUB_REPOSITORY") == "mmeshref/confluxor"
-            and env.get("GITHUB_ACTOR") == env.get("GITHUB_TRIGGERING_ACTOR") == "mmeshref"
-            and env.get("GITHUB_ACTOR_ID") == env.get("GITHUB_REPOSITORY_OWNER_ID")
-            and env.get("GITHUB_ACTOR_ID", "").isdigit(), "Fresh owner dispatch required")
+            and env.get("GITHUB_RUN_ATTEMPT") == "1" and env.get("GITHUB_REF") == "refs/heads/main"
+            and env.get("GITHUB_REPOSITORY") == REPOSITORY
+            and env.get("GITHUB_REPOSITORY_ID") == str(REPOSITORY_ID)
+            and env.get("GITHUB_REPOSITORY_OWNER_ID") == str(ORGANISATION_ID)
+            and env.get("GITHUB_ACTOR") == env.get("GITHUB_TRIGGERING_ACTOR") == OPERATOR
+            and env.get("GITHUB_ACTOR_ID") == str(OPERATOR_ID), "Fresh operator dispatch required")
     inputs = event.get("inputs", {})
     require(inputs.get("operation") == action and inputs.get("revision") == revision and inputs.get("digest") == digest
             and inputs.get("approval") == f"approve {action} confluxor.io {revision} {digest}",
