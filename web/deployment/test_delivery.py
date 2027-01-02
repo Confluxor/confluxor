@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 
 import artifact
+import maintain
 import publish
 import smoke
 
@@ -106,6 +107,18 @@ class DeliveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.authorize_dispatch(env, event, action, rev, digest)
 
+        repo = {"private": False, "id": 1481393647, "full_name": "Confluxor/confluxor",
+                "owner": {"type": "Organization", "login": "Confluxor", "id": 373548068},
+                "permissions": {"admin": True}}
+        actor = {"id": 635129, "login": "mmeshref"}
+        maintain.check_identity(repo, actor)
+        for change in [{"private": True}, {"id": 1}, {"permissions": {"admin": False}},
+                       {"owner": {**repo["owner"], "id": actor["id"]}}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                maintain.check_identity({**repo, **change}, actor)
+        with self.assertRaises(ValueError):
+            maintain.check_identity(repo, {**actor, "id": repo["owner"]["id"]})
+
     def test_identical_bytes_independent_of_mtime_and_directory(self):
         with tempfile.TemporaryDirectory() as work:
             shutil.copytree(self.root, Path(work) / "dist", copy_function=shutil.copyfile)
@@ -161,6 +174,20 @@ class DeliveryTests(unittest.TestCase):
                 dest.writestr(info, body + b"changed" if info.filename.endswith("/site.js") else body)
         with self.assertRaises(ValueError):
             artifact.inspect(tampered.getvalue(), artifact.sha(tampered.getvalue()))
+
+        stages = ("typecheck", "lint", "format:check", "lock", "unit", "deployment-contracts",
+                  "visual-receipts", "audit", "registry-signatures", "build", "output:check",
+                  "test:publication", "browser-preflight", "playwright")
+        report = {"os": "darwin-arm64", "private": "local-only",
+                  "stages": [{"name": name, "status": "passed", "exit": 0, "log": "local-only"} for name in stages],
+                  "browserTests": {"passed": 135, "failed": 0, "blocked": 0, "skipped": 0, "details": "local-only"}}
+        summary = maintain.public_summary(report)
+        self.assertNotIn(b"local-only", artifact.json_bytes(summary))
+        self.assertEqual([stage["name"] for stage in summary["stages"]], list(stages))
+        for change in [{"os": "linux-x64"}, {"stages": report["stages"][:-1]},
+                       {"browserTests": {**report["browserTests"], "blocked": 1}}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                maintain.public_summary({**report, **change})
 
     def test_asset_retention_metadata_and_conditional_put(self):
         operations = []
@@ -296,7 +323,15 @@ class DeliveryTests(unittest.TestCase):
         publish_workflow = next(workflows.glob("website-publish.yml*")).read_text()
         qualify_workflow = next(workflows.glob("website-qualify.yml*")).read_text()
         delivery = (workflows / "website-delivery.yml").read_text()
-        self.assertRegex(publish_workflow, r"uses: mmeshref/confluxor/\.github/workflows/website-delivery\.yml@[a-f0-9]{40}")
+        self.assertRegex(maintain.DELIVERY_SHA, r"^[a-f0-9]{40}$")
+        self.assertIn(f"uses: Confluxor/confluxor/.github/workflows/website-delivery.yml@{maintain.DELIVERY_SHA}",
+                      publish_workflow)
+        for workflow in (delivery, qualify_workflow):
+            for condition in ("github.repository == 'Confluxor/confluxor'", "github.repository_id == '1481393647'",
+                              "github.repository_owner_id == '373548068'", "github.actor_id == '635129'",
+                              "github.actor == 'mmeshref'", "github.triggering_actor == github.actor",
+                              "github.run_attempt == '1'", "github.ref == 'refs/heads/main'"):
+                self.assertIn(condition, workflow)
         self.assertNotIn("id-token: write", qualify_workflow)
         self.assertNotIn("ref: ${{ inputs.revision }}", delivery)
         self.assertRegex(delivery, r"ref: [a-f0-9]{40}")

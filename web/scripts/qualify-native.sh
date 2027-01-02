@@ -34,7 +34,7 @@ if ! command -v actionlint >/dev/null || ! actionlint -version | head -1 | grep 
     https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz -o "$tools_dir/actionlint.tgz"
   (cd "$tools_dir" && echo "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f  actionlint.tgz" | shasum -a 256 -c - && tar -xzf actionlint.tgz actionlint)
 fi
-for workflow in qualify publish; do
+for workflow in qualify publish delivery native-review; do
   template="../.github/workflows/website-${workflow}.yml"
   if [[ -f "$template.disabled" ]]; then
     test ! -f "$template"

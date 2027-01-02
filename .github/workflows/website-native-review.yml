@@ -1,0 +1,104 @@
+name: Website native visual review
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        description: Capture a proposal or verify a committed owner-approved gallery
+        default: propose
+        options: [propose, verify]
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'web/**'
+      - '.github/workflows/website-*.yml'
+permissions:
+  contents: read
+jobs:
+  proposal:
+    # Propose images only. No deployment identity, credentials or write access.
+    if: >-
+      github.repository == 'Confluxor/confluxor' && github.repository_id == '1481393647' &&
+      github.repository_owner_id == '373548068' && github.actor == 'mmeshref' &&
+      github.actor_id == '635129' && github.triggering_actor == github.actor &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'propose') ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1481393647))
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare a clean, isolated proposal
+        working-directory: web
+        run: |
+          set -euo pipefail
+          test "$(uname -sm)" = "Darwin arm64"
+          test -z "$(git status --porcelain)"
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright install chromium firefox webkit
+          shasum -a 256 -c tests/visual/qualified-6687fd8.sha256
+          # Keep the previous approval separate from the disposable proposal.
+          gallery=tests/visual/refined-hybrid-v1-portal
+          mkdir "$RUNNER_TEMP/prior"
+          mv "$gallery"/{darwin-arm64,proposal.json,owner-approved.sha256} "$RUNNER_TEMP/prior/"
+          node scripts/verify.mjs --propose-visuals
+          python3 -B scripts/visual-record.py record
+          shasum -a 256 "$gallery/proposal.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep only the proposed public artwork and its comparison record
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: website-proposal-${{ github.sha }}
+          path: |
+            web/tests/visual/refined-hybrid-v1-portal/darwin-arm64/*.png
+            web/tests/visual/refined-hybrid-v1-portal/proposal.json
+          if-no-files-found: error
+          retention-days: 14
+  verify:
+    if: >-
+      github.repository == 'Confluxor/confluxor' && github.repository_id == '1481393647' &&
+      github.repository_owner_id == '373548068' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'mmeshref' &&
+      github.actor_id == '635129' && github.triggering_actor == github.actor && github.run_attempt == '1' &&
+      inputs.operation == 'verify'
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Qualify the approved main revision on Apple Silicon
+        run: |
+          set -euo pipefail
+          bash web/scripts/qualify-native.sh
+          python3 -I -B - <<'PY'
+          from pathlib import Path
+          import os, sys
+          sys.path.insert(0, "web/deployment")
+          from maintain import load_candidate, sha
+          revision, digest, archive, receipt = load_candidate(Path("web/.reports/prelaunch"))
+          if revision != os.environ["GITHUB_SHA"]:
+              raise SystemExit("Candidate changed")
+          out = Path(os.environ["RUNNER_TEMP"]) / "public-review"
+          out.mkdir()
+          (out / "site.zip").write_bytes(archive.read_bytes())
+          (out / "native.json").write_bytes(receipt)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("Reviewed commit", revision, file=summary)
+              print("Site SHA-256", digest, file=summary)
+              print("Receipt SHA-256", sha(receipt), file=summary)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: website-native-${{ github.sha }}
+          path: ${{ runner.temp }}/public-review/
+          if-no-files-found: error
+          retention-days: 14
