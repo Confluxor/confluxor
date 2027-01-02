@@ -16,10 +16,6 @@ const summary = description ?? current.description;
 const indexable = publication.indexable && path !== "404";
 const url = indexable ? canonical(path) : undefined;
 const siteTitle = `${pageTitle} | Confluxor`;
-const sourceText =
-  publication.mode === "public-release"
-    ? "View source on GitHub"
-    : "View private source";
 const schema =
   url && path === ""
     ? JSON.stringify({
@@ -35,7 +31,7 @@ const schema =
         url,
         description: summary,
         softwareVersion: publication.version || undefined,
-        license: "https://www.apache.org/licenses/LICENSE-2.0",
+        license: `${publication.repository}/blob/main/LICENSE`,
       }).replaceAll("<", "\\u003c")
     : undefined;
 ---
@@ -160,13 +156,12 @@ const schema =
           <a href={href("contributing/")}>Contributing</a>
           <a href={href("security/")}>Security and governance</a>
           <a href={href("observability/")}>Observability</a>
-          {publication.repository ? (
-            <a href={publication.repository} rel="external">
-              {sourceText}
-            </a>
-          ) : (
-            <a href={href("releases/")}>Product availability</a>
-          )}
+          <a href={publication.repository} rel="external">
+            Public source on GitHub
+          </a>
+          <a href={href("installation/#local")}>Local setup</a>
+          <a href={href("installation/#cloud")}>Cloud configuration</a>
+          <a href={href("releases/")}>Product availability</a>
         </nav>
       </div>
     </footer>
