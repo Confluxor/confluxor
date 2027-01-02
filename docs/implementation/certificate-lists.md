@@ -1,7 +1,9 @@
 # Stored certificate revocation lists (Refs #55)
 
 The library accepts a caller-supplied download function. The refresh command
-uses it. Nothing schedules the command or connects the store to the guard yet.
+uses it. Nothing schedules the command yet. Only the
+[credential guard](personal-credential-guard.md#known-limit-certificate-revocation)
+uses the stored lists to check connections, off by default.
 
 For each certificate below the root, refresh visits the HTTP addresses accepted
 by the Worker's shared parser. It asks the shared verifier to check the signature,
@@ -69,7 +71,7 @@ it refuses the connection even if another address has a current list.
 The installer still needs to check ownership of the folder and its parents.
 OpenAI may present a different certificate later or to a different TLS client.
 If it names an unfetched list, the guard must refuse the connection until a
-refresh obtains it. Review this when connecting the guard. The command has
+refresh obtains it. The connected guard does refuse it. The command has
 never run against the real addresses.
 
 ## Local verification

@@ -29,6 +29,12 @@ public sealed record EngineeringBuildJob(Guid Run, string TaskRevision,
 
     /// <summary>How much of the end of each output stream <see cref="FailedCheckOutput"/> can receive.</summary>
     public int FailedCheckOutputBytes { get; init; } = 3072;
+
+    /// <summary>
+    /// The reservation from <see cref="IEngineeringBuildBackend.TryReserveCheck"/> under which these checks run. It never
+    /// affects an outcome or a digest.
+    /// </summary>
+    public IDisposable? CheckReservation { get; init; }
 }
 
 public interface IEngineeringBuildBackend
@@ -39,6 +45,22 @@ public interface IEngineeringBuildBackend
     bool SupportsChecks(ImmutableHashSet<string> checks);
     Task<ImmutableArray<EngineeringCheckEvidence>> ExecuteAsync(EngineeringBuildJob job,
         Func<CancellationToken, Task<bool>> checkpoint, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reserves the right to run checks now. Null means that the checks of another Build are running, so the caller keeps
+    /// its Build queued without spending a claim. A backend that has no such limit always grants the reservation.
+    /// </summary>
+    IDisposable? TryReserveCheck() => UnlimitedCheckReservation.Instance;
+}
+
+/// <summary>The reservation of a backend that can run the checks of several Builds at the same time.</summary>
+public sealed class UnlimitedCheckReservation : IDisposable
+{
+    public static UnlimitedCheckReservation Instance { get; } = new();
+
+    private UnlimitedCheckReservation() { }
+
+    public void Dispose() { }
 }
 
 /// <summary>Startup barrier for execution adapters that can outlive their host.</summary>
