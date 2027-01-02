@@ -1445,6 +1445,19 @@ class Admission(_StockRemoteJourney, unittest.TestCase):
             self.assertEqual(b"", Path(peer["gitWrites"]).read_bytes())
 
 
+class GuardedDelivery(unittest.TestCase):
+    def test_at09_guarded_delivery(self):
+        self.assertEqual(sys.platform, "darwin", "AT09 guarded delivery requires macOS")
+        with tempfile.TemporaryDirectory(prefix="at09-") as directory:
+            project_file = ROOT / "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj"
+            built = Path(directory) / "guarded-recovery-build"
+            subprocess.run(["dotnet", "build", str(project_file), "--artifacts-path", str(built),
+                      "--disable-build-servers", "-m:1", "-p:NuGetAudit=true", "-p:NuGetAuditMode=all"], check=True, timeout=600)
+            checks = subprocess.run(["dotnet", str(built / "bin/Confluxor.Workflows.Tests/debug/Confluxor.Workflows.Tests.dll"),
+                               "--local-manifest-delivery"], check=True, timeout=300, capture_output=True, text=True).stdout
+            self.assertRegex(checks, r"\b[1-9][0-9]* native manifest delivery assertions passed\.")
+
+
 class Recovery(_StockRemoteJourney, unittest.TestCase):
     runtime_log_directory = "v02/v08-recovery"
 
@@ -1628,16 +1641,6 @@ END; $barrier$;
         self.assertTrue(evidence.wasSuccessful(), "Existing interruption fixture failed: " +
                         "\n".join(detail for _, detail in evidence.failures + evidence.errors))
         self.assertEqual(1, evidence.testsRun)
-
-        if sys.platform != "darwin":
-            self.skipTest("The existing guarded-delivery interruption fixture requires macOS.")
-        project_file = ROOT / "tests/Confluxor.Workflows.Tests/Confluxor.Workflows.Tests.csproj"
-        built = self.local / "guarded-recovery-build"
-        f.command("dotnet", "build", str(project_file), "--artifacts-path", str(built),
-                  "--disable-build-servers", "-m:1", "-p:NuGetAudit=true", "-p:NuGetAuditMode=all")
-        checks = f.command("dotnet", str(built / "bin/Confluxor.Workflows.Tests/debug/Confluxor.Workflows.Tests.dll"),
-                           "--local-manifest-delivery").stdout
-        self.assertRegex(checks, r"\b[1-9][0-9]* native manifest delivery assertions passed\.")
 
     def test_at11_restore_and_operations(self):
         import tarfile

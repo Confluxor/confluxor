@@ -51,7 +51,8 @@ export function CandidateReview({ path, task, run, revision, remote }: {
   const [publicationStarted, setPublicationStarted] = useState(false);
   const receipt = review.result;
   const error = review.error ?? mutation.error;
-  const baseAdvanced = mutation.error instanceof ApiError && mutation.error.reasonCode === 'BaseAdvanced';
+  const stopped = mutation.error instanceof ApiError &&
+    ['BaseAdvanced', 'IssueChanged', 'IssueUnavailable'].includes(mutation.error.reasonCode ?? '');
   const recovery = useAction<Row | null>(false);
   const [prior, setPrior] = useState('');
   const diffRef = useRef<HTMLDetailsElement>(null);
@@ -106,7 +107,7 @@ export function CandidateReview({ path, task, run, revision, remote }: {
           <Confirm label="Publish approved draft" disabled={approval !== receipt.seal || mutation.busy || publicationStarted} action={publish}><p>Publish a draft for manifest <code>{receipt.seal}</code>.</p></Confirm></div></div>
     </>}
     {approval && <p role="status">Exact manifest approved. Publication is ready for a separate request.</p>}
-    {publicationStarted && !baseAdvanced && <p role="status">{mutation.error ? 'Publication may be unresolved. Check for the existing draft before taking further action.' :
+    {publicationStarted && !stopped && <p role="status">{mutation.error ? 'Publication may be unresolved. Check for the existing draft before taking further action.' :
       mutation.busy ? 'Publication request in progress.' : 'Publication request completed. Review the authoritative receipt.'}</p>}
     {mutation.result && <Facts data={mutation.result}/>}
     <details open={publicationStarted || undefined}><summary>Reconcile an existing draft</summary>

@@ -224,8 +224,10 @@ internal static partial class EngineeringWorkflowApi
             context.Response.Headers.CacheControl = "no-store";
             if (PublicationActor(context) is not { } reviewer) return Results.Unauthorized();
             if (HasBody(context) || digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return Results.BadRequest();
-            return Reply(await workflows.ApproveDraftAsync(workspace, task, reviewer.PrincipalId, run, digest,
-                () => PublicationActor(context) == reviewer, context.RequestAborted));
+            var approval = await workflows.ApproveDraftAsync(workspace, task, reviewer.PrincipalId, run, digest,
+                () => PublicationActor(context) == reviewer, context.RequestAborted);
+            if (PublicationActor(context) == reviewer) DescribeTaskSource(context, approval.TaskSource);
+            return Reply(approval);
         });
 
         app.MapPost(route + "/candidate/publication/{digest}/publish", (HttpContext context, Guid workspace,
@@ -274,6 +276,7 @@ internal static partial class EngineeringWorkflowApi
                 if (result.ObservedBaseCommit is { } observed)
                     context.Response.Headers["X-Confluxor-Observed-Base"] = observed;
             }
+            DescribeTaskSource(context, result.TaskSource);
             if (result.State == DraftPublishState.Published && reader is not null)
                 return await WritePublishedReceiptAsync(context, delivery!, reader, workspace, task, reviewer.PrincipalId,
                     run, digest, response, CurrentIdentity);
@@ -348,16 +351,32 @@ internal static partial class EngineeringWorkflowApi
     private static bool HasBody(HttpContext context) => context.Request.ContentLength is > 0 ||
         context.Request.Headers.ContainsKey("Transfer-Encoding");
 
-    private static string? ReplyState(SchedulingResult result) =>
-        result.Job is {State:ScheduledState.Completed} && result.Status == SchedulingStatus.Denied ? "Failed" : result.Job?.State.ToString();
+    // The author of a Build without stages settles before the checks. Its job alone would call an unfinished Build completed.
+    internal static string? ReplyState(SchedulingResult result) => result switch
+    {
+        { Job.State: ScheduledState.Completed, Status: SchedulingStatus.Denied } => "Failed",
+        { Job.State: ScheduledState.Completed, Reason: SchedulingReason.Cancelled } => nameof(ScheduledState.Cancelled),
+        { Job.State: ScheduledState.Completed, Status: SchedulingStatus.Deferred, Reason: SchedulingReason.CapacityExhausted } =>
+            nameof(ScheduledState.Queued),
+        { Job.State: ScheduledState.Completed, Status: SchedulingStatus.Deferred } => nameof(BuildRunState.Verifying),
+        _ => result.Job?.State.ToString()
+    };
 
     private static int ReplyCode(SchedulingResult result, bool hasOutput) => result.Status switch
     {
         SchedulingStatus.Applied when hasOutput => StatusCodes.Status200OK,
         SchedulingStatus.Applied or SchedulingStatus.AlreadyApplied or SchedulingStatus.Deferred => StatusCodes.Status202Accepted,
         SchedulingStatus.Conflict => StatusCodes.Status409Conflict,
+        _ when result.TaskSource == TaskSourceState.Unavailable => StatusCodes.Status503ServiceUnavailable,
         _ => StatusCodes.Status422UnprocessableEntity
     };
+
+    private static void DescribeTaskSource(HttpContext context, TaskSourceState? source)
+    {
+        if (source is TaskSourceState.Changed or TaskSourceState.Unavailable)
+            context.Response.Headers["X-Confluxor-Engineering"] =
+                source == TaskSourceState.Changed ? "issue-changed" : "issue-unavailable";
+    }
 
     private static IResult Reply(SchedulingResult result)
     {

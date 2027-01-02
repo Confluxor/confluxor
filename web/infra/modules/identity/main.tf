@@ -2,21 +2,22 @@ variable "account_id" { type = string }
 variable "prefix" { type = string }
 variable "deployment" {
   type = object({
-    owner_actor_id    = string
-    repository_id     = string
-    repository_name   = optional(string, "orchestrix")
-    controller_branch = string
-    controller_sha    = string
+    owner_actor_id      = string
+    repository_owner_id = string
+    repository_id       = string
+    repository_name     = string
+    controller_branch   = string
+    controller_sha      = string
   })
 }
 variable "content_arn" { type = string }
 variable "archive_arn" { type = string }
 variable "distribution_arn" { type = string }
 locals {
-  repo             = "mmeshref/${var.deployment.repository_name}"
+  repo             = "Confluxor/${var.deployment.repository_name}"
   workflow_ref     = "${local.repo}/.github/workflows/website-publish.yml@refs/heads/${var.deployment.controller_branch}"
   job_workflow_ref = "${local.repo}/.github/workflows/website-delivery.yml@${var.deployment.controller_sha}"
-  subject          = "repo:mmeshref@${var.deployment.owner_actor_id}/${var.deployment.repository_name}@${var.deployment.repository_id}:actor_id:${var.deployment.owner_actor_id}:event_name:workflow_dispatch:workflow_ref:${local.workflow_ref}:workflow_sha:${join("", [for _ in range(40) : "?"])}"
+  subject          = "repo:Confluxor@${var.deployment.repository_owner_id}/${var.deployment.repository_name}@${var.deployment.repository_id}:actor_id:${var.deployment.owner_actor_id}:event_name:workflow_dispatch:workflow_ref:${local.workflow_ref}:workflow_sha:${join("", [for _ in range(40) : "?"])}"
 }
 resource "aws_iam_role" "content" {
   name                 = "${var.prefix}-deployment-role"

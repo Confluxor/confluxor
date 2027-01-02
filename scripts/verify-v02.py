@@ -948,6 +948,9 @@ def reference_inventory():
                 path.parent.as_posix(), path.name, "Recovery"], {}, "local integration",
                 ("dotnet", "git", "openssl", "docker"), "test bodies",
                 postgres=True, expected_test_bodies=2)
+    yield Suite("v08-at09-native", PYTHON + ["scripts/platform/v06-focused-suite.py",
+                path.parent.as_posix(), path.name, "GuardedDelivery"], {}, "local integration",
+                ("dotnet",), "test bodies", expected_test_bodies=1)
     yield Suite("v08-registration-contract", PYTHON + ["scripts/platform/v06-focused-suite.py",
                 path.parent.as_posix(), Path(V08_REGISTRATION).name, "RegistrationContract"], {},
                 tools=("git",), unit="test bodies", expected_test_bodies=1)

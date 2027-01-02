@@ -862,7 +862,7 @@
   },
   {
     "id": "v1-055-personal-sender",
-    "count": 374,
+    "count": 376,
     "mode": "dotnet",
     "platform": "darwin-arm64",
     "project": "tests/independent/personal-sender/PersonalSenderChecks/PersonalSenderChecks.csproj",
@@ -985,6 +985,15 @@
     "mode": "dotnet",
     "project": "tests/independent/model-json-fence/ModelJsonFence.csproj",
     "terminal": "Model JSON fence checks: {count} passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v08-busy-build-worker",
+    "count": 37,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "tools": ["git"],
+    "project": "tests/independent/distribution/V08BusyBuildWorker/V08BusyBuildWorker.csproj",
+    "terminal": "V08 busy Build worker: 37 passed, 0 failed, 0 skipped."
   },
   {
     "id": "v1-45-personal-sign-in-guard",

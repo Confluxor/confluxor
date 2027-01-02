@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Confluxor.Core.Scheduling;
+using Confluxor.Core.Workflows;
 using Confluxor.Worker.Transport;
 
 namespace Confluxor.Worker.WorkSources;
@@ -15,7 +16,7 @@ public sealed record WorkSourceSyncResult(SchedulingStatus Status, DateTimeOffse
     bool More = false, bool Unavailable = false);
 
 public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumerable<WorkSourceAdapter> adapters,
-    TimeProvider clock)
+    TimeProvider clock) : ITaskSourceCheck
 {
     internal Func<bool>? CredentialEpoch { get; init; }
     internal Func<IDisposable>? HoldCredentialEpoch { get; init; }
@@ -169,23 +170,66 @@ public sealed class WorkSourceBacklog(IAtomicSchedulingStorage storage, IEnumera
         if (checkpoint is null || checkpoint.RetryAt > clock.GetUtcNow() || !Authorized()) return null;
         var request = new WorkSourceDecision(key, reader, checkpoint.Version, Guid.NewGuid(),
             adapter.Registration.Binding, false, clock.GetUtcNow(), checkpoint.ScanSince);
-        if (await decisions.DecideWorkSourceAsync(request, null, Authorized, token) != SchedulingStatus.Applied)
+        return await ObserveIssueAsync(decisions, invocationStorage, request, checkpoint, Authorized,
+            invocation => github.ReadCurrentLabeledIssueAsync(label, invocation, token), token);
+    }
+
+    public async Task<TaskSourceState> CheckAsync(Guid workspace, Guid task, Guid requester, EngineeringRunIntent? intent,
+        Func<bool> current, CancellationToken token, Action<string>? confirmed = null)
+    {
+        bool Authorized() => CredentialEpoch?.Invoke() != false && current();
+        if (storage is not IImportedIssueReader reader || storage is not IWorkSourceDecisionStore decisions ||
+            storage is not IWorkSourceInvocationStorage invocationStorage) return TaskSourceState.Unavailable;
+        if (await reader.ReadImportedIssueAsync(workspace, task, requester, intent, token) is not { } imported)
+            return TaskSourceState.Current;
+        if (!sources.TryGetValue(imported.Source, out var adapter)) return TaskSourceState.Unavailable;
+        // Jira and the synthetic source still rely on their last sync.
+        if (adapter.Source is not GitHubIssueSource github) return TaskSourceState.Current;
+        if (imported.Issue is not { } synced) return TaskSourceState.Changed;
+        if (!Authorized() || imported.Checkpoint.RetryAt > clock.GetUtcNow()) return TaskSourceState.Unavailable;
+
+        var request = new WorkSourceDecision(imported.Source, requester, imported.Checkpoint.Version, Guid.NewGuid(),
+            adapter.Registration.Binding, false, clock.GetUtcNow(), null) { Issue = new(task, synced.Id, intent) };
+        try
+        {
+            var live = await ObserveIssueAsync(decisions, invocationStorage, request, imported.Checkpoint, Authorized,
+                invocation => github.ReadCurrentIssueAsync(synced, invocation, token), token);
+            // Comments and labels also move the update time. Only what the Build was asked to do is compared.
+            if (live is null) return TaskSourceState.Unavailable;
+            if (live.Title != synced.Title || live.Description != synced.Description || live.Status != synced.Status ||
+                !live.Assignees.SequenceEqual(synced.Assignees, StringComparer.Ordinal)) return TaskSourceState.Changed;
+            confirmed?.Invoke(github.Reference(live));
+            return TaskSourceState.Current;
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or FormatException or
+            KeyNotFoundException or InvalidOperationException or IOException or WorkSourceInvocationDenied or
+            WorkSourceInvocationUnconfirmed || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return TaskSourceState.Unavailable;
+        }
+    }
+
+    private async Task<SourceIssue?> ObserveIssueAsync(IWorkSourceDecisionStore decisions,
+        IWorkSourceInvocationStorage invocationStorage, WorkSourceDecision request, WorkSourceCheckpoint checkpoint,
+        Func<bool> authorized, Func<WorkSourceInvocation, Task<SourceIssue?>> read, CancellationToken token)
+    {
+        if (await decisions.DecideWorkSourceAsync(request, null, authorized, token) != SchedulingStatus.Applied)
             return null;
-        var invocation = new WorkSourceInvocation(invocationStorage, request, checkpoint, Authorized, HoldCredentialEpoch);
+        var invocation = new WorkSourceInvocation(invocationStorage, request, checkpoint, authorized, HoldCredentialEpoch);
         SourceIssue? observed = null;
         var finished = false;
         try
         {
-            observed = await github.ReadCurrentLabeledIssueAsync(label, invocation, token);
+            observed = await read(invocation);
             finished = true;
-            return Authorized() ? observed : null;
+            return authorized() ? observed : null;
         }
         finally
         {
             if (storage is IScopedGovernanceJournal journal)
             {
                 using var recording = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                var allowed = observed is not null && Authorized();
+                var allowed = observed is not null && authorized();
                 await journal.AppendGovernanceAsync(request.Evidence(
                     allowed ? GovernanceOutcome.Resolved : !finished && invocation.HasStarted
                         ? GovernanceOutcome.Unconfirmed : GovernanceOutcome.Denied,
