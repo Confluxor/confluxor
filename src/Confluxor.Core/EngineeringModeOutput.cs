@@ -14,10 +14,11 @@ public abstract record EngineeringModeOutput
     /// <summary>Only application data crosses this boundary. Model output confers no action authority.</summary>
     public static EngineeringModeOutput? Parse(WorkflowMode mode, string? response)
     {
-        if (response is null || response.Length is 0 or > 32768 || mode == WorkflowMode.Build) return null;
+        if (response is null || response.Length is 0 or > 32768 || mode == WorkflowMode.Build ||
+            !ModelJsonResponse.TryNormalize(response, out var normalized)) return null;
         try
         {
-            using var document = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 4 });
+            using var document = JsonDocument.Parse(normalized, new JsonDocumentOptions { MaxDepth = 4 });
             var root = document.RootElement;
             return mode switch
             {

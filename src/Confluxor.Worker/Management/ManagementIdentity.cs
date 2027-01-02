@@ -131,8 +131,8 @@ public sealed partial class ManagementIdentity
             throw new InvalidOperationException("Unsupported identity policy or token time bounds.");
         var adapters = config.Issuers.Select<IssuerConfiguration, IApiIssuerAdapter>(issuer => issuer.Provider switch
         {
-            null or "cognito" => new CognitoApiIssuer(issuer.Issuer, issuer.Keys, issuer.Clients),
-            "auth0" => new Auth0ApiIssuer(issuer.Issuer, issuer.Keys, issuer.Clients),
+            null or "cognito" => new CognitoApiIssuer(issuer.Issuer, issuer.Keys, issuer.Clients, issuer.Scopes),
+            "auth0" => new Auth0ApiIssuer(issuer.Issuer, issuer.Keys, issuer.Clients, issuer.Scopes),
             _ => throw new InvalidOperationException("Unsupported configured issuer.")
         }).ToArray();
         if (config.Links.Any(link => !adapters.Any(adapter => adapter.Issuer == link.Issuer)))
@@ -241,7 +241,8 @@ public sealed partial class ManagementIdentity
         [property: JsonRequired] CryptoRequirement Transport, [property: JsonRequired] CryptoRequirement Signature,
         IssuerConfiguration[] Issuers, IdentityMapping[] Links, int PolicyVersion = 1, int ClockSkewSeconds = 0,
         string? RevocationFile = null, OwnerReauthentication? Owner = null);
-    private sealed record IssuerConfiguration(string Issuer, ApiRsaKey[] Keys, string? Provider, string[]? Clients);
+    private sealed record IssuerConfiguration(string Issuer, ApiRsaKey[] Keys, string? Provider, string[]? Clients,
+        Dictionary<string, string>? Scopes = null);
     private sealed record IdentityMapping(string Issuer, string Subject, Guid PrincipalId, ApiIdentityKind Kind);
 
     private sealed class IdentityLinks : IApiIdentityLinks

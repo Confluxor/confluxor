@@ -870,7 +870,7 @@
   },
   {
     "id": "v1-onboarding-practice-check",
-    "count": 39,
+    "count": 40,
     "mode": "dotnet",
     "platform": "darwin-arm64",
     "tools": ["git", "docker"],
@@ -882,6 +882,13 @@
     "mode": "python",
     "platform": "darwin-arm64",
     "command": ["tests/independent/onboarding/local_portal_setup_check.py"]
+  },
+  {
+    "id": "v1-onboarding-portal-layout",
+    "count": 1,
+    "mode": "python",
+    "tools": ["node"],
+    "command": ["tests/independent/onboarding/portal_layout_check.py"]
   },
   {
     "id": "v1-macos-portal-menu",
@@ -939,12 +946,45 @@
   },
   {
     "id": "v1-005-oauth-revocation-lists",
-    "count": 63,
+    "count": 98,
     "mode": "dotnet",
     "platform": "posix64",
     "project": "tests/independent/crypto/OAuthRevocationLists/OAuthRevocationLists.csproj",
     "envRequired": ["CONFLUXOR_ENGINEERING_CUSTODY"],
-    "terminal": "ChatGPT OAuth revocation lists: 63 passed, 0 failed, 0 skipped."
+    "terminal": "ChatGPT OAuth revocation lists: 98 passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-055-certificate-lists",
+    "count": 47,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/crypto/CertificateLists/CertificateLists.csproj",
+    "terminal": "Certificate lists: {count} passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-055-certificate-list-refresh",
+    "count": 36,
+    "mode": "dotnet",
+    "platform": "posix64",
+    "project": "tests/independent/crypto/CertificateListRefresh/CertificateListRefresh.csproj",
+    "terminal": "Certificate list refresh: {count} passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-52-mac-local-status",
+    "count": 23,
+    "mode": "dotnet",
+    "platform": "darwin-arm64",
+    "project": "tests/independent/distribution/MacLocalStatus/MacLocalStatus.csproj",
+    "assembly": "MacLocalStatus.dll",
+    "fixture": "run-fixture.py",
+    "terminal": "Local status: {count} passed, 0 failed, 0 skipped."
+  },
+  {
+    "id": "v1-007-model-json-fence",
+    "count": 19,
+    "mode": "dotnet",
+    "project": "tests/independent/model-json-fence/ModelJsonFence.csproj",
+    "terminal": "Model JSON fence checks: {count} passed, 0 failed, 0 skipped."
   },
   {
     "id": "v1-45-personal-sign-in-guard",

@@ -2,6 +2,12 @@
 
 - Connect the Worker's ChatGPT sign-in API to the credential guard for status, sign-in, confirm, cancel and sign-out (Issue #45). It is used only when the installer's sender service settings are named, which no installer does yet. `installation-grants prepare-provider-sign-in` adds the owner's two sign-in permissions to the grant declaration, so that nobody edits it by hand.
 
+- Add a `--revocation-download` option to `provider-login`, `provider-reauthorize`, `provider-refresh` and `provider-check-registered-model`, so that a shell sign-in can read the issuer's revocation lists without an exported setting (Refs #46). Without the option or the setting, nothing changes. Tested with synthetic certificates and credentials only.
+
+- Filter portal issuer scope mappings to each session or owner registration's required scopes, including the separate governance exception scope. Enforce the 16,384-byte serialized UTF-8 response limit for session and owner registrations. Add backend boundary and large-map coverage plus frontend registration-size and filtered-map checks.
+
+- Add optional per-issuer provider-to-Confluxor scope mapping in the Worker identity adapter. Exact mapped scopes are authorized after existing token verification; unmapped scopes are dropped. Console registrations retain provider scope names and are checked against the issuer map at startup. Auth0 configurations without a map retain pass-through behavior. Backend fixture checks pass. The portal applies the same map to its identity and owner scope checks. Portal unit tests pass. Normal sign-in and workspace access were tested on a live Cognito tenant in a build combined with the #85 sign-in changes, before the portal change. Owner sign-in and installation administration have not been tested live. The full repository regression has not been run locally.
+
 - The personal ChatGPT sender under its own account can start inside the network limit that the installer will give it (Issue #55). Its check for links in the paths of its HTTPS library and certificate lists asked .NET for file attributes. .NET then asked macOS for the account's groups, which the limit refuses, and the sender ended. The check now asks only whether an entry is a link, and refuses the same paths as before. A test in a virtual Mac found this. [Details](docs/implementation/personal-sender.md)
 
 - The personal ChatGPT sender under its own account starts again after a power failure or a crash (Issue #55). It removes its own leftover socket, but only while it holds a lock on its private folder and when nothing answers there. The other senders behave as before. [Details](docs/implementation/personal-sender.md)
@@ -17,6 +23,8 @@
 - Extend the native identity helper with the owner's ChatGPT approvals (Issue #55): a separate Secure Enclave key, a signed answer to the guard's short challenge, and a sign-in link that goes only to the browser. The existing commands are unchanged. The guard accepts these approvals, but nothing installs it yet. The real Touch ID prompt was only tried by hand with a test key. [Format](docs/implementation/personal-owner-approval-v1.md)
 
 - Add the personal credential guard (Issue #55): a separate small program that keeps the ChatGPT sign-in away from the owner's and the sender's accounts. It has one private socket where the kernel decides who may ask for what, one encrypted connection to OpenAI's fixed address for each announced call, the kept and renewed sign-in, the check that ChatGPT still offers the model, the signed 60-second proof that allows calls, the sign-in exchange, the owner's signed approval, the requests that the portal will use, and a sign-out that also ends the session at OpenAI. Nothing installs or starts it yet. [Details](docs/implementation/personal-credential-guard.md)
+
+- Add an offline library to verify and atomically store issuer revocation lists, prevent rollback after expiry or clock changes, and distinguish save failures from download failures. Add a one-run refresh command for the two OpenAI hosts, tested only with synthetic certificates and loopback. Nothing schedules it yet (Refs #55).
 
 - Evaluate the four function lookups of the runtime schema check once per query instead of once
   per `pg_proc` row. The check is unchanged. On Linux its cost had exhausted the 45-second
@@ -38,6 +46,10 @@
 
 - Adopt the owner-approved Confluxor Public License 1.0 and CLA 1.0 documents on private branches (Issue #59). Preserve valid earlier grants and third-party licences. Record manual contributor verification and remaining legal, provenance, package and public-release qualification requirements.
 
+- `local status` reports each part of a local Mac profile separately, with a stable code and a
+  next step for every problem, and the error type and code behind an unexpected failure. It only
+  reads, and it works while the portal window or another
+  local command is open. `local stop` also works while the portal window is open (Refs #52).
 - Show setup progress on the personal workspace page before engineering execution is configured
   (issue #42, first part): which steps are done, the next step, and a way to check again. The first
   project can now be created from that page instead of the CLI. Code, verification check, provider
@@ -53,6 +65,15 @@
   enforced by the Worker: the written settings approve nothing outside an isolated offline practice.
   A catalogue that also lists a provider route gets no exception. Setup leaves out files that a Build
   refuses, names a chosen one, and refuses code too large for one request. A cloned repository can be used.
+- Portal layout: form fields stay inside their fieldsets, table headings and buttons no longer break
+  inside words, and project settings open from a labelled gear button with a tooltip.
+- Portal usability: one shared pagination row, shortened identifiers with a copy icon whose confirmation
+  clears itself, icon edit actions, clearer result fields and button rows, and a ready-made sample request
+  in a practice setup so nobody types its JSON: any wording is accepted, the result is always the sample
+  change, and it can be applied to the sample copy.
+- Portal forms: the issue #42 forms show each error under its field once the field is left, own-folder files are
+  chosen from a folder tree, confirmation and result blocks have consistent spacing, and the window has a Confluxor
+  Dock icon.
 - Repair local verification: the portal browser suite signs in again against its synthetic
   server, its visual references and one locator match the current screens, and the portable
   .NET suites that declare their own sources and projects build again.

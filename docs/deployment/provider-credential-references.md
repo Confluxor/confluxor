@@ -96,15 +96,19 @@ The default transport stays fail-closed and makes no outbound list request.
 
 An installation can let the Worker answer revocation itself. This adds outbound
 HTTP traffic to the certificate issuer, so it is off until the operator selects
-it for the OAuth credential commands:
+it for the OAuth credential commands. Add `--revocation-download` as the last
+argument of `provider-login`, `provider-reauthorize`, `provider-refresh` or
+`provider-check-registered-model`:
 
 ```sh
-export CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled
+dotnet Confluxor.Worker.dll provider-login "$REGISTRATION_DIRECTORY" "$PROVIDER_ID" "$MODEL" --revocation-download
 ```
 
-The export reaches only Worker commands started from that shell. The installed
+The option applies to that command only. Setting
+`CONFLUXOR_CHATGPT_OAUTH_CRL_DOWNLOAD=enabled` in the shell selects the same
+download. Neither one reaches the installed services. The installed
 management Worker's catalogue renewal cannot be enabled this way. Without the
-setting, a refused refresh leaves its pending marker and the owner must
+option or the setting, a refused refresh leaves its pending marker and the owner must
 reauthorize.
 
 Any other value is rejected, and so is combining it with the pinned profile
