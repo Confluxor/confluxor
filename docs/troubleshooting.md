@@ -1442,3 +1442,59 @@ a corrected runtime.
 `provider-logout` prints one message for every refusal. See the
 [sign-out limits](deployment/provider-credential-references.md#signing-out-of-a-chatgpt-registration). If it reports a
 kept refresh record, treat a newer grant at the provider as possible and review the account's connected apps.
+
+## The personal ChatGPT sender does not reactivate
+
+**Symptom.** `reactivate` answers `Not reactivated.` with a reason.
+
+**Cause and resolution.** After "Wait … more minutes", wait: every permit from
+before the stop must have ended. After "Run withdraw again", an earlier
+withdrawal was not complete, or the guard was started by hand. Run `withdraw`
+again, which starts the 15 minutes anew. Never delete the file `withdrawn` by
+hand. After "Another command is still working", wait until that command has ended.
+[Emergency stop](implementation/personal-sender-emergency-stop.md)
+
+## The ChatGPT setup says that an earlier setup did not finish
+
+**Symptom.** `sender-setup install` refuses because ChatGPT is already set up,
+and `sender-setup status` says that the setup or the removal did not finish.
+
+**Cause.** The Mac or the program stopped suddenly during the work. The record
+`/Library/Confluxor/chatgpt-setup.json` stays until the last step is done.
+
+**Resolution.** Run `sudo sender-setup uninstall`, more than once if needed,
+and then install again. Do not delete the record by hand, because it names the
+accounts to remove. See [the setup](implementation/personal-sender-setup.md).
+
+## Finishing the ChatGPT setup says that the guard gave no proof
+
+**Symptom.** `sudo sender-setup finish` stops with "The guard gave no proof".
+
+**Cause.** Nobody has signed in or confirmed the sign-in, the confirmation is
+older than 30 days, or OpenAI does not offer the model to this account.
+
+**Resolution.** Run `sender-setup sign-in --key FILE` and then
+`sender-setup confirm --key FILE`, both without `sudo`, and finish again. See
+[the first sign-in](implementation/personal-sender-setup.md#the-first-sign-in).
+
+## The installed ChatGPT sender cannot reach the database
+
+**Symptom.** Every ChatGPT call fails, and PostgreSQL logs "could not accept SSL
+connection: EOF detected".
+
+**Cause.** The sender's network limit was written by a setup without the rule for
+UDP port 42 on this Mac. .NET's TLS on macOS needs that address.
+
+**Resolution.** Remove the setup and install again with the current one. Do not
+change the limit by hand, because the guard's proof and the setup compare it. See
+[the limits](implementation/personal-sender-setup.md#limits).
+
+## The ChatGPT removal does not continue
+
+**Symptom.** `sudo sender-setup uninstall` stands still, or stops because
+macOS refused a change to its accounts.
+
+**Cause.** macOS asks whether Terminal may administer the computer. The
+question can be behind another window, and macOS can ask it at every removal.
+
+**Resolution.** Choose Allow, and run the removal again if it has stopped.

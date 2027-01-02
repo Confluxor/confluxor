@@ -1,6 +1,6 @@
 # Personal credential guard
 
-Status: built and tested offline against a simulated OpenAI ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). Nothing installs or starts the guard, and no real account was used. **It cannot connect to the real OpenAI yet**, see [known limit](#known-limit-certificate-revocation). The [sender](personal-sender.md) has the code that uses it. The Worker does not ask it for proofs yet, and the portal does not use it yet. The hidden accounts it needs are still to be proven on an isolated test Mac.
+Status: built and tested offline against a simulated OpenAI ([issue #55](https://github.com/Confluxor/confluxor/issues/55)). No package installs the guard yet. The [setup program](personal-sender-setup.md) can. Its first part, with the hidden accounts and the guard's service, passed its checks as an administrator in a virtual Mac with macOS 27.3.1. It has not run on a real Mac. No real ChatGPT account was used. **It cannot connect to the real OpenAI yet**, see [known limit](#known-limit-certificate-revocation). The [sender](personal-sender.md) has the code that uses it. The Worker does not ask it for proofs yet, and the portal does not use it yet.
 
 The **guard** is a separate small program for a personal Mac. It keeps the ChatGPT sign-in, signs the short sender proof and is meant to be the sender's only way out to OpenAI. Its code is in `src/Confluxor.CredentialGuard`. It does not load the Worker or its database client. It compiles two existing source files for the private file checks, and the [proof format](personal-sender-proof-v1.md) that the Worker and the sender also use.
 
@@ -189,7 +189,7 @@ The guard signs only when ChatGPT confirmed the model, the owner's confirmation 
 
 **The key** and the counter are in their own private folder: `proof-key`, `proof-key.pub` and `proof-sequence`. The first start makes them. The installer must give the public key to the Worker and the sender in a file that the owner's account cannot change. Each number is on the disk before its proof leaves the guard. After a sudden power loss, the Mac's disk may still lose the last write, because the shared storage code uses `fsync` and not `F_FULLFSYNC`. A number could then be used twice. As after restoring an old copy, the Worker and the sender must be restarted. If one of the files is damaged or does not match, the guard does not start. If `proof-key` is lost, the guard makes a new key, which nobody trusts until the installer pins it.
 
-**Still open:** the Worker and the sender must also know the account hash from such a file. It is not known before the first sign-in, so the installer needs a step after it, also after a change of account.
+**The account hash** is not known before the first sign-in. So the Worker and the sender get it from the route file that [`sender-setup finish`](personal-sender-setup.md#the-first-sign-in) writes after it. A change of account needs a new setup.
 
 ## Starting
 
@@ -201,6 +201,8 @@ The guard signs only when ChatGPT confirmed the model, the owner's confirmation 
 | `ownerApprovalKey` | The public key of the owner's helper: the uncompressed P-256 point of 65 bytes as base64url |
 | `proofKeyDirectory` | The private folder of the proof key |
 | `proof` | What the installer fixes for the proof: `deployment`, `provider`, `model`, `routeSha256`, `destination`, `senderDirectory`, `tlsHelperFile`, `networkLimitFile` and optionally `profile` |
+
+The same program has the administrator's [emergency stop](personal-sender-emergency-stop.md), `withdraw` and `reactivate`.
 
 `revocationListDirectory` is optional and off by default. It is the full path of the folder with the [revocation lists](#known-limit-certificate-revocation), and needs the four. The guard refuses to start when the folder is missing, is a link, or lets its group or others write. It does not check the owner yet, so the installer must give the folder to root or to the program that stores the lists. The lists may come later.
 
