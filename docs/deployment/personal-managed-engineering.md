@@ -304,9 +304,12 @@ one step. It runs as the owner:
 
 `enable-provider-sign-in` adds only the same two grants, activates them and
 prints the activation ID. Without a declaration it creates one that holds only
-these two. It refuses a declaration that has other changes nobody activated.
+these two. It refuses a declaration that has changes nobody activated. That
+includes a finished `prepare-provider-sign-in`: complete that with `activate`.
 Running it again changes nothing, and after an interruption it finishes the
-step that was started. The command itself asks nobody: the caller must ask.
+step that was started. While another process uses the declaration it exits with
+code 2, so run one at a time and retry. The command itself asks nobody, and the
+first run fixes the owner: the caller must ask and pass the right owner ID.
 
 ### Closed pre-submit selection
 

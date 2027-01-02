@@ -236,6 +236,13 @@ try
     Check(Enable(fresh, installation).Code == 2, "One step refuses a changed declaration without the approved one");
     File.WriteAllBytes(kept2 + ".approved", Declared(reads, InstallationManagementApi.Audit));
     File.SetUnixFileMode(kept2 + ".approved", UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    // The declaration is exactly the kept one with the two grants, so only the kept file's own approval can refuse it.
+    var unasked = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "g"), Private).FullName, "grants.json");
+    File.WriteAllBytes(unasked, Declared(reads, InstallationManagementApi.Audit));
+    File.SetUnixFileMode(unasked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    InstallationGrantActivation.Activate(unasked, installation, InstallationGrantActivation.First, Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(unasked))));
+    Check(Prepare(unasked, installation).Code == 0, "The unapproved change is prepared");
+    Put(File.ReadAllBytes(unasked));
     Check(Enable(fresh, installation).Code == 2 && ActiveId() == olderId, "One step refuses a kept declaration that was never approved");
     File.WriteAllBytes(kept2 + ".approved", older);
     Put(Declared([.. both, reads, InstallationManagementApi.Audit]));
@@ -243,6 +250,12 @@ try
     Put(extended);
     Check(Enable(fresh, installation).Code == 0 && Held().Length == 3 && !File.Exists(kept2 + ".approved"),
         "One step finishes an interrupted change");
+    // As after a stop while the approved declaration was being kept
+    File.Copy(kept2 + ".receipt", fresh + ".active", true);
+    Put(older);
+    File.WriteAllBytes(kept2 + ".approved", older[..10]);
+    Check(Enable(fresh, installation).Code == 0 && Held().Length == 3 && !File.Exists(kept2 + ".approved"),
+        "One step replaces a partly kept declaration");
     using (InstallationGrantActivation.Hold(fresh, writer: false))
         Check(Enable(fresh, installation).Code == 2, "One step waits for nobody while the declaration is in use");
     Check(new[] { new[] { "enable-provider-sign-in" }, ["enable-provider-sign-in", fresh], ["enable-provider-sign-in", fresh, "owner"],
