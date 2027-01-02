@@ -424,6 +424,32 @@ class MergeWindowTests(unittest.TestCase):
             self.assertTrue(all(item["external_id"] == gate.check_id(RID, 7, self.snapshot)
                                 for item in checks if "head_sha" in item))
 
+    def test_merge_transition_retires_pass_before_confirmation(self):
+        def transition():
+            self.current.update(mergeable=None, merge_commit_sha=None)
+
+        def confirmed(*args):
+            self.assertEqual(self.writes, ["success", "failure"])
+            return True
+
+        with patch.object(gate, "merged_after_transition", side_effect=confirmed, create=True) as check:
+            self.monitor(transition)
+            check.assert_called_once()
+        self.assertEqual(self.writes, ["success", "failure"])
+        self.current = pull()
+        self.writes.clear()
+        with patch.object(gate, "merged_after_transition", return_value=False, create=True), self.assertRaises(ValueError):
+            self.monitor(transition)
+        self.assertEqual(self.writes, ["success", "failure"])
+
+    def test_transition_confirmation_is_bound_to_the_merged_pr(self):
+        merged = dict(pull(), state="closed", merged=True)
+        for changes, expected in [({}, True), ({"merged": False}, False), ({"state": "open"}, False),
+                                  ({"id": 112}, False), ({"head": {"sha": BASE}}, False),
+                                  ({"base": pull("main")["base"]}, False)]:
+            with patch.object(gate, "api", return_value=dict(merged, **changes)):
+                self.assertIs(gate.merged_after_transition(REPO, RID, 7, "r", self.snapshot), expected)
+
     def test_reader_failure_closes_window(self):
         with self.assertRaises(gate.URLError):
             self.monitor(lambda: (_ for _ in ()).throw(gate.URLError("offline")))
