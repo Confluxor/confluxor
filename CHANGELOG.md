@@ -1,5 +1,9 @@
 # Changelog
 
+- Filter portal issuer scope mappings to each session or owner registration's required scopes, including the separate governance exception scope. Enforce the 16,384-byte serialized UTF-8 response limit for session and owner registrations. Add backend boundary and large-map coverage plus frontend registration-size and filtered-map checks.
+
+- Add optional per-issuer provider-to-Confluxor scope mapping in the Worker identity adapter. Exact mapped scopes are authorized after existing token verification; unmapped scopes are dropped. Console registrations retain provider scope names and are checked against the issuer map at startup. Auth0 configurations without a map retain pass-through behavior. Backend fixture checks pass. The portal applies the same map to its identity and owner scope checks. Portal unit tests pass. Normal sign-in and workspace access were tested on a live Cognito tenant in a build combined with the #85 sign-in changes, before the portal change. Owner sign-in and installation administration have not been tested live. The full repository regression has not been run locally.
+
 - The personal ChatGPT sender under its own account can start inside the network limit that the installer will give it (Issue #55). Its check for links in the paths of its HTTPS library and certificate lists asked .NET for file attributes. .NET then asked macOS for the account's groups, which the limit refuses, and the sender ended. The check now asks only whether an entry is a link, and refuses the same paths as before. A test in a virtual Mac found this. [Details](docs/implementation/personal-sender.md)
 
 - The personal ChatGPT sender under its own account starts again after a power failure or a crash (Issue #55). It removes its own leftover socket, but only while it holds a lock on its private folder and when nothing answers there. The other senders behave as before. [Details](docs/implementation/personal-sender.md)
