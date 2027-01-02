@@ -100,7 +100,7 @@ def plan(reference):
                          and journey not in {*native.NATIVE_DATABASE, native.STAGE_CONTRACT})
             if qualified:
                 group = "qualified"
-            elif file in (native.INGRESS_WINDOW, native.OWNER_APPROVAL):
+            elif suite.name == "v08-at09-native" or file in (native.INGRESS_WINDOW, native.OWNER_APPROVAL):
                 group = "mac"
             elif file.startswith(("tests/independent/governance/", "governance/tests/")):
                 group = "governance"

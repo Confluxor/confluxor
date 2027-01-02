@@ -38,6 +38,7 @@ APPROVED = {
                                     "test_at07_cross_project_repository_isolation")),
     "v08-execution-boundary": ("ExecutionBoundary", ("test_at08_parallel_authors_and_protected_regression",
                                                     "test_at10_unauthorized_effect_denials")),
+    "v08-at09-native": ("GuardedDelivery", ("test_at09_guarded_delivery",)),
     "v08-recovery": ("Recovery", ("test_at09_interruption_matrix", "test_at11_restore_and_operations")),
     "v08-registration-contract": ("RegistrationContract", ("test_exact_v08_registration_preserves_prior_inventory",)),
 }
@@ -84,7 +85,7 @@ class RegistrationContract(unittest.TestCase):
         historical = list(current.inventory())
         default = list(current.reference_inventory())
         retained = list(current.retained_v07_inventory())
-        self.assertEqual((256, 266, 268), (len(historical), len(default), len(default) + len(retained)))
+        self.assertEqual((256, 267, 269), (len(historical), len(default), len(default) + len(retained)))
         self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING},
                          {s.name for s in historical} - {s.name for s in old_inventory})
         self.assertEqual({V09_ARCHIVE_SUITE, STAGED_INSTALL, TRUSTED_GATE, SCOPE_MAPPING, *LATER_REFERENCE},
@@ -148,6 +149,11 @@ class RegistrationContract(unittest.TestCase):
                 self.assertEqual([sys.executable, "-I", "-B", "scripts/platform/v06-focused-suite.py", FIXTURES,
                                   filename, selector], suite.command)
                 self.assertEqual(len(bodies), suite.expected_test_bodies)
+                if suite_id == "v08-at09-native":
+                    self.assertEqual(("local integration", False, "", "", "test bodies", ("dotnet",)),
+                                     (suite.kind, suite.postgres, suite.prerequisite, suite.withdrawal, suite.unit, suite.tools))
+                    self.assertFalse(current.uses_browser(suite))
+                    continue
                 self.assertEqual(("offline" if contract else "local integration", not contract, "", "", "test bodies"),
                                  (suite.kind, suite.postgres, suite.prerequisite, suite.withdrawal, suite.unit))
                 tools = ("git",) if contract else ("dotnet", "git", "openssl", "docker")

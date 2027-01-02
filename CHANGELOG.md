@@ -1,5 +1,7 @@
 # Changelog
 
+- Require the native AT09 assertion on Apple Silicon and retain Intel diagnostics on the nightly schedule (#7).
+
 - Add a `--revocation-download` option to `provider-login`, `provider-reauthorize`, `provider-refresh` and `provider-check-registered-model`, so that a shell sign-in can read the issuer's revocation lists without an exported setting (Refs #46). Without the option or the setting, nothing changes. Tested with synthetic certificates and credentials only.
 
 - Filter portal issuer scope mappings to each session or owner registration's required scopes, including the separate governance exception scope. Enforce the 16,384-byte serialized UTF-8 response limit for session and owner registrations. Add backend boundary and large-map coverage plus frontend registration-size and filtered-map checks.
