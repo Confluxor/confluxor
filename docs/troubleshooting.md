@@ -2,6 +2,29 @@
 
 For current Build configuration, review findings, bounded revision and recovery semantics, see [current Build lifecycle](architecture/build-lifecycle-current.md). A GitHub repository transfer can invalidate exact pinned repository names and branch policies even if a legacy URL redirects. Verify the numeric repository ID, the canonical `Confluxor/confluxor` name, selected branch/commit, enrolled identity and independently approved source/publication selection; do not bypass signature, source revision or credential checks. Private checkpoint and governance commands still contain historical identifiers and require a separately authorized tooling migration.
 
+## Codex adapter tests fail with `Codex app-server exited` or `AuthenticationUnavailable` on macOS
+
+Cause: .NET is installed outside `/usr/local/share/dotnet`, for example by Homebrew. The test
+fixtures start the test executable with an empty environment, so `DOTNET_ROOT` is lost and the
+executable exits with code 131 before running.
+
+Remedy: use the official .NET installer, or check the suite as a self-contained build:
+
+```sh
+dotnet publish tests/Confluxor.Providers.Codex.Tests/Confluxor.Providers.Codex.Tests.csproj -r osx-arm64 --self-contained true -c Debug -o /private/tmp/codex-tests
+/private/tmp/codex-tests/Confluxor.Providers.Codex.Tests
+```
+
+## Practice setup reports `The check command failed`
+
+The portal keeps what was entered and shows the end of the command's output. The command is
+tried under the same limits as a Build: a copy of the captured files only, no network, an
+unprivileged user, a read-only system and 30 seconds. A command that writes outside the
+working directory, needs the network, or needs tools missing from the image fails here.
+
+Remedy: use a command that only reads and writes inside the working directory, or name a
+container image that already holds the tools. Nothing was written to the chosen folder.
+
 ## `candidate approve` answers `interactive-approval-required`
 
 A one-shot command never offers the approval prompt. Open the interactive shell with
@@ -65,6 +88,17 @@ without a dispatch, then call `POST …/continue/recovery` without `uncertain`, 
 that attempt. See [Continuing a run whose grant lapsed between
 stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 To avoid the trigger, do not start a manual synchronization while a stage is being sent.
+
+## A Build request is refused because the issue text is too long
+
+The CLI reports `issue-text-too-long`, and the portal shows the same explanation. Cause:
+the imported issue's description is over 8,192 UTF-8 bytes. Accented letters and emoji use
+more than one byte each.
+The API answers 409 with `InputLimitExceeded`. No run was created and nothing was sent.
+
+Remedy: shorten the issue or split it into smaller issues, synchronize the source, then
+request the Build again with the new task revision. Repeating the same request cannot succeed.
+A request from the GitHub label trigger is refused too, with a 409 that does not name the length.
 
 ## A Build run is Blocked with InputLimitExceeded
 
@@ -361,7 +395,7 @@ transport returned a response for validation. Use the authenticated
 terminal outcome and usage for reconciliation. If those are unavailable,
 preserve the original permit and reservations.
 
-For a Sign in with ChatGPT failure, capture the reported stage and numeric HTTP status if present. Callback wait, callback validation, token exchange, signing keys, identity validation, granted permissions and credential persistence are distinct failure stages. Do not copy callback URLs or provider payloads into support evidence. If dynamic registration may already have succeeded remotely, recover the issued client in the intended account before opening another consent flow. An absent local credential file alone cannot clear that condition. If the current Worker retained an issued-client checkpoint, use the original private directory and host for separately authorized reauthorization. The Worker will reuse that client and will require freshly validated identity and consent before activating it. For a verified TLS failure, preserve trust settings and investigate certificate chain and revocation status before another consent attempt. On a deployment where the platform cannot establish revocation for a CRL-only issuer, the optional pinned native OAuth profile verifies a current CRL for each certificate in the applicable chain. [Native OAuth trust configuration](deployment/provider-credential-references.md#chatgpt-oauth-certificate-revocation)
+For a Sign in with ChatGPT failure, capture the reported stage and numeric HTTP status if present. Callback wait, callback validation, token exchange, signing keys, identity validation, granted permissions and credential persistence are distinct failure stages. Do not copy callback URLs or provider payloads into support evidence. If dynamic registration may already have succeeded remotely, recover the issued client in the intended account before opening another consent flow. An absent local credential file alone cannot clear that condition. If the current Worker retained an issued-client checkpoint, use the original private directory and host for separately authorized reauthorization. The Worker will reuse that client and will require freshly validated identity and consent before activating it. For a verified TLS failure, preserve trust settings and investigate certificate chain and revocation status before another consent attempt. Where the platform cannot establish revocation for a CRL-only issuer, the operator can add `--revocation-download` as the last argument of the command so that the Worker reads the issuer's current lists itself. With it enabled, check that this computer can reach the list addresses named in the server and intermediate certificates over HTTP port 80. The optional pinned native OAuth profile verifies a current CRL for each certificate in the applicable chain. [Native OAuth trust configuration](deployment/provider-credential-references.md#chatgpt-oauth-certificate-revocation)
 
 If a reconciled workspace receipt returns HTTP 200 but completed handoff evidence is missing, correlate the read with its durable uncertainty record and recipient authorization under the same request. PostgreSQL finalization uses the configured operation timeout after a successful body handoff. For an installed publication timeout, identify whether the manifest GET or publication POST was waiting before making an effect retry decision. [Workspace response evidence](verification/v06-residual-closure.md#completed-workspace-response-evidence)
 
@@ -473,6 +507,33 @@ cancellation answers Not Found. The current Host then accepts the cancelled run
 during the rebind; Hosts before the unresolved-request correction did not. A run
 whose job is still Queued still refuses, as does any other live or holding
 stage or any unrelated unsettled operation.
+
+### Local status codes
+
+`local status` (option 3 in Local Setup) lists each part of the selected profile. It changes
+nothing. Exit 0 means the profile is ready or cleanly stopped. Exit 2 means at least one part
+has a problem. Every problem has a code in brackets and a `Next:` line. If an unexpected error is
+behind the problem, a `Cause:` line gives its type and a code, for example
+`SocketException, ConnectionRefused`. It never shows the error message, which can hold paths. Copy
+this line into a bug report.
+
+| Code | Meaning |
+| --- | --- |
+| `PROFILE_NOT_FOUND`, `PROFILE_MISMATCH`, `PROFILE_MARKER_UNREADABLE`, `PROFILE_PERMISSIONS` | The selected profile is absent, belongs to another name or is not private. Nothing else is read. |
+| `CONFIGURATION_INCOMPLETE`, `CONFIGURATION_INVALID` | Preparation did not finish, or the settings are damaged. |
+| `FILES_MISSING`, `FILES_PERMISSIONS`, `RUNTIME_MISSING` | A named private file or the installed Worker is unavailable. |
+| `TLS_FILE_MISSING`, `TLS_FILE_PERMISSIONS`, `TLS_INVALID`, `TLS_EXPIRED` | The loopback certificate files cannot be used. |
+| `SESSION_UNAVAILABLE` | launchd cannot be read without a desktop session, so services are unknown. |
+| `POSTGRESQL_NOT_RUNNING`, `POSTGRESQL_CHECK_FAILED`, `POSTGRESQL_UNVERIFIED`, `POSTGRESQL_FOREIGN` | The database is down, refuses the runtime check or cannot be matched to this profile. |
+| `POSTGRESQL_STALE_PID`, `POSTGRESQL_LINGERING` | PostgreSQL ended without cleaning up, or runs outside launchd. Follow the printed `pg_ctl` command. |
+| `WORKER_NOT_RUNNING`, `WORKER_MISSING`, `WORKER_FOREIGN`, `WORKER_STATE_UNREADABLE` | The Worker job is down, absent, from another location or cannot be checked. |
+| `WORKER_LINGERING` | A process still holds the Worker state after its launchd job disappeared. Identify it before asking it to quit. |
+| `SENDER_NOT_RUNNING`, `SENDER_WITHOUT_WORKER`, `SENDER_FOREIGN` | A personal sender job needs attention. |
+| `HTTPS_UNREACHABLE`, `HTTPS_NOT_READY`, `HTTPS_UNTRUSTED` | The port is closed, the Worker is not ready or another certificate answers. |
+| `SERVICE_SETTINGS_UNREADABLE` | The settings of the running Worker cannot be read. |
+
+Engineering eligibility shows only whether admission and dispatch are open. It does not check
+providers or funding.
 
 ## Onboarding
 
@@ -1401,3 +1462,8 @@ an integrity fault. Older runtimes could block the run permanently. Inspect
 the run's `engineering_runs` state and its governance events before deploying
 a corrected runtime.
 
+## ChatGPT local sign-out reports a refusal or a kept refresh record
+
+`provider-logout` prints one message for every refusal. See the
+[sign-out limits](deployment/provider-credential-references.md#signing-out-of-a-chatgpt-registration). If it reports a
+kept refresh record, treat a newer grant at the provider as possible and review the account's connected apps.

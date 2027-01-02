@@ -100,7 +100,7 @@ def plan(reference):
                          and journey not in {*native.NATIVE_DATABASE, native.STAGE_CONTRACT})
             if qualified:
                 group = "qualified"
-            elif file == native.INGRESS_WINDOW:
+            elif file in (native.INGRESS_WINDOW, native.OWNER_APPROVAL):
                 group = "mac"
             elif file.startswith(("tests/independent/governance/", "governance/tests/")):
                 group = "governance"
@@ -214,9 +214,12 @@ def main():
     applicable = sorted((suite for group, suite in plan(reference) if group == args.group), key=lambda s: s.name)
     if args.group == "governance":
         # Exercise the signed release boundary with disposable evidence, never pilot data.
-        guard, = (s for s in reference.cumulative_inventory()
-                  if s.name == "v11-authenticated-acceptance-guard")
+        cumulative = reference.cumulative_inventory()
+        guard, = (s for s in cumulative if s.name == "v11-authenticated-acceptance-guard")
         applicable.append(guard)
+        # Lightweight pull request regression for the local ChatGPT sign-out.
+        logout, = (s for s in cumulative if s.name == "v1-45-provider-logout")
+        applicable.append(logout)
     if args.group == "offline":
         # Keep the four slowest fixtures on different runners. All remaining
         # selectors retain deterministic round-robin coverage.

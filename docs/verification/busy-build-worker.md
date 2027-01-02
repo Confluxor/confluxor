@@ -42,6 +42,31 @@ one method, and the earlier reply without a waiting state. Each of the three gro
 - Stock Build with its own contained check: it does not wait.
 - Scheduled Build: it does not wait.
 
+### After merging `dev` on 2 January 2027
+
+`dev` at `41fd15c4` was merged into `51c6ede5`. Only `CHANGELOG.md` and `ROADMAP.md` had conflicts, and
+both sides were kept. The 37 checks are now registered as `v08-busy-build-worker`, as the owner approved
+on 31 December 2026. Same machine and SDK as above, offline only.
+
+| Check | Result |
+| --- | --- |
+| `scripts/v1_additive.py v08-busy-build-worker` | 37 passed, 0 failed, 0 skipped |
+| `scripts/v1_additive.py v1-007-model-json-fence` | 19 passed, 0 failed, 0 skipped |
+| `Confluxor.Workflows.Tests` | Passed, 118 s |
+| V08 registration, integrity, development profile, regression runner, verification receipts, trusted gate targets | 1, 32, 9, 16, 18 and 39 passed |
+| `governance/development.py check --base 41fd15c4 --worktree` | Exit 0, no immutable violations. Protected changes: the registry and the three files of the new test |
+| `governance/architecture.py src/Confluxor.Core/Confluxor.Core.csproj` | Exit 0 |
+| `Confluxor.slnx` | Exit 0, 15 projects, 6 warnings, 0 errors |
+
+The new test and `Confluxor.Workflows.Tests` first ran from a slow disk and stopped at their time limits
+(`OperationCanceledException` and `TaskCanceledException`). The same binaries passed from a memory-backed
+folder, the new test in 66 s. The registered run was then repeated from a memory-backed copy of the tree.
+
+AT08, AT10 and the other live tests were not repeated after this merge.
+
+On macOS, a contributor ran `51c6ede5` on an Apple M4 Pro, before this merge: 37 passed, and AT09 passed in
+242.8 s. A reviewer also ran the new test (37 passed) and AT10 on a Mac at `51c6ede5`.
+
 ### Live tests
 
 | Test | Result |
@@ -90,5 +115,5 @@ runs on each side.
 - A check that is already running for a Build without stages cannot be cancelled.
 - The run list shows a single-author Build as `Completed` while its checks wait, because its job is the author.
 - An imported Build that waits longer than its start window still stops with `ExecutionDeadlineExceeded`.
-- macOS, Windows, imported GitHub issues, `remote-git` Builds and real model providers were not run.
+- Windows, imported GitHub issues, `remote-git` Builds and real model providers were not run. macOS ran only before the merge of 2 January 2027.
 - By reading: a `remote-git` Build with a single author whose check is interrupted by a Worker stop is retried, but the engine refuses the same attempt again. This is unchanged from `dev`.

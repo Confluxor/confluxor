@@ -117,10 +117,11 @@ public sealed record SourceProposalReview(string Disposition, IReadOnlyList<Sour
     private static SourceProposalReview? Parse(string response, string policy, string diff,
         IReadOnlyCollection<string> changedPaths, string? report, int maximumBytes = 16384, bool detailed = false)
     {
-        if (Encoding.UTF8.GetByteCount(response) > maximumBytes) return null;
+        if (Encoding.UTF8.GetByteCount(response) > maximumBytes ||
+            !ModelJsonResponse.TryNormalize(response, out var normalized)) return null;
         try
         {
-            using var doc = JsonDocument.Parse(response, new() { MaxDepth = 4, AllowDuplicateProperties = false });
+            using var doc = JsonDocument.Parse(normalized, new() { MaxDepth = 4, AllowDuplicateProperties = false });
             var root = doc.RootElement;
             var expected = report is null
                 ? new[] { "version", "policy", "diff", "disposition", "findings" }

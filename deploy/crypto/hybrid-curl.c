@@ -2,7 +2,9 @@
 #if defined(_WIN32)
 #include <winsock2.h>
 #else
+#include <fcntl.h>
 #include <sys/socket.h>
+#include <unistd.h>
 #endif
 #include <curl/curl.h>
 #include <openssl/ssl.h>
@@ -99,6 +101,35 @@ static int check_cancel(void *state, curl_off_t a, curl_off_t b, curl_off_t c, c
 #define FIXED_TRANSFER_MS 300000L
 #define MAXIMUM_TRANSFER_SECONDS 900
 
+/* Our own copy of a socket that the caller connected before the transfer. The address is only a stand-in from the range reserved for
+ * documentation (RFC 5737): it keeps libcurl from looking the name up, and nothing ever connects to it. */
+#define CONNECTED_ORIGIN "https://api.openai.com/"
+#define CONNECTED_ADDRESS "api.openai.com:443:192.0.2.1"
+
+struct connected_socket {
+    curl_socket_t socket;
+    int handed_over;
+};
+
+/* libcurl closes a socket that it received here. Its number may then belong to another file, so it is given only once. */
+static curl_socket_t hand_over_socket(void *state, curlsocktype purpose, struct curl_sockaddr *address)
+{
+    (void)address;
+    struct connected_socket *connected = state;
+    if (purpose != CURLSOCKTYPE_IPCXN || connected->handed_over)
+        return CURL_SOCKET_BAD;
+    connected->handed_over = 1;
+    return connected->socket;
+}
+
+static int already_connected(void *state, curl_socket_t socket, curlsocktype purpose)
+{
+    (void)state;
+    (void)socket;
+    (void)purpose;
+    return CURL_SOCKOPT_ALREADY_CONNECTED;
+}
+
 struct revocation_bundle {
     const unsigned char *pem;
     int length;
@@ -141,7 +172,7 @@ static CURLcode require_revocation(CURL *easy, void *context, void *data)
 static int transfer_request(const char *url, const char *method, char *headers,
     const unsigned char *body, int body_length, const unsigned char *root, int root_length,
     const unsigned char *pin, const struct revocation_bundle *revocation, long transfer_ms,
-    receive_fn receive, cancel_fn cancel, int *status)
+    struct connected_socket *connected, receive_fn receive, cancel_fn cancel, int *status)
 {
     if (getenv("SSLKEYLOGFILE"))
         return CURLE_SSL_CONNECT_ERROR;
@@ -151,6 +182,7 @@ static int transfer_request(const char *url, const char *method, char *headers,
     struct transfer transfer = { easy, pin, receive, cancel, 0 };
     struct curl_blob ca = { (void *)root, (size_t)root_length, CURL_BLOB_NOCOPY };
     struct curl_slist *list = NULL;
+    struct curl_slist *address = NULL;
     CURLcode result;
     char *line = headers;
     while (*line) {
@@ -181,6 +213,17 @@ static int transfer_request(const char *url, const char *method, char *headers,
     if (revocation) {
         SET(CURLOPT_SSL_CTX_FUNCTION, require_revocation);
         SET(CURLOPT_SSL_CTX_DATA, (void *)revocation);
+    }
+    if (connected) {
+        address = curl_slist_append(NULL, CONNECTED_ADDRESS);
+        if (!address) {
+            result = CURLE_OUT_OF_MEMORY;
+            goto done;
+        }
+        SET(CURLOPT_RESOLVE, address);
+        SET(CURLOPT_OPENSOCKETFUNCTION, hand_over_socket);
+        SET(CURLOPT_OPENSOCKETDATA, connected);
+        SET(CURLOPT_SOCKOPTFUNCTION, already_connected);
     }
     SET(CURLOPT_SSL_SESSIONID_CACHE, 0L);
     SET(CURLOPT_FRESH_CONNECT, 1L);
@@ -220,6 +263,7 @@ static int transfer_request(const char *url, const char *method, char *headers,
 done:
     curl_easy_cleanup(easy);
     curl_slist_free_all(list);
+    curl_slist_free_all(address);
     return result;
 }
 #undef SET
@@ -229,7 +273,7 @@ EXPORT int ox_curl_transfer(const char *url, const char *method, char *headers,
     const unsigned char *pin, receive_fn receive, cancel_fn cancel, int *status)
 {
     return transfer_request(url, method, headers, body, body_length, root, root_length, pin,
-        NULL, FIXED_TRANSFER_MS, receive, cancel, status);
+        NULL, FIXED_TRANSFER_MS, NULL, receive, cancel, status);
 }
 
 EXPORT int ox_curl_transfer_revocation_v1(const char *url, const char *method, char *headers,
@@ -241,7 +285,7 @@ EXPORT int ox_curl_transfer_revocation_v1(const char *url, const char *method, c
         return CURLE_SSL_CRL_BADFILE;
     struct revocation_bundle bundle = { crls, crl_length };
     return transfer_request(url, method, headers, body, body_length, root, root_length, pin,
-        &bundle, FIXED_TRANSFER_MS, receive, cancel, status);
+        &bundle, FIXED_TRANSFER_MS, NULL, receive, cancel, status);
 }
 
 /* The version 1 revocation transfer with an explicit whole-transfer bound in seconds. The bound is
@@ -257,8 +301,61 @@ EXPORT int ox_curl_transfer_revocation_v2(const char *url, const char *method, c
         return CURLE_SSL_CRL_BADFILE;
     struct revocation_bundle bundle = { crls, crl_length };
     return transfer_request(url, method, headers, body, body_length, root, root_length, pin,
-        &bundle, (long)transfer_seconds * 1000L, receive, cancel, status);
+        &bundle, (long)transfer_seconds * 1000L, NULL, receive, cancel, status);
 }
+
+#if !defined(_WIN32)
+static CURLcode check_connected(int socket)
+{
+    int type = 0;
+    socklen_t length = sizeof(type);
+    struct sockaddr_storage address;
+    if (socket < 0 || getsockopt(socket, SOL_SOCKET, SO_TYPE, &type, &length) || type != SOCK_STREAM)
+        return CURLE_BAD_FUNCTION_ARGUMENT;
+    length = sizeof(address);
+    if (getsockname(socket, (struct sockaddr *)&address, &length) || address.ss_family != AF_UNIX)
+        return CURLE_BAD_FUNCTION_ARGUMENT;
+    length = sizeof(address);
+    if (getpeername(socket, (struct sockaddr *)&address, &length))
+        return CURLE_COULDNT_CONNECT;
+    return CURLE_OK;
+}
+
+/* The version 2 revocation transfer over a private Unix stream socket that the caller has already connected. The TLS and
+ * certificate rules are the same. The destination name is fixed, no name is looked up and no other connection is opened.
+ *
+ * The caller keeps its socket and closes it afterwards as usual. This function works on its own copy, which programs
+ * started meanwhile cannot inherit, and closes that copy before it returns. Whatever the result, it also ends the
+ * connection itself, so the other side sees the end without waiting for the caller. A number that is not a connected
+ * private stream socket is refused and left alone. */
+EXPORT int ox_curl_transfer_connected_v1(int socket, const char *url, const char *method, char *headers,
+    const unsigned char *body, int body_length, const unsigned char *root, int root_length,
+    const unsigned char *pin, const unsigned char *crls, int crl_length, int transfer_seconds,
+    receive_fn receive, cancel_fn cancel, int *status)
+{
+    int result = check_connected(socket);
+    if (result != CURLE_OK)
+        return result;
+    struct connected_socket connected = { CURL_SOCKET_BAD, 0 };
+    struct revocation_bundle bundle = { crls, crl_length };
+    /* Without a body, body_length is negative. libcurl would read a missing body from standard input. */
+    if (!url || strncmp(url, CONNECTED_ORIGIN, sizeof(CONNECTED_ORIGIN) - 1) || !method || !headers ||
+        (!body && body_length > 0) || !receive || !cancel || !status ||
+        transfer_seconds < 1 || transfer_seconds > MAXIMUM_TRANSFER_SECONDS)
+        result = CURLE_BAD_FUNCTION_ARGUMENT;
+    else if (!root || root_length <= 0 || !crls || crl_length <= 0 || crl_length > 8 * 1024 * 1024)
+        result = CURLE_SSL_CRL_BADFILE;
+    else if ((connected.socket = fcntl(socket, F_DUPFD_CLOEXEC, 0)) < 0)
+        result = CURLE_COULDNT_CONNECT;
+    else
+        result = transfer_request(url, method, headers, body, body_length, root, root_length, pin,
+            &bundle, (long)transfer_seconds * 1000L, &connected, receive, cancel, status);
+    if (connected.socket >= 0 && !connected.handed_over)
+        close(connected.socket);
+    shutdown(socket, SHUT_RDWR);
+    return result;
+}
+#endif
 
 /* Separate ABI for a guarded, bodyless connector request. The caller owns
  * HTTP framing and retains this exact authenticated connection until close. */

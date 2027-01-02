@@ -1,11 +1,13 @@
 export const articles = {
   "getting-started": [
     {
-      title: "Choose your deployment",
+      title: "Start with a local check",
       paragraphs: [
-        "For individual use, start with CLI and configuration. For browser access, the optional portal adds Admin and User modes. Team deployments use the same runtime with workspace membership, role grants and shared management APIs.",
+        "Validate your checkout without a database, account or model call. If you have an approved Mac installation, you can also rehearse a Build with sample files. For browser access, the optional portal adds Admin and User modes. Team deployments use the same runtime with workspace membership, role grants and shared management APIs.",
       ],
       links: [
+        ["Configure Confluxor locally", "installation/#local"],
+        ["Cloud configuration · Coming soon", "installation/#cloud"],
         ["Compare deployment topologies", "architecture/#deployments"],
         ["Explore the optional portal", "portal/"],
       ],
@@ -41,6 +43,8 @@ export const articles = {
         "Select a typed configuration profile and enable the provider registrations you intend to use. Reference portable profiles start with inference disabled. Configure PostgreSQL separately for durable workspace workflows, with purpose-scoped roles and verified TLS for remote connections.",
       ],
       links: [
+        ["Step-by-step local configuration", "installation/#local"],
+        ["Cloud configuration · Coming soon", "installation/#cloud"],
         ["Core and persistence", "architecture/"],
         ["Installation channel status", "installation/#channels"],
       ],
@@ -161,7 +165,7 @@ export const articles = {
       title: "Engineering contributions",
       paragraphs: [
         "Keep provider and platform specifics behind adapters. Document changes to behaviour and include regression coverage where it is needed.",
-        "Review candidate changes for private data. Project contributors with repository access use the private security reporting process.",
+        "Use an issue branch and open a pull request against the agreed target. Declare AI use and third-party material. Follow CONTRIBUTING.md for agreement and review requirements. Use SECURITY.md to report vulnerabilities privately.",
       ],
       claims: ["license", "architecture"],
     },

@@ -76,7 +76,8 @@ class PublicPage(HTMLParser):
         if tag == "a":
             href = attrs.get("href", "")
             url = urlsplit(href)
-            require(not url.scheme and not url.netloc and not href.startswith("//")
+            local = not url.scheme and not url.netloc and not href.startswith("//")
+            require((local or href == "https://github.com/Confluxor/confluxor")
                     and "download" not in attrs and self.resource is None,
                     "Unapproved public resource link")
         if self.resource:
@@ -88,8 +89,9 @@ class PublicPage(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "li" and self.resource:
-            require(" ".join(" ".join(self.label).split()).endswith("Coming Soon"),
-                    "Missing unavailable resource state")
+            expected = "Available" if self.resource in {"source", "contributing"} else "Coming Soon"
+            require(" ".join(" ".join(self.label).split()).endswith(expected),
+                    "Incorrect resource availability")
             self.resources.add(self.resource)
             self.resource = None
 
@@ -122,7 +124,7 @@ def manifest(revision, files):
         advertised.update(page.resources)
     require({"source", "downloads", "installation", "homebrew", "packages", "containers",
              "contributing", "artifacts", "documentation", "screenshots"} <= advertised,
-            "Missing Coming Soon resource")
+            "Missing resource availability")
     require(b"public pre-launch" in files["index.html"].lower(), "Expected public pre-launch build")
     return {"schema": 1, "revision": revision, "mode": MODE, "origin": f"https://{DOMAIN}",
             "files": {key: {"sha256": sha(data), "bytes": len(data), **metadata(key)}
