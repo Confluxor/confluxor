@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { ApiError, digest, id, query, record, rows, runPath, sameId, uuid, version, type Decoder, type Row } from '../api';
 import { useAction, useRead, useScope, useWorkspace } from '../session';
-import { Confirm, Facts, Feedback, Refresh } from '../ui';
+import { Confirm, Facts, Feedback, Refresh, Field } from '../ui';
 import { CandidateReview } from './engineering-review';
 
 type Imported = { task: string; revision: string; remoteBuildEligible?: boolean };
@@ -162,7 +162,7 @@ function IntentBuild({ path, intent, source, remote, imported }: {
     });
   }
 
-  return <div className="stack">
+  return <div className="flow">
     {!candidate && !delivery.result && !delivery.error &&
       <Confirm label={attempted ? `Retry ${buildName}` : remote ? 'Queue remote Build' : 'Execute local Build'} action={execute} disabled={busy}>
         {remote
@@ -172,11 +172,11 @@ function IntentBuild({ path, intent, source, remote, imported }: {
     <Feedback error={candidate ? undefined : execution.error} pending={execution.busy}/>
     {execution.result && !candidate && <p role="status">{remote ? 'Remote Build request' : 'Local Build status'}: {execution.result.status}{execution.result.state && ` · ${execution.result.state}`}.</p>}
     {attempted && !delivery.result &&
-      <button type="button" onClick={loadReview} disabled={busy}>Refresh {remote ? 'remote' : 'local'} candidate</button>}
+      <button type="button" className={candidate ? 'quiet' : undefined} onClick={loadReview} disabled={busy}>Refresh {remote ? 'remote' : 'local'} candidate</button>}
     <Feedback error={unavailable ? undefined : review.error} pending={review.busy}
       empty={!unavailable ? undefined : refused ? 'No candidate was produced for this Build.'
         : 'A verified remote candidate is unavailable for this intent. Refresh to check again.'}/>
-    {candidate && <>
+    {candidate && <div className="flow">
       <h3>Verified {buildName} candidate</h3>
       <Facts data={{ candidateDigest: candidate.diffDigest, reportDigest: candidate.reportDigest }}/>
       <h4>Passing checks</h4>
@@ -207,7 +207,7 @@ function IntentBuild({ path, intent, source, remote, imported }: {
       {remote && !imported && <CandidateReview path={runPath(workspace, intent.task, intent.run)}
         task={intent.task} run={intent.run} revision={intent.taskRevision}
         remote={{ ...source, diffDigest: candidate.diffDigest, reportDigest: candidate.reportDigest }}/>}
-    </>}
+    </div>}
     <Feedback error={delivery.error} pending={delivery.busy}/>
     {delivery.error && <p>Refresh and review the current candidate, then confirm its complete digest to retry this operation.</p>}
     {(delivery.result || candidate?.deliveryCompleted) && <p role="status">The exact reviewed candidate was applied to the local source directory.</p>}
@@ -242,6 +242,7 @@ export function EngineeringIntent({ principal, imported, available }: {
       projects={projects} projectPages={projectPages} setProjectPages={setProjectPages}/>}</div>
   </div>;
 }
+
 
 function IntentForm({ imported, projects, projectPages, setProjectPages }: {
   imported?: Imported; projects: ReturnType<typeof useChoices<Project>>; projectPages: string[];
@@ -324,14 +325,17 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
     });
   }
 
-  return <>
-    <fieldset className="stack narrow" style={{ minWidth: 0 }} disabled={disabled}>
+  return <div className="flow">
+    <fieldset className="stack form" disabled={disabled}>
       <legend>Provisional engineering intent</legend>
       {imported ? <p>Use the displayed source revision <code>{imported.revision}</code>.</p> :
-        <label>Engineering prompt<textarea value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={promptLimit} required/></label>}
+        <Field label="Engineering prompt" error={validSource ? undefined : 'Enter a prompt of up to 8,192 UTF-8 bytes without null characters.'}>
+          <textarea value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={promptLimit} required
+          placeholder="Describe the change you want"/>
+        </Field>}
       {sample && <p className="meta">Practice run: write anything. No model reads it, and the result is always the same fixed
         sample change.</p>}
-      {!validSource && (imported || !!prompt) && <Feedback empty={imported ? 'The source revision is unavailable.' : 'Enter a prompt of up to 8,192 UTF-8 bytes without null characters.'}/>}
+      {!validSource && imported && <Feedback empty="The source revision is unavailable."/>}
       <div className="filters">
         <label>Project<select aria-label="Project" style={{ maxWidth: '100%' }} value={project?.id ?? ''} disabled={!projects.data || !!projects.error || projects.isFetching}
           onChange={event => selectProject(event.target.value)}>
@@ -372,7 +376,7 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
     {action.error && retry && !(action.error instanceof ApiError && action.error.reasonCode === 'InputLimitExceeded') && <p>Retry the same request to recover its receipt.</p>}
     {action.result && <>{(!executable || !source.result) &&
       <p role="status">Provisional intent recorded. Awaiting source and authority. No jobs were scheduled.</p>}
-      <Facts data={action.result}/>
+      <Facts data={action.result} fields={['state', 'mode', 'profileRevision', 'project', 'profile', 'task', 'taskRevision', 'run']}/>
       {(localSource || remoteBuild) && intentPath && !source.result &&
         <Confirm label={acquireLabel}
         disabled={source.busy} action={() => {
@@ -398,5 +402,5 @@ function IntentForm({ imported, projects, projectPages, setProjectPages }: {
           remote={remoteBuild} imported={!!imported}/>}
       </>}
     </>}
-  </>;
+  </div>;
 }

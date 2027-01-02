@@ -10,6 +10,7 @@ namespace Confluxor.Worker.Inference;
 
 internal static class DedicatedSubscriptionHandoff
 {
+    internal const string ProofHeader = "Confluxor-Sender-Proof";
     internal const string Path = "/v1/dedicated-subscription";
     internal static int PermitLimit(QualifiedGateway gateway) =>
         gateway.PersonalBuildBudget is not null && gateway.LocalSubscriptionLimits is { } limits
@@ -74,11 +75,17 @@ internal static class DedicatedSubscriptionHandoff
         if (body.Length > PermitLimit(gateway))
             return Failure(ExecutionStatus.PolicyUnavailable);
 
+        // Without a current proof nothing leaves the Worker. The sender checks the proof again.
+        string? proof = null;
+        if (gateway.SenderProof is { } current && (proof = current() is { } envelope ? Encoding.ASCII.GetString(envelope) : null) is null)
+            return Failure(ExecutionStatus.PolicyUnavailable);
+
         using var client = new HttpClient(transport()) { Timeout = Timeout.InfiniteTimeSpan };
         using var outbound = new HttpRequestMessage(HttpMethod.Post, gateway.Endpoint) { Content = new ByteArrayContent(body) };
         outbound.Version = HttpVersion.Version11;
         outbound.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
         outbound.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authorityToken);
+        if (proof is not null) outbound.Headers.Add(ProofHeader, proof);
         outbound.Content.Headers.ContentType = new("application/json");
         using var response = await gateway.StartQualifiedOperationAsync(request,
             ct => client.SendAsync(outbound, HttpCompletionOption.ResponseHeadersRead, ct), token, finalCheck);

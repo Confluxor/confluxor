@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AssemblyName>confluxor-certificate-lists</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Confluxor.CertificateLists/Confluxor.CertificateLists.csproj" />
+    <InternalsVisibleTo Include="Confluxor.CertificateLists.Refresh.Checks" />
+  </ItemGroup>
+</Project>

@@ -55,6 +55,7 @@ internal sealed partial class MacLocalInstallation
             ("GivesNoPracticeExceptionBesideARealProvider", NoExceptionBesideARealProvider, true),
             ("RefusesAPortalRequestWithoutTheCommandLineClient", NoClient, false),
             ("UsesTheCommandLineClientOfTheInstalledPackage", InstalledClient, false),
+            ("HoldsTheProfileWhileAPracticeSetupWritesIt", HoldsWhileWriting, false),
         };
         var passed = 0;
         var blocked = 0;
@@ -740,6 +741,23 @@ internal sealed partial class MacLocalInstallation
         installation.practiceExists = path => path == beside || path == packaged;
         Check(installation.PracticeClient() == beside, "The client beside the runtime was not preferred.");
         return Task.CompletedTask;
+    }
+
+    // The window no longer holds the profile, so the setup that follows it must.
+    private static async Task HoldsWhileWriting(string directory)
+    {
+        var installation = Installation(directory);
+        var marker = Path.Combine(directory, "install", "installation");
+        bool Free()
+        {
+            try { using var held = new FileStream(marker, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); return true; }
+            catch (IOException) { return false; }
+        }
+        var held = false;
+        installation.practiceExists = _ => { held |= !Free(); return false; };
+        await Requested(installation, Sample());
+        Check(held, "The profile was not held during the setup.");
+        Check(Free(), "The profile stayed held after the setup.");
     }
 
     // A Build uses the local socket, so the setup must not follow a Docker context that points elsewhere.

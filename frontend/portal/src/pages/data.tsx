@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ApiError, metric, object, query, record, rows, sameId, text, type Row } from '../api';
 import { useRead, useScope, useWorkspace } from '../session';
-import { display, Facts, Feedback, Panel, Series, Table, type Column } from '../ui';
+import { display, Facts, Feedback, Panel, Series, Table, type Column, Pager } from '../ui';
 
 export const acknowledged = (value: unknown) => value == null ? null : record(value);
 export const safeRows = (data: unknown) => Array.isArray(data) ? rows(data) : [];
@@ -28,10 +28,10 @@ export function Paged({ path, title, columns, action, cursor, filter, limit = 50
       {states.length > 0 && <label>Status<select value={state} onChange={event => setState(event.target.value)}><option value="">All statuses</option>
         {states.map(item => <option key={item}>{item}</option>)}</select></label>}</div>
     <Feedback error={result.error} pending={result.isPending}/>
-    {data && <><Table caption={title} data={visible} columns={columns} actions={action}/>
-      <div className="actions"><span className="meta">Page {pages.length} · {visible.length} of {data.length} records shown</span>
-        <button type="button" disabled={pages.length < 2} onClick={() => { setPages(pages.slice(0, -1)); setState(''); }}>Previous page</button>
-        <button type="button" disabled={!next || !Object.values(cursor(next)).every(Boolean)} onClick={() => { if (next) setPages([...pages, cursor(next)]); setState(''); }}>Next page</button></div></>}
+    {data && <><Table caption={title} data={visible} columns={columns} actions={action}
+      pager={<Pager meta={`Page ${pages.length} · ${visible.length} of ${data.length} records shown`}
+        previous={{ disabled: pages.length < 2, go: () => { setPages(pages.slice(0, -1)); setState(''); } }}
+        next={{ disabled: !next || !Object.values(cursor(next)).every(Boolean), go: () => { if (next) setPages([...pages, cursor(next)]); setState(''); } }}/>}/></>}
   </Panel>;
 }
 export const cursorBy = (key: string) => (row: Row) => ({ after: text(row[key]) });
@@ -63,7 +63,7 @@ export type Dates = ReturnType<typeof defaultDates>;
 export function DateWindow({ onApply, initial, children }: { onApply: (dates: Dates) => void; initial?: Dates; children?: ReactNode }) {
   const [draft, setDraft] = useState(initial ?? defaultDates());
   const valid = validWindow(draft.from, draft.until);
-  return <form className="filters date-window" onSubmit={event => { event.preventDefault(); if (valid) onApply(draft); }}>
+  return <form className="filters" onSubmit={event => { event.preventDefault(); if (valid) onApply(draft); }}>
     <label>From (UTC)<input type="date" value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} required/></label>
     <label>Until, exclusive (UTC)<input type="date" value={draft.until} onChange={event => setDraft({ ...draft, until: event.target.value })} required/></label>
     {children}<button className="primary" disabled={!valid}>Apply range</button>

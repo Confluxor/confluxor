@@ -106,7 +106,11 @@ public sealed class QualifiedGateway
     public string PriceVersion => Evidence.PriceVersion;
     public DateTimeOffset VerifiedAt => CurrentCatalogue()?.ObservedUtc ?? Evidence.VerifiedAt;
     internal DateTimeOffset QuoteValidFrom => Evidence.VerifiedAt;
-    public DateTimeOffset ExpiresAt => Evidence.ExpiresAt;
+    public DateTimeOffset ExpiresAt => AuthorityEnds is { } ends ? ends() ?? Evidence.ExpiresAt : Evidence.ExpiresAt;
+    // Set only for a personal route whose guard signs its proofs. The sender needs the current one beside each permit.
+    internal Func<byte[]?>? SenderProof { get; private init; }
+    // The end of the owner's confirmation in the current proof, for the same route.
+    private Func<DateTimeOffset?>? AuthorityEnds { get; init; }
     public DateTimeOffset StatusExpiresAt => CurrentCatalogue()?.ExpiresUtc ?? Evidence.StatusExpiresAt;
     public RouteComparison Comparison { get; }
     internal bool RequiresSubscriptionInputBound => Funding == ExecutionFunding.Subscription &&
@@ -228,7 +232,8 @@ public sealed class QualifiedGateway
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     internal static QualifiedGateway FromPersonalCatalogue(PersonalSubscriptionQualification.Verified local,
         TimeProvider clock, Func<bool> current, Func<(DateTimeOffset ObservedUtc, DateTimeOffset ExpiresUtc)?>? refresh = null,
-        Func<TimeSpan, CancellationToken, Task<bool>>? renew = null, bool localRecoveryOnly = false, string? enrolledCertificate = null)
+        Func<TimeSpan, CancellationToken, Task<bool>>? renew = null, bool localRecoveryOnly = false, string? enrolledCertificate = null,
+        Func<byte[]?>? senderProof = null, Func<DateTimeOffset?>? authorityEnds = null)
     {
         var proof = local.Evidence;
         var sender = local.Sender;
@@ -251,7 +256,8 @@ public sealed class QualifiedGateway
             StableBuildRoute = sender.Route.PersonalBuildBudget is null ? null : local.StableBuildRoute(),
             MatchesPersonalCredentialPredecessor = local.MatchesCredentialPredecessor,
             ConsumedAuthorPermit = recovery => ExclusiveProviderDispatch.ConfirmsConsumedWorkPermit(sender, recovery),
-            LocalRecoveryOnly = localRecoveryOnly && sender.Route.PersonalBuildBudget is not null
+            LocalRecoveryOnly = localRecoveryOnly && sender.Route.PersonalBuildBudget is not null,
+            SenderProof = senderProof, AuthorityEnds = authorityEnds
         };
     }
 

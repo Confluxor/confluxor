@@ -3,7 +3,7 @@ import { WorkspaceName } from './workspace-name';
 import { setupName } from './personal-setup';
 import { ApiError, id, query, record, rows, sameId, uuid, version, workspacePath } from '../api';
 import { useRead } from '../session';
-import { Facts, Feedback, Panel } from '../ui';
+import { Facts, Feedback, Panel, Pager } from '../ui';
 
 const pageSize = 50;
 
@@ -41,12 +41,10 @@ export function WorkspaceDirectory({ open }: { open:(workspace: string) => void 
         <p>No workspaces on this page.</p>}
       <p className="meta">Directory as of <time dateTime={data.asOfUtc}>{data.asOfUtc}</time></p>
     </>}
-    <div className="actions">
-      <button type="button" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>Previous workspaces</button>
-      <button type="button" disabled={!data?.nextAfter || cursors.includes(data.nextAfter)} onClick={() => {
+    <Pager previous={{ label: 'Previous workspaces', disabled: !cursors.length, go: () => setCursors(cursors.slice(0, -1)) }}
+      next={{ label: 'More workspaces', disabled: !data?.nextAfter || cursors.includes(data.nextAfter), go: () => {
         if (data?.nextAfter) setCursors([...cursors, data.nextAfter]);
-      }}>More workspaces</button>
-    </div>
+      } }}/>
   </Panel>;
 }
 
