@@ -23,11 +23,12 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
     private readonly Guid? diagnosticDispatch;
     private readonly bool personalIdentityEncoding;
     private readonly bool allowUntypedEventStream;
+    private readonly PersonalGuardToken? guardToken;
     public ProviderCapabilities Capabilities => route.Descriptor;
 
     internal OpenAiResponsesProvider(NativeInferenceRoute route, Func<Uri, HttpMessageHandler>? transport = null,
         Func<string, string?>? credentials = null, TimeProvider? clock = null, QualifiedGateway? gateway = null, Guid? diagnosticDispatch = null,
-        bool personalIdentityEncoding = false, bool allowUntypedEventStream = false)
+        bool personalIdentityEncoding = false, bool allowUntypedEventStream = false, PersonalGuardToken? guardToken = null)
     {
         route.Validate();
         if (route.Protocol is not (NativeInferenceRoute.Responses or NativeInferenceRoute.ChatGpt))
@@ -41,6 +42,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         this.diagnosticDispatch = diagnosticDispatch;
         this.personalIdentityEncoding = personalIdentityEncoding;
         this.allowUntypedEventStream = allowUntypedEventStream;
+        this.guardToken = guardToken;
     }
 
     // The checked, digested and transmitted bytes. Compact escaping keeps the nested stage
@@ -78,7 +80,8 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         }
         var duration = TimeSpan.FromSeconds(route.TimeoutSeconds);
         if (request.Timeout is { } timeout && timeout < duration) duration = timeout;
-        duration = request.LimitExecutionDuration(clock.GetUtcNow(), duration);
+        var now = clock.GetUtcNow();
+        duration = request.LimitExecutionDuration(now, duration);
         if (duration <= TimeSpan.Zero) return Result(ExecutionStatus.PolicyUnavailable);
         using var authorizedDeadline = new CancellationTokenSource(duration, clock);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, authorizedDeadline.Token);
@@ -87,7 +90,7 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
-            var auth = await StartAsync(_ => Task.FromResult(ReadCredential(duration)));
+            var auth = await StartAsync(_ => Task.FromResult(ReadCredential(duration, now + duration)));
             if (auth == null) return Result(ExecutionStatus.AuthenticationUnavailable);
             var input = new[] { new { role = "user", content = request.Prompt } };
             byte[] payload = subscriptionPayload ?? JsonSerializer.SerializeToUtf8Bytes(new { model = route.Model, input, store = false, stream = false,
@@ -249,8 +252,13 @@ internal sealed class OpenAiResponsesProvider : IProviderCapabilitySource, IExec
         }
     }
 
-    private Credential? ReadCredential(TimeSpan duration)
+    private Credential? ReadCredential(TimeSpan duration, DateTimeOffset ends)
     {
+        // The guard keeps the sign-in and checked its client, account and scopes. It hands out only this token.
+        if (guardToken is { } guarded)
+            return route.Protocol == NativeInferenceRoute.ChatGpt && GatewayInferenceProvider.ValidToken(guarded.AccessToken) &&
+                guarded.Expires >= ends
+                ? new(route.Id, route.Endpoint.AbsoluteUri, route.Model, route.Authentication, guarded.AccessToken, guarded.Expires) : null;
         var raw = credentials(route.CredentialVariable);
         if (raw is not { Length: > 0 and <= 32768 }) return null;
         Credential? auth;

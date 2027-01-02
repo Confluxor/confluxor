@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ApiError, metric, record, rows, sameId, text, version, type Row } from '../api';
 import { useRead, useScope, useWorkspace } from '../session';
-import { Facts, Feedback, Panel, Table } from '../ui';
+import { Facts, Feedback, Panel, Table, Pager } from '../ui';
 import { DetailsSections, safeRows } from './data';
 
 export function elapsed(value: Row) { return metric(value.elapsedMs); }
@@ -94,8 +94,9 @@ export function Investigation({ task, run }: { task: string; run: string }) {
       <StageGraph stages={safeRows(evidence.stages)}/><Timing timings={safeRows(evidence.timings)}/>
       <Panel title="Execution evidence"><DetailsSections data={evidence} keys={['effects','reviews','candidate','spans']}/></Panel>
       <Panel title="Committed run events"><Table caption="Committed run events" data={safeRows(evidence.events)}/>
-        <div className="actions"><button type="button" disabled={!cursor} onClick={() => setCursor(0)}>First event page</button>
-          <button type="button" disabled={!version(evidence.nextAfter) || evidence.nextAfter <= cursor} onClick={() => { if (version(evidence.nextAfter)) setCursor(evidence.nextAfter); }}>Next event page</button></div>
+        <Pager first={{ label: 'First event page', disabled: !cursor, go: () => setCursor(0) }}
+          next={{ label: 'Next event page', disabled: !version(evidence.nextAfter) || evidence.nextAfter <= cursor,
+            go: () => { if (version(evidence.nextAfter)) setCursor(evidence.nextAfter); } }}/>
       </Panel></>}
   </>;
 }
