@@ -295,6 +295,19 @@ Worker refuses the operations that depend on it. If the second step did not
 run, activate with the two printed values. A portal session keeps the scopes it
 was given, so sign in to the portal again afterwards.
 
+An installer that has asked the owner in a native prompt can do all of this in
+one step. It runs as the owner:
+
+```sh
+"$worker" installation-grants enable-provider-sign-in "$grants" "$owner"
+```
+
+`enable-provider-sign-in` adds only the same two grants, activates them and
+prints the activation ID. Without a declaration it creates one that holds only
+these two. It refuses a declaration that has other changes nobody activated.
+Running it again changes nothing, and after an interruption it finishes the
+step that was started. The command itself asks nobody: the caller must ask.
+
 ### Closed pre-submit selection
 
 For an installation using the pinned native HTTPS bridge, set

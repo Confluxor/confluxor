@@ -1,6 +1,6 @@
 # Changelog
 
-- Connect the Worker's ChatGPT sign-in API to the credential guard for status, sign-in, confirm, cancel and sign-out (Issue #45). It is used only when the installer's sender service settings are named, which no installer does yet. `installation-grants prepare-provider-sign-in` adds the owner's two sign-in permissions to the grant declaration, so that nobody edits it by hand.
+- Connect the Worker's ChatGPT sign-in API to the credential guard for status, sign-in, confirm, cancel and sign-out (Issue #45). It is used only when the installer's sender service settings are named, which no installer does yet. `installation-grants prepare-provider-sign-in` adds the owner's two sign-in permissions to the grant declaration, so that nobody edits it by hand. `installation-grants enable-provider-sign-in` also activates them, and creates the declaration when there is none, so that an installer can do it after a native confirmation instead of Terminal commands.
 
 - Add a `--revocation-download` option to `provider-login`, `provider-reauthorize`, `provider-refresh` and `provider-check-registered-model`, so that a shell sign-in can read the issuer's revocation lists without an exported setting (Refs #46). Without the option or the setting, nothing changes. Tested with synthetic certificates and credentials only.
 

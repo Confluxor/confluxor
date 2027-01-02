@@ -198,6 +198,58 @@ try
     var last = Prepare(grants, installation).Output.Split(' ');
     InstallationGrantActivation.Activate(grants, installation, last[0], last[1]);
 
+    // The same two permissions in one step, for a caller that has asked the owner natively.
+    var fresh = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "f"), Private).FullName, "grants.json");
+    var both = new[] { InstallationManagementApi.ProviderSignInManage, InstallationManagementApi.ProviderSignInRead };
+    string[] Held() => [.. InstallationGrantActivation.Read(fresh, installation).Grants
+        .Select(entry => entry.Principal == installation ? entry.Operation : "other").Order(StringComparer.Ordinal)];
+    void Put(byte[] bytes) { File.WriteAllBytes(fresh, bytes); File.SetUnixFileMode(fresh, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+    byte[] Declared(params string[] operations) => JsonSerializer.SerializeToUtf8Bytes(new
+        { version = 1, deployment = installation, grants = operations.Select(operation => new { principal = installation, operation }) });
+    string Digest() => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(fresh)));
+    string ActiveId() => InstallationGrantActivation.Active(fresh, installation)!.Id.ToString("D");
+
+    Put(Declared(reads));
+    var unapproved = Digest();
+    Check(Enable(fresh, installation).Code == 2 && Digest() == unapproved && !File.Exists(fresh + ".active"),
+        "One step does not approve a first declaration that someone else wrote");
+    File.Delete(fresh);
+    var created = Enable(fresh, installation);
+    Check(created.Code == 0 && created.Output == ActiveId() && Held().SequenceEqual(both),
+        "One step creates and activates a declaration with only the two sign-in grants");
+    Check(File.GetUnixFileMode(fresh) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "The created declaration is private");
+    Check(Enable(fresh, installation) == created, "One step again changes nothing");
+    Check(Enable(fresh, Guid.NewGuid()).Code == 2 && ActiveId() == created.Output, "One step refuses another owner");
+    File.Delete(fresh + ".active");
+    Check(Enable(fresh, installation).Code == 0 && Held().SequenceEqual(both), "One step finishes an interrupted first activation");
+
+    Put(Declared(reads));
+    InstallationGrantActivation.Activate(fresh, installation, ActiveId(), Digest());
+    var (olderId, older) = (ActiveId(), File.ReadAllBytes(fresh));
+    Check(Enable(fresh, installation).Code == 0 && Held().SequenceEqual(both.Append(reads).Order(StringComparer.Ordinal)) &&
+        Directory.GetFiles(Path.GetDirectoryName(fresh)!).All(file => !file.EndsWith(".approved") && !file.EndsWith(".pending")),
+        "One step keeps the other grants and leaves nothing over");
+    // As after a stop between writing the declaration and activating it
+    var extended = File.ReadAllBytes(fresh);
+    var kept2 = fresh + "." + Guid.Parse(olderId).ToString("N");
+    File.Copy(kept2 + ".receipt", fresh + ".active", true);
+    Check(Enable(fresh, installation).Code == 2, "One step refuses a changed declaration without the approved one");
+    File.WriteAllBytes(kept2 + ".approved", Declared(reads, InstallationManagementApi.Audit));
+    File.SetUnixFileMode(kept2 + ".approved", UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    Check(Enable(fresh, installation).Code == 2 && ActiveId() == olderId, "One step refuses a kept declaration that was never approved");
+    File.WriteAllBytes(kept2 + ".approved", older);
+    Put(Declared([.. both, reads, InstallationManagementApi.Audit]));
+    Check(Enable(fresh, installation).Code == 2 && ActiveId() == olderId, "One step refuses any grant beyond the two");
+    Put(extended);
+    Check(Enable(fresh, installation).Code == 0 && Held().Length == 3 && !File.Exists(kept2 + ".approved"),
+        "One step finishes an interrupted change");
+    using (InstallationGrantActivation.Hold(fresh, writer: false))
+        Check(Enable(fresh, installation).Code == 2, "One step waits for nobody while the declaration is in use");
+    Check(new[] { new[] { "enable-provider-sign-in" }, ["enable-provider-sign-in", fresh], ["enable-provider-sign-in", fresh, "owner"],
+            ["enable-provider-sign-in", fresh, Guid.Empty.ToString("D")], ["enable-provider-sign-in", "grants.json", installation.ToString("D")],
+            ["enable-provider-sign-in", fresh, installation.ToString("D"), "more"] }.All(arguments => Grants(arguments).Code == 2),
+        "One step refuses missing, wrong and extra arguments");
+
     // The portal page's requests, with the service file and no route file, against the guard
     values[PersonalGuardSignIn.SettingsVariable] = settings;
     // The settings require the guard under its own account. These checks run both sides under one account, so the
@@ -250,7 +302,9 @@ try
         File.SetUnixFileMode(grants, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
     string Sha() => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(grants)));
-    static (int Code, string Output) Prepare(string file, Guid owner)
+    static (int Code, string Output) Prepare(string file, Guid owner) => Grants("prepare-provider-sign-in", file, owner.ToString("D"));
+    static (int Code, string Output) Enable(string file, Guid owner) => Grants("enable-provider-sign-in", file, owner.ToString("D"));
+    static (int Code, string Output) Grants(params string[] arguments)
     {
         var (output, error) = (Console.Out, Console.Error);
         using var written = new StringWriter();
@@ -258,7 +312,7 @@ try
         {
             Console.SetOut(written);
             Console.SetError(TextWriter.Null);
-            return (InstallationGrantActivation.Run(["prepare-provider-sign-in", file, owner.ToString("D")]), written.ToString().Trim());
+            return (InstallationGrantActivation.Run(arguments), written.ToString().Trim());
         }
         finally { Console.SetOut(output); Console.SetError(error); }
     }

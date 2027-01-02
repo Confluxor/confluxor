@@ -84,7 +84,8 @@ cd frontend/portal && npx vitest run tests/provider-sign-in.unit.tsx
 ```
 
 The first also covers adding the two grants with
-`installation-grants prepare-provider-sign-in` and the page's requests while only
+`installation-grants prepare-provider-sign-in` or
+`installation-grants enable-provider-sign-in` and the page's requests while only
 the service file is set (read, sign-in and cancel). Both sides of the guard's
 socket run under one account there, so the socket path and guard account from the
 service file, and the Management host's start, are not exercised. Pull request CI
