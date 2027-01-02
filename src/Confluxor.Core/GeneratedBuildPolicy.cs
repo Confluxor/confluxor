@@ -649,4 +649,7 @@ public interface IEngineeringExecutableCheck
     string PolicyDigest { get; }
     Task<bool> ReadyAsync(CancellationToken token);
     Task<int?> ExecuteAsync(EngineeringBuildJob job, Func<CancellationToken, Task<bool>> checkpoint, CancellationToken token);
+
+    /// <inheritdoc cref="IEngineeringBuildBackend.TryReserveCheck"/>
+    IDisposable? TryReserveCheck() => UnlimitedCheckReservation.Instance;
 }

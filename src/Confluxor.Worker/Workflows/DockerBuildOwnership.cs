@@ -5,6 +5,52 @@ using System.Runtime.Versioning;
 
 namespace Confluxor.Worker.Workflows;
 
+/// <summary>The exclusive lock for the checks of one Build in a private ownership directory.</summary>
+[UnsupportedOSPlatform("windows")]
+internal sealed class DockerCheckReservation : IDisposable
+{
+    private const string LockFile = ".orchestrix-docker.lock";
+    private readonly Microsoft.Win32.SafeHandles.SafeFileHandle handle;
+
+    private DockerCheckReservation(string root, Microsoft.Win32.SafeHandles.SafeFileHandle handle)
+    {
+        Root = root;
+        this.handle = handle;
+    }
+
+    internal string Root { get; }
+
+    internal bool Held => !handle.IsClosed;
+
+    /// <summary>Null while another Build holds the lock. An unusable directory or lock file is an error instead.</summary>
+    internal static DockerCheckReservation? TryAcquire(string root)
+    {
+        var handle = Open(root);
+        try
+        {
+            if (PosixPrivateStorage.TryLock(handle)) return new(root, handle);
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+        handle.Dispose();
+        return null;
+    }
+
+    /// <summary>Checks the directory and its lock file without taking the lock.</summary>
+    internal static void VerifyLock(string root) => Open(root).Dispose();
+
+    public void Dispose() => handle.Dispose();
+
+    private static Microsoft.Win32.SafeHandles.SafeFileHandle Open(string root)
+    {
+        using var verified = PosixPrivateStorage.OpenDirectory(root);
+        return PosixPrivateStorage.OpenLockFile(root, LockFile);
+    }
+}
+
 /// <summary>Private launcher state for one trusted engine and durable state directory.</summary>
 [UnsupportedOSPlatform("windows")]
 internal sealed class DockerBuildOwnership : IDisposable
@@ -19,21 +65,26 @@ internal sealed class DockerBuildOwnership : IDisposable
     private readonly string root;
     private readonly string engine;
     private readonly Func<ImmutableArray<string>, CancellationToken, Task<string?>> docker;
-    private readonly Microsoft.Win32.SafeHandles.SafeFileHandle gate;
+    private readonly DockerCheckReservation? ownedGate;
 
+    // A caller's reservation stays the caller's to release. Without one, this instance takes the lock for its own lifetime.
     internal DockerBuildOwnership(string root, string engine,
-        Func<ImmutableArray<string>, CancellationToken, Task<string?>> docker)
+        Func<ImmutableArray<string>, CancellationToken, Task<string?>> docker, DockerCheckReservation? reservation = null)
     {
         this.root = root;
         this.engine = engine;
         this.docker = docker;
         VerifyDirectory(root);
-        gate = OpenLock(Path.Combine(root, ".orchestrix-docker.lock"));
+        if (reservation is not null)
+        {
+            if (reservation.Root != root || !reservation.Held) throw new IOException("The Docker check reservation is not valid here.");
+        }
+        else ownedGate = DockerCheckReservation.TryAcquire(root) ?? throw new IOException("The checks of another Build are running.");
     }
 
     internal string Engine => engine;
 
-    public void Dispose() => gate.Dispose();
+    public void Dispose() => ownedGate?.Dispose();
 
     internal static bool ValidEngine(string value) => value.Length is >= 8 and <= 128 &&
         value.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or '_' or '-');

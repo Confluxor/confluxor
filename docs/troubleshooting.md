@@ -89,6 +89,32 @@ that attempt. See [Continuing a run whose grant lapsed between
 stages](deployment/dedicated-provider-sender.md#continuing-a-run-whose-grant-lapsed-between-stages).
 To avoid the trigger, do not start a manual synchronization while a stage is being sent.
 
+## Approval or publication is refused because the issue changed on GitHub
+
+The CLI reports `issue-changed`, the API answers 409, and the portal shows the same
+explanation. Cause: the issue's title, text, state or assignees differ from the synced copy
+that was built and reviewed, or that copy no longer authorizes the Build. If the edit
+arrived after the draft branch was pushed, the branch exists without a pull request. The last
+check is made right before the draft is requested. A run refused there stays closed: repeating
+its publication only looks for a draft and answers 503, also after the issue is restored.
+
+Remedy: read the change, synchronize the source, then request a new Build with the new task
+revision. If the edit was a mistake, restore the issue on GitHub before synchronizing and
+repeat the same request. If that answers 503, request a new Build.
+
+## Approval or publication is refused because the issue could not be checked
+
+The CLI reports `issue-unavailable` and the API answers 503. Cause: GitHub did not return the
+issue, for example during an outage or rate limit, or because the credential expired or the
+issue was deleted or moved. It also happens when this Worker has no settings for the task's
+source, which applies to Jira tasks too. Confluxor does not guess, so it stops.
+
+Remedy: try again. If it repeats, check that this Worker has the source configured, check
+the source credential and synchronize the source. The time limits of the approved Build keep
+running while you wait. If GitHub answers again and publication still gives 503 without
+`issue-unavailable`, the last check before the draft was the one that failed. That run opens no
+draft any more, so request a new Build.
+
 ## A Build request is refused because the issue text is too long
 
 The CLI reports `issue-text-too-long`, and the portal shows the same explanation. Cause:
@@ -235,6 +261,31 @@ Remedy: current runtimes block the run with `ExecutionDeadlineExceeded` (or
 finish in time. A successor must start by `StageAvailableAt + ScheduleToClose −
 StartToClose` (for a 900 s author with a 1020 s stage, 120 s after the stage
 became available). Inspect the run and cancel it; nothing was sent or charged.
+
+## A Build stays in progress while another Build is checked
+
+**Symptom.** `run execute-intent` or `run continue` answers 202 `Deferred`, and
+the Build does not finish at once.
+
+**Cause.** The Worker checks one Build at a time. The state tells what the
+Build waits for:
+
+| State | Meaning |
+| --- | --- |
+| `Queued` | It waits, for example until the checks of another Build are done. |
+| `Leased` or `Dispatching` | Another request or the background worker is working on it. |
+| `Verifying` | Its author is finished and its own checks are outstanding or running. |
+
+**Remedy.** None is needed. The background worker continues the Build when the
+checks are free, also after a Worker restart. It checks the permissions, the
+profile and the Build policy again first. Repeating the command is safe and
+starts nothing twice. `run cancel` stops a Build that still waits.
+
+The run list shows a Build with a single author as `Completed` once its author is
+finished. Its candidate appears only after the checks have passed.
+
+A check that stops with its Worker or with the request that ran it is repeated
+about two and a half minutes after it started. A refused Build (422) is not repeated in the background.
 
 ## Long personal Build stages: execution-time preconditions
 
@@ -1355,9 +1406,9 @@ review:
    approving operator to be an active workspace administrator.
 
 After the recovered review settles, the engineering pump may begin Docker
-verification by itself. A later `run continue` can then answer 422
-`unavailable` while verification holds the run. Check `run graph` for the
-`Verifying` lifecycle state instead of retrying.
+verification by itself. A later `run continue` then answers 202 with the
+current state, for example `Leased`, while verification holds the run. There
+is no need to repeat it. Check `run graph` for the `Verifying` lifecycle state.
 
 The attested non-send does not count against the attempt limit. A dispatch
 the sender may have claimed stays uncertain, and the lookup returns nothing
@@ -1442,3 +1493,59 @@ a corrected runtime.
 `provider-logout` prints one message for every refusal. See the
 [sign-out limits](deployment/provider-credential-references.md#signing-out-of-a-chatgpt-registration). If it reports a
 kept refresh record, treat a newer grant at the provider as possible and review the account's connected apps.
+
+## The personal ChatGPT sender does not reactivate
+
+**Symptom.** `reactivate` answers `Not reactivated.` with a reason.
+
+**Cause and resolution.** After "Wait … more minutes", wait: every permit from
+before the stop must have ended. After "Run withdraw again", an earlier
+withdrawal was not complete, or the guard was started by hand. Run `withdraw`
+again, which starts the 15 minutes anew. Never delete the file `withdrawn` by
+hand. After "Another command is still working", wait until that command has ended.
+[Emergency stop](implementation/personal-sender-emergency-stop.md)
+
+## The ChatGPT setup says that an earlier setup did not finish
+
+**Symptom.** `sender-setup install` refuses because ChatGPT is already set up,
+and `sender-setup status` says that the setup or the removal did not finish.
+
+**Cause.** The Mac or the program stopped suddenly during the work. The record
+`/Library/Confluxor/chatgpt-setup.json` stays until the last step is done.
+
+**Resolution.** Run `sudo sender-setup uninstall`, more than once if needed,
+and then install again. Do not delete the record by hand, because it names the
+accounts to remove. See [the setup](implementation/personal-sender-setup.md).
+
+## Finishing the ChatGPT setup says that the guard gave no proof
+
+**Symptom.** `sudo sender-setup finish` stops with "The guard gave no proof".
+
+**Cause.** Nobody has signed in or confirmed the sign-in, the confirmation is
+older than 30 days, or OpenAI does not offer the model to this account.
+
+**Resolution.** Run `sender-setup sign-in --key FILE` and then
+`sender-setup confirm --key FILE`, both without `sudo`, and finish again. See
+[the first sign-in](implementation/personal-sender-setup.md#the-first-sign-in).
+
+## The installed ChatGPT sender cannot reach the database
+
+**Symptom.** Every ChatGPT call fails, and PostgreSQL logs "could not accept SSL
+connection: EOF detected".
+
+**Cause.** The sender's network limit was written by a setup without the rule for
+UDP port 42 on this Mac. .NET's TLS on macOS needs that address.
+
+**Resolution.** Remove the setup and install again with the current one. Do not
+change the limit by hand, because the guard's proof and the setup compare it. See
+[the limits](implementation/personal-sender-setup.md#limits).
+
+## The ChatGPT removal does not continue
+
+**Symptom.** `sudo sender-setup uninstall` stands still, or stops because
+macOS refused a change to its accounts.
+
+**Cause.** macOS asks whether Terminal may administer the computer. The
+question can be behind another window, and macOS can ask it at every removal.
+
+**Resolution.** Choose Allow, and run the removal again if it has stopped.

@@ -37,7 +37,7 @@
     },
     ".github/workflows/offline-regression.yml": {
       "predecessorSha256": "95d1c150e7149020bd8e3aee01020c86b57ecb85b6dd7312908fcd8a3873c68f",
-      "sha256": "7fc1199e10257516bb9d615ab2a87d054744145c1621ec27ad7028189b047c3f"
+      "sha256": "dc1c7c2c7b7bb88e5b4d2341fa5f918bc0575e54b93a4090581666c0ce5db117"
     }
   }
 }

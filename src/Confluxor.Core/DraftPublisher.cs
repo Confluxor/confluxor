@@ -47,6 +47,12 @@ public sealed record DraftPublishResult(DraftPublishState State, PublishedDraft?
 {
     public BuildReasonCode? BuildReason { get; init; }
     public string? ObservedBaseCommit { get; init; }
+    /// <summary>Set only when the check of an imported task at its source refused the request.</summary>
+    public TaskSourceState? TaskSource { get; init; }
+
+    internal static DraftPublishResult Refused(TaskSourceState source) => source == TaskSourceState.Changed
+        ? new(DraftPublishState.Conflict) { BuildReason = BuildReasonCode.SourceChanged, TaskSource = source }
+        : new(DraftPublishState.Unavailable) { TaskSource = source };
 }
 
 /// <summary>Find an already existing external draft. Implementations have no create or claim callback.</summary>

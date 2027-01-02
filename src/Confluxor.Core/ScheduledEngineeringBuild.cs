@@ -69,6 +69,9 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
             return new(SchedulingStatus.Denied, SchedulingReason.WorkUnavailable);
 
         if (!MayDispatch()) return new(SchedulingStatus.Denied, SchedulingReason.PolicyDeferred);
+        // While the checks of another Build are running, this one stays queued and keeps its claims.
+        using var checkReservation = backend.TryReserveCheck();
+        if (checkReservation is null) return new(SchedulingStatus.Deferred, context.Job.Reason, context.Job);
         var acquired = await scheduler.AcquireAsync(stored.Id, worker, Guid.NewGuid(),
             plan.Timeout + TimeSpan.FromSeconds(20), token);
         if (acquired is not { Status: SchedulingStatus.Applied, Job: { } job }) return acquired;
@@ -85,9 +88,10 @@ public sealed class ScheduledEngineeringBuild(DurableScheduling scheduler, IEngi
         var scoped = plan with
         {
             Workspace = Guid.TryParse(checkpoint.Inputs.Authority.Scope.Workspace, out var workspace) ? workspace : Guid.Empty,
-            VerificationPolicyDigest = checkpoint.Inputs.EngineeringPolicyDigest
+            VerificationPolicyDigest = checkpoint.Inputs.EngineeringPolicyDigest, CheckReservation = checkReservation
         };
         var candidate = await EngineeringBuild.RunWithDiffAsync(backend, scoped, CurrentAsync, token);
+        checkReservation.Dispose();
         if (candidate is null || !await CurrentAsync(token))
             return new(SchedulingStatus.Denied, SchedulingReason.StaleLease);
         var reference = candidates is IEngineeringReviewStore reviews

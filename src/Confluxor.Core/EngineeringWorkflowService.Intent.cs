@@ -72,6 +72,13 @@ public interface IEngineeringIntentBuildPlans : IEngineeringIntentWorkflowPlans
 
     Task<EngineeringIntentVerification> VerifyIntentBuildAsync(EngineeringIntentExecution binding, Guid dispatch, string response,
         Func<Task<bool>> currentAuthority, CancellationToken token);
+
+    /// <summary>
+    /// Cancels the outstanding checks of a Build whose author has settled. Applied or AlreadyApplied, or null when nothing is
+    /// outstanding or the checks are running now.
+    /// </summary>
+    Task<SchedulingStatus?> CancelIntentBuildChecksAsync(EngineeringIntentExecution binding, Guid dispatch, CancellationToken token) =>
+        Task.FromResult<SchedulingStatus?>(null);
 }
 
 /// <summary>Resolves individual child authority for a qualified imported Build.</summary>

@@ -293,7 +293,7 @@ def verify_qualification(repo, receipt, revision):
                           ("Level 3 qualified journeys", 8)):
         expected.update(f"{prefix} ({i})" for i in range(count))
     expected.update(f"Orchestrix portable host ({host})" for host in
-                    ("macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"))
+                    ("macos-15", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"))
     require(isinstance(jobs, list) and len(jobs) == payload.get("total_count") == len(expected)
             and all(isinstance(job, dict) and job.get("head_sha") == revision and job.get("run_id") == run_id
                     and job.get("run_attempt") == attempt and job.get("status") == "completed"

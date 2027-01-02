@@ -413,6 +413,7 @@ jobs:
           "$pg/initdb" --version | grep ' 17\.'
           echo "$pg" >> "$GITHUB_PATH"
       - name: Prepare the isolated macOS Linux-engine fixture
+        id: engine
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -464,7 +465,34 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/diagnostics"
           export CONFLUXOR_QUALIFIED_FIXTURE_CUSTODY="$(mktemp -d "$GITHUB_WORKSPACE/diagnostics/qualified.XXXXXXXX")"
-          python3 -I -B scripts/ci-registered-independent.py qualified --shard-index ${{ matrix.shard }} --shard-count 8
+          python3 -I -B scripts/ci-registered-independent.py qualified --shard-index ${{ matrix.shard }} --shard-count 8 2>&1 | tee /dev/stderr | python3 -I -B scripts/ci-mac-diagnostics.py > "$RUNNER_TEMP/journeys.markers"
+      - name: Collect bounded macOS failure diagnostics
+        if: failure() && runner.os == 'macOS'
+        id: diagnostics
+        shell: bash
+        env:
+          ENGINE: ${{ steps.engine.outcome }}
+        run: |
+          set -euo pipefail
+          output="$(mktemp -d "$RUNNER_TEMP/diagnostic.XXXXXXXX")"
+          echo "location=$output" >> "$GITHUB_OUTPUT"
+          {
+            echo "engine=$ENGINE"
+            echo "arch=$RUNNER_ARCH"
+            echo "macOS=$(sw_vers -productVersion)"
+            echo "hypervisor=$(sysctl -n kern.hv_support 2>/dev/null || echo unavailable)"
+            if [[ -f "$RUNNER_TEMP/journeys.markers" ]]; then
+              cat "$RUNNER_TEMP/journeys.markers"
+            fi
+          } > "$output/report.txt"
+      - name: Upload macOS failure diagnostics
+        if: failure() && steps.diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-journeys-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ steps.diagnostics.outputs.location }}/report.txt
+          retention-days: 7
+          if-no-files-found: error
       - name: Dispose of the job-owned macOS engine
         if: ${{ always() && runner.os == 'macOS' && env.LIMA_HOME != '' }}
         shell: bash
@@ -489,7 +517,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]' || '["macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]' || github.event_name == 'schedule' && '["macos-15", "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]' || '["macos-15", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]') }}
     env:
       CONFLUXOR_HOST_SCOPE: ${{ github.event_name != 'pull_request' && needs.scope.outputs.level == 'full' && 'full' || 'smoke' }}
       DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
@@ -682,6 +710,7 @@ jobs:
           rm -r "$fixture"
           echo "CONFLUXOR_TEST_CLI_VERIFIER_IMAGE=$(cat "$output/image-id.txt")" >> "$GITHUB_ENV"
       - name: Prepare the isolated macOS Linux-engine fixture
+        id: engine
         if: env.CONFLUXOR_HOST_SCOPE == 'full' && runner.os == 'macOS'
         shell: bash
         run: |
@@ -734,7 +763,12 @@ jobs:
         run: |
           status=0
           python3 -I -B scripts/check-portable.py tests || status=1
-          python3 -I -B scripts/ci-registered-host.py || status=1
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            set -o pipefail
+            python3 -I -B scripts/ci-registered-host.py 2>&1 | tee /dev/stderr | python3 -I -B scripts/ci-mac-diagnostics.py > "$RUNNER_TEMP/host.markers" || status=1
+          else
+            python3 -I -B scripts/ci-registered-host.py || status=1
+          fi
           configs=(docs/deployment/examples/portable-postgresql-test.json docs/deployment/examples/portable.json)
           if [[ "$RUNNER_OS" = macOS ]]; then configs+=(config/providers.json); fi
           python3 -I -B scripts/check-portable.py check-many "${configs[@]}" || status=1
@@ -871,6 +905,33 @@ jobs:
           export CONFLUXOR_ENGINEERING_CUSTODY="$(pwd -P)"
           chmod 0700 "$CONFLUXOR_ENGINEERING_CUSTODY"
           python3 -I -B scripts/ci-registered-independent.py mac
+      - name: Collect bounded macOS failure diagnostics
+        if: failure() && runner.os == 'macOS'
+        id: diagnostics
+        shell: bash
+        env:
+          ENGINE: ${{ steps.engine.outcome }}
+        run: |
+          set -euo pipefail
+          output="$(mktemp -d "$RUNNER_TEMP/diagnostic.XXXXXXXX")"
+          echo "location=$output" >> "$GITHUB_OUTPUT"
+          {
+            echo "engine=$ENGINE"
+            echo "arch=$RUNNER_ARCH"
+            echo "macOS=$(sw_vers -productVersion)"
+            echo "hypervisor=$(sysctl -n kern.hv_support 2>/dev/null || echo unavailable)"
+            if [[ -f "$RUNNER_TEMP/host.markers" ]]; then
+              cat "$RUNNER_TEMP/host.markers"
+            fi
+          } > "$output/report.txt"
+      - name: Upload macOS failure diagnostics
+        if: failure() && steps.diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-host-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ steps.diagnostics.outputs.location }}/report.txt
+          retention-days: 7
+          if-no-files-found: error
       - name: Dispose of the job-owned macOS engine
         if: ${{ always() && runner.os == 'macOS' && env.LIMA_HOME != '' }}
         shell: bash

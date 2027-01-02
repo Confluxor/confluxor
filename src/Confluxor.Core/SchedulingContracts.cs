@@ -129,6 +129,10 @@ public sealed record SchedulingResult(SchedulingStatus Status, SchedulingReason 
     [System.Text.Json.Serialization.JsonIgnore]
     public Workflows.BuildReasonCode? BuildReason { get; init; }
 
+    /// <summary>Set only when the check of an imported task at its source refused the request.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Workflows.TaskSourceState? TaskSource { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string? AdmissionRefusalCode { get; init; }
 

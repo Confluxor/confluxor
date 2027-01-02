@@ -17,7 +17,7 @@ The default is a non-indexed preview. `npm run build` writes `dist/` and `npm ru
 
 ## Local verification
 
-On the owner-native reference Mac, run the following once to capture the candidate visual proposals and execute the regression gates:
+For an existing gallery, use the [native visual review workflow](deployment/README.md#native-review) to capture a fresh proposal. For a clean initial gallery on the owner-native reference Mac, run the following once to capture the candidate visual proposals and execute the regression gates:
 
 ```sh
 npm run review:native
