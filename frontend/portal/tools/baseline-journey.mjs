@@ -40,9 +40,8 @@ async function signIn(subject, mode, path, observePage) {
   page.on('pageerror', error => errors.push(error.name));
   observePage?.(page);
   await page.goto(origin + '/console/' + mode + (path === undefined ? '' : '/' + workspace + '/' + path));
-  const popup = page.waitForEvent('popup');
   await button(page, 'Sign in').click();
-  await popup;
+  await button(page, 'Sign in').waitFor({ state:'detached' });
   return { context, page, errors };
 }
 

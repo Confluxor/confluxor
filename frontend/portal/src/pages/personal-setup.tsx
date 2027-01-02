@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, record, sameId, scopedRequest, uuid } from '../api';
-import { ownerRegistrationAvailable, signIn } from '../auth';
-import { Feedback, Panel } from '../ui';
+import { ownerRegistrationAvailable, signIn, type OwnerAction, type SetupIntent } from '../auth';
+import { Feedback, OwnerRedirectWarning, Panel } from '../ui';
 
 type Status = { state: 'unclaimed' | 'existing' } | { state: 'claimed'; workspace: string; receipt: string };
 const invalid = () => new ApiError(0, 'Personal setup could not be verified.');
@@ -25,24 +25,26 @@ export function setupName(raw: string): string | null {
   return name.length > 0 && name.length <= 128 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw) ? name : null;
 }
 
-type Intent = { operation: string; displayName: string; expectedRevision: 0; expectedOwner: string };
-export function PersonalSetup({ principal, lifetime, open, local = false, accountBacked = false }: {
+export function PersonalSetup({ principal, lifetime, open, local = false, accountBacked = false, resume }: {
   principal: string; lifetime: AbortSignal; open: (workspace: string) => void; local?: boolean; accountBacked?: boolean;
+  resume?: Extract<OwnerAction, { purpose: 'bootstrap' }>;
 }) {
-  const [available,setAvailable] = useState<boolean | null>(local ? true : null);
+  const [available,setAvailable] = useState<boolean | null>(local ? true : resume ? false : null);
   const [status,setStatus] = useState<Status | null>(null);
-  const [name,setName] = useState(local ? 'Personal workspace' : '');
+  const [name,setName] = useState(resume?.intent?.displayName ?? (local ? 'Personal workspace' : ''));
   const [error,setError] = useState<Error>();
   const [busy,setBusy] = useState(false);
-  const [intent,setIntent] = useState<Intent | null>(null);
+  const [intent,setIntent] = useState<SetupIntent | null>(resume?.intent ?? null);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (local) return () => pending.current?.abort();
+    if (local || resume) return () => pending.current?.abort();
     const life = new AbortController();
     const signal = AbortSignal.any([life.signal, lifetime]);
     void ownerRegistrationAvailable(signal).then(native => { if (!signal.aborted) setAvailable(native); }).catch(() => undefined);
     return () => { life.abort(); pending.current?.abort(); };
-  }, [lifetime, local]);
+  }, [lifetime, local, resume]);
+  // Continue the exact request whose owner redirect just completed, using its one-use proof.
+  useEffect(() => { if (resume) void check(resume.create); }, []);
 
   async function check(create: boolean) {
     if (pending.current || lifetime.aborted) return;
@@ -54,18 +56,21 @@ export function PersonalSetup({ principal, lifetime, open, local = false, accoun
     let revoke: (() => Promise<void>) | undefined;
     try {
       // Each user gesture gets a separate, short-lived owner token. Never reuse it for workspace APIs.
-      const proof = await signIn(signal, 'bootstrap', available === true);
+      const normalized = setupName(name);
+      if (create && !intent && !normalized) throw invalid();
+      const submission = intent ?? (create && normalized
+        ? { operation:crypto.randomUUID(), expectedRevision:0, expectedOwner:principal, displayName:normalized } satisfies SetupIntent : undefined);
+      const proof = await signIn(signal, 'bootstrap', available === true, undefined,
+        { purpose:'bootstrap', principal, create, intent:submission });
+      if (!proof) return;
       revoke = proof.revoke;
       const request = scopedRequest(proof.secret, signal, () => undefined);
       const current = await request('/api/v1/bootstrap/status', value => setupStatus(value, principal));
-      if (!create || current.state !== 'unclaimed') {
+      if (!create || !submission || current.state !== 'unclaimed') {
         setStatus(current);
         if (current.state !== 'unclaimed') setIntent(null);
         return;
       }
-      const normalized = setupName(name);
-      if (!normalized) throw invalid();
-      const submission = intent ?? { operation:crypto.randomUUID(), expectedRevision:0, expectedOwner:principal, displayName:normalized } satisfies Intent;
       setIntent(submission);
       const result = await request('/api/v1/bootstrap/personal-workspace', value => setupResult(value,principal), { method:'POST', body:submission });
       setStatus(result);
@@ -97,6 +102,7 @@ export function PersonalSetup({ principal, lifetime, open, local = false, accoun
       </form>}
   </Panel>;
   return <Panel title="Personal installation setup">
+    {!available && !resume && <OwnerRedirectWarning/>}
     <Feedback error={error} pending={busy}/>
     {status?.state === 'existing' && <p>This installation already has workspaces. Select one from your workspace directory.</p>}
     {status?.state === 'claimed' && <><p>Personal workspace ready. Receipt <code>{status.receipt}</code></p>

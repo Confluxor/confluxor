@@ -51,6 +51,10 @@ export function Feedback({ error, pending, empty }: { error?: Error | null; pend
   if (pending) return <p className="notice" role="status">Loading…</p>;
   return empty ? <p className="notice" role="status">{empty}</p> : null;
 }
+/** An owner redirect replaces the page, so the ordinary in-memory session ends with it. */
+export function OwnerRedirectWarning() {
+  return <p className="notice">Owner verification leaves this page and ends your current session. Only this request continues. You can sign in again afterwards.</p>;
+}
 // One labelled control. Its error shows once the field has been left, or at once when "force" is set.
 export function Field({ label: title, error, force = false, children }: {
   label: string; error?: string; force?: boolean; children: ReactElement<InputHTMLAttributes<HTMLElement>>;

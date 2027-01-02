@@ -3,7 +3,7 @@ import { PracticeSetup } from './pages/practice-setup';
 import { deferredPanel } from './pages/deferred-panel';
 import { createContext, Suspense, useContext, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { accessDenied, ApiError, id, record, rows, scopedRequest, uuid, workspacePath } from './api';
-import { accountSessionBridge, isLocalIdentityOrigin, localIdentityProfile, membership, principal, signIn, type Membership } from './auth';
+import { accountSessionBridge, discardCompletedSignIns, isLocalIdentityOrigin, localIdentityProfile, membership, principal, signIn, takeCompletedSignIn, type Membership, type OwnerAction, type SignInResult } from './auth';
 import { createScope, DataScope } from './session';
 import { href, modes, navigation, route, type Mode, type Route } from './routes';
 import { Feedback, Heading, Panel } from './ui';
@@ -161,11 +161,29 @@ function LocalWorkspace({ user, expired, accountBacked, openEngineering }: {
     {showHistory && <LocalHistory user={user} workspace={state.workspace}/>}
   </>;
 }
+/** Shows only the owner request that was redirected. The ordinary session ended with the previous page. */
+function OwnerContinuation({ action, close, signInAgain }: { action: OwnerAction; close: () => void; signInAgain: (workspace?: string) => void }) {
+  const [life] = useState(() => new AbortController());
+  // ExceptionHistory needs only the scope lifetime here. No ordinary credential exists for scoped requests.
+  const [boundary] = useState(() => createScope('', action.purpose === 'exception' ? action.workspace : '', () => undefined, life.signal));
+  useEffect(() => {
+    window.addEventListener('pagehide', close);
+    const expiration = setTimeout(close, 600_000);
+    return () => { clearTimeout(expiration); window.removeEventListener('pagehide', close); life.abort(); };
+  }, [close, life]);
+  return <><Heading title="Owner verification" description="Your owner sign-in applies only to this request. Sign in again to return to your workspaces."/>
+    {action.purpose === 'bootstrap' ? <PersonalSetup principal={action.principal} lifetime={life.signal} resume={action} open={signInAgain}/> :
+      <DataScope scope={boundary.scope}><ExceptionHistory workspace={action.workspace} resume={action}/></DataScope>}
+    <button type="button" onClick={() => signInAgain()}>Sign in to continue</button>
+  </>;
+}
 function Directory({ user, open, expired }: { user: User; open: (workspace: string) => void; expired: () => void }) {
   const [directory] = useState(() => createScope(user.secret, '', expired, user.life.signal));
   return <DataScope scope={directory.scope}><WorkspaceDirectory open={open}/></DataScope>;
 }
-function Portal({ current }: { current: Route }) {
+function Portal({ current, callbackError, ownerAction }: { current: Route; callbackError: boolean; ownerAction?: OwnerAction }) {
+  const [owner, setOwner] = useState(ownerAction);
+  const closeOwner = useCallback(() => { discardCompletedSignIns(); setOwner(undefined); }, []);
   const [user, setUser] = useState<User | null>(null);
   const [known, setKnown] = useState<string[]>([]);
   const [personalEngineering, setPersonalEngineering] = useState<string>();
@@ -174,7 +192,8 @@ function Portal({ current }: { current: Route }) {
   const installation = useInstallation(native === false || accountBacked ? user : null);
   const [profileFailure, setProfileFailure] = useState(false);
   const [profileAttempt, setProfileAttempt] = useState(0);
-  const [login, setLogin] = useState<{ busy: boolean; error?: Error }>({ busy: false });
+  const [login, setLogin] = useState<{ busy: boolean; error?: Error }>(() => ({ busy: false,
+    error: callbackError ? new Error('Sign-in could not be completed. Start again.') : undefined }));
   const [activeGrant, setActiveGrant] = useState<{ workspace: string; mode: Mode; admin: boolean } | null>(null);
   const holder = useRef<AbortController | null>(null);
   const revoke = useRef<(() => Promise<void>) | undefined>(undefined);
@@ -191,6 +210,7 @@ function Portal({ current }: { current: Route }) {
     holder.current = null;
     void revoke.current?.();
     revoke.current = undefined;
+    discardCompletedSignIns();
     setKnown([]);
     setPersonalEngineering(undefined);
     setActiveGrant(null);
@@ -221,13 +241,14 @@ function Portal({ current }: { current: Route }) {
     const expiration = setTimeout(() => logout(accountBacked ? undefined : 'Session expired. Sign in again.'), Math.max(0, user.expires - Date.now()));
     return () => clearTimeout(expiration);
   }, [user, accountBacked, logout]);
-  const authenticate = useCallback(async () => {
+  const authenticate = useCallback(async (completed?: SignInResult) => {
     if (native === null || holder.current && !holder.current.signal.aborted || accountBacked && !accountSessionBridge()) return;
     const life = new AbortController();
     holder.current = life;
     setLogin({ busy: true });
     try {
-      const result = await signIn(life.signal, 'session', native);
+      const result = completed ?? await signIn(life.signal, 'session', native);
+      if (!result) return;
       if (life.signal.aborted) { void result.revoke?.(); return; }
       revoke.current = result.revoke;
       const account = result.canReadIdentity ? await scopedRequest(result.secret, life.signal, () => undefined)('/api/v1/identity', principal) : null;
@@ -238,6 +259,12 @@ function Portal({ current }: { current: Route }) {
       if (!life.signal.aborted) logout(error instanceof Error ? error.message : 'Sign-in unavailable.');
     }
   }, [native, accountBacked, logout]);
+  useEffect(() => {
+    // Taking the result consumes it, so wait until authenticate can use it.
+    if (native === null) return;
+    const completed = takeCompletedSignIn('session');
+    if (completed) void authenticate(completed);
+  }, [native, authenticate]);
   useEffect(() => {
     if (accountBacked && !user && !login.busy && !login.error) void authenticate();
   }, [accountBacked, user, login.busy, login.error, authenticate]);
@@ -267,7 +294,11 @@ function Portal({ current }: { current: Route }) {
       {user && current.mode === 'admin' && <Link to={href('user', current.workspace)}>User mode</Link>}
       {user && current.mode === 'user' && currentGrant?.admin && <Link to={href('admin', current.workspace)}>Admin mode</Link>}</>}
       {user && !accountBacked && <button type="button" className="quiet" onClick={() => logout()}>Sign out</button>}</>}>
-    {!user && accountBacked ? <div className="sign-in"><Heading title="Personal installation"/>
+    {!user && owner ? <OwnerContinuation action={owner} close={closeOwner} signInAgain={workspace => {
+      if (workspace) navigate(href(current.mode, workspace));
+      closeOwner();
+      void authenticate();
+    }}/> : !user && accountBacked ? <div className="sign-in"><Heading title="Personal installation"/>
       {!accountSessionBridge() ? <p>Open the personal portal from Local Setup to use this Mac’s protected session.</p> :
         <><Feedback error={login.error} pending={!login.error}/>
         {login.error && <button type="button" onClick={() => void authenticate()}>Retry connection</button>}</>}
@@ -393,7 +424,7 @@ function MembershipGate({ user, current, onExpired, onGrant, onDenied }: { user:
   </Suspense></DataScope>;
 }
 
-export function App() {
+export function App({ callbackError = false, ownerAction }: { callbackError?: boolean; ownerAction?: OwnerAction }) {
   const [current, setCurrent] = useState(() => route(new URL(location.href)));
   useEffect(() => {
     const pop = () => {
@@ -411,5 +442,5 @@ export function App() {
     setCurrent(route(new URL(location.href)));
     window.scrollTo(0, 0);
   }
-  return <Navigation.Provider value={navigate}><Portal current={current} /></Navigation.Provider>;
+  return <Navigation.Provider value={navigate}><Portal current={current} callbackError={callbackError} ownerAction={ownerAction} /></Navigation.Provider>;
 }

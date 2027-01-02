@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, bounded, id, parse, query, record, rows, scopedRequest } from '../src/api';
-import { callbackCode, membership, principal } from '../src/auth';
+import { membership, principal } from '../src/auth';
 import { reviewed } from '../src/pages/engineering-review';
 import { elapsed, graphLayout } from '../src/pages/execution';
 import { monetary } from '../src/pages/financial';
@@ -32,15 +32,6 @@ describe('scope and verified identity', () => {
     }
     expect(principal({ principalId: T })).toBe(T);
     expect(() => principal({ principalId: 'admin' })).toThrow();
-  });
-  it('requires matching origin, popup, state and bounded code', () => {
-    const popup = {} as Window;
-    const message = { origin: 'https://console.test', source: popup, data: { kind: 'confluxor-console-code', state: H, code: 'code' } } as MessageEvent;
-    expect(callbackCode(message, message.origin, popup, H)).toBe('code');
-    expect(callbackCode(message, 'https://untrusted.test', popup, H)).toBeNull();
-    expect(callbackCode(message, message.origin, {} as Window, H)).toBeNull();
-    expect(callbackCode(message, message.origin, popup, 'wrong')).toBeNull();
-    expect(callbackCode({ ...message, data: { ...message.data, code: 'x'.repeat(4097) } }, message.origin, popup, H)).toBeNull();
   });
 });
 
