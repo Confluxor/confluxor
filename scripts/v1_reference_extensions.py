@@ -12,6 +12,7 @@ V08 = "tests/independent/v08"
 EXPORT_TLS = "tests/independent/engineering/test_cli_export_tls.py"
 CLI_HELP = "tests/independent/cli-help/test_cli_help.py"
 INGRESS_WINDOW = "tests/independent/native-ingress/test_connection_window.py"
+ISSUE_REFERENCE = "tests/independent/publication/test_t05_issue_reference.py"
 OWNER_APPROVAL = "tests/independent/owner-approval/test_owner_approval.py"
 EMERGENCY_STOP = "tests/independent/emergency-stop/test_emergency_stop.py"
 STOP_PATH = "tests/independent/emergency-stop/test_stop_path.py"
@@ -89,7 +90,9 @@ JOURNEYS = {
     "held_review_export": (("HeldReviewExport", "HeldRevisionExport"), 2),
     "imported_build_successor_safety": (("ImportedBuildSuccessorSafety",), 1),
     "imported_issue_isolation": (("ImportedIssueIsolation",), 3),
+    "imported_issue_read_authority": (("ImportedIssueReadAuthority",), 2),
     "imported_issue_text_limit": (("ImportedIssueTextLimit",), 2),
+    "imported_issue_unsynced_edit": (("ImportedIssueUnsyncedEdit",), 7),
     "imported_reviewed_build": (("ImportedReviewedBuild",), 1),
     "legacy_review_installed_journey": (("LegacyReviewInstalledJourney", "PersonalLegacyReviewInstalledJourney",
                                          "PersonalNativeUnsentReviewInstalledJourney",
@@ -129,7 +132,7 @@ JOURNEYS = {
 NATIVE_DATABASE = {"imported_reviewed_build", "remote_candidate_export"}
 STAGE_CONTRACT = "qualified_imported_stage"
 GUARD_PATHS = {name: f"tests/independent/credential-guard/test_{name}.py" for name in CREDENTIAL_GUARD}
-PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, OWNER_APPROVAL, EMERGENCY_STOP, OWNER_COMMANDS, SENDER_SETTINGS, SENDER_SETUP,
+PYTHON_PATHS = (EXPORT_TLS, CLI_HELP, INGRESS_WINDOW, ISSUE_REFERENCE, OWNER_APPROVAL, EMERGENCY_STOP, OWNER_COMMANDS, SENDER_SETTINGS, SENDER_SETUP,
                 *GUARD_PATHS.values(), *MANUAL, *(f"{V08}/test_{name}.py" for name in JOURNEYS))
 
 
@@ -155,6 +158,8 @@ def inventory(suite, python):
     yield suite("v1-native-ingress-window", python + [INGRESS_WINDOW, "."],
                 {"checks": r"PASS: ingress connection window bound is 41\.\.910 s; (7) cases"},
                 "local integration", ("xcrun",))
+    yield suite("v1-draft-issue-reference", python + [ISSUE_REFERENCE],
+                {"checks": r"Issue reference checks: (16) passed, 0 failed\."}, "offline", ("dotnet",))
     for name, (title, count) in CREDENTIAL_GUARD.items():
         yield suite("v1-credential-guard-" + name.replace("_", "-"), python + [GUARD_PATHS[name]],
                     {"checks": rf"Credential guard {title}: ({count}) passed, 0 failed, 0 skipped\."}, "offline", ("dotnet",))

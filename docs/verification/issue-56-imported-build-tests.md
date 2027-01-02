@@ -43,6 +43,7 @@ shown to fail.
 
 ## Open
 
-- An issue edited on GitHub after the review, but not yet synced, can still be approved and
-  published. After a sync both are refused. The fix and its test are separate work.
+- At this revision, an issue edited on GitHub after the review, but not yet synced, could still
+  be approved and published. The fix and its tests are in the
+  [unsynced edit record](issue-56-unsynced-issue-edit.md).
 - A run with a real issue and provider, and the complete cumulative inventory, were not run.

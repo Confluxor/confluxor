@@ -57,16 +57,18 @@ sealed class SyntheticDraftTransport(LocalGitReviewTarget target, string baseCom
         if (credential == "fixture-read-only" && request.Method == HttpMethod.Get)
         {
             if (uri.AbsolutePath == path) return Reply(new { id });
-            if (uri.AbsolutePath != path + "/issues")
+            var single = uri.AbsolutePath == path + "/issues/1";
+            if (!single && uri.AbsolutePath != path + "/issues")
                 throw new InvalidOperationException("Unexpected synthetic issue request.");
             var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 60);
-            return Reply(new[] { new
+            var issue = new
             {
                 repository_url = "https://api.github.com" + path, id = 7001, number = 1,
                 created_at = now, updated_at = now, title = "Synthetic GitHub issue",
                 body = JsonSerializer.Serialize(new { path = "src/settings.json", property = "mode", value = expected }),
                 state = "open", assignees = new[] { new { id = 17 } }
-            } });
+            };
+            return single ? Reply(issue) : Reply(new[] { issue });
         }
         if (credential != "fixture-publication")
             throw new InvalidOperationException("Unexpected synthetic publication identity.");
