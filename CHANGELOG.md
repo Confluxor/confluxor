@@ -1,5 +1,8 @@
 # Changelog
 
+- The Homebrew cask can be generated from the Apple Silicon package alone (refs #54). It then declares
+  `depends_on arch: :arm64`. When an Intel package is also present, the cask is unchanged.
+
 - Require the native AT09 assertion on Apple Silicon and retain Intel diagnostics on the nightly schedule (#7).
 
 - Answer "in progress" for a Build that another worker continues. `execute` returned 422 when

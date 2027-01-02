@@ -525,6 +525,9 @@ def artifact_metadata(args, package_format):
     for rid in ARCHITECTURES[package_format]:
         name = artifact_name(args.product, args.version, rid, package_format)
         package = args.packages / name
+        # V1 supports Apple Silicon only, so the Intel Mac package may be absent.
+        if rid == "osx-x64" and not os.path.lexists(package):
+            continue
         if package.is_symlink() or not package.is_file() or not package.stat().st_size:
             raise ValueError(f"missing or invalid package: {package}")
         results[rid] = (f"{args.base_url}/{name}", digest_for(package))
@@ -534,8 +537,17 @@ def artifact_metadata(args, package_format):
 def homebrew(args, artifacts):
     name, description = PRODUCTS[args.product]
     digest_arm = artifacts["osx-arm64"][1]
-    digest_intel = artifacts["osx-x64"][1]
-    uri = f"{args.base_url}/confluxor-{args.product}-#{{version}}-#{{arch}}.pkg"
+    if "osx-x64" in artifacts:
+        arch = "#{arch}"
+        arch_stanza = '  arch arm: "osx-arm64", intel: "osx-x64"\n\n'
+        checksum = f'  sha256 arm:   "{digest_arm}",\n         intel: "{artifacts["osx-x64"][1]}"\n\n'
+        requirement = ""
+    else:
+        arch = "osx-arm64"
+        arch_stanza = ""
+        checksum = f'  sha256 "{digest_arm}"\n\n'
+        requirement = "  depends_on arch: :arm64\n"
+    uri = f"{args.base_url}/confluxor-{args.product}-#{{version}}-{arch}.pkg"
     caveat = (
         "In Finder, open Applications, then Confluxor, and open onboarding.html."
         if args.product == "runtime"
@@ -544,14 +556,14 @@ def homebrew(args, artifacts):
     return {
         f"Casks/confluxor-{args.product}.rb":
             f'cask "confluxor-{args.product}" do\n'
-            '  arch arm: "osx-arm64", intel: "osx-x64"\n\n'
+            f'{arch_stanza}'
             f'  version "{args.version}"\n'
-            f'  sha256 arm:   "{digest_arm}",\n'
-            f'         intel: "{digest_intel}"\n\n'
+            f'{checksum}'
             f'  url "{uri}"\n  name "{name}"\n  desc "{description}"\n'
             f'  homepage "{HOMEPAGE}"\n\n'
+            f'{requirement}'
             '  depends_on macos: ">= :sonoma"\n\n'
-            f'  pkg "confluxor-{args.product}-#{{version}}-#{{arch}}.pkg"\n\n'
+            f'  pkg "confluxor-{args.product}-#{{version}}-{arch}.pkg"\n\n'
             f'  uninstall pkgutil: "{APPLE_PACKAGE_PREFIX}.{args.product}"\n\n'
             f'  caveats <<~EOS\n    {caveat}\n  EOS\nend\n'
     }
@@ -621,7 +633,7 @@ def main():
     binary.add_argument("--rid", required=True)
     binary.add_argument("--format", required=True, choices=ARCHITECTURES)
     binary.set_defaults(handler=build)
-    metadata = commands.add_parser("channels", help="render metadata from both exact architecture packages")
+    metadata = commands.add_parser("channels", help="render metadata from the exact architecture packages")
     metadata.add_argument("channel", choices=("homebrew", "winget"))
     metadata.add_argument("--packages", required=True, type=Path)
     metadata.add_argument("--base-url", required=True, type=release_url)

@@ -131,7 +131,7 @@ at deployment. Package builders consume the exact staged product/RID tree.
 | macOS ARM64/x64 | Separate graphical PKG, with installer eligibility checks | Apple Developer ID Installer signing, notarization, stapling and Gatekeeper verification |
 | Windows ARM64/x64 | Separate ZIP and WiX graphical MSI definitions | Native WiX build and installation evidence, then Authenticode signing and approved identity |
 | Linux ARM64/x64 | Portable tar.gz and DEB definitions | Verify target distro prerequisites and lifecycle, sign APT metadata before serving |
-| Homebrew | Cask generated from per-architecture PKG checksums | Approved final HTTPS asset addresses, notarized packages and authorized tap/submission |
+| Homebrew | Cask generated from per-architecture PKG checksums (the Intel PKG may be absent) | Approved final HTTPS asset addresses, notarized packages and authorized tap/submission |
 | WinGet | Manifest set generated from MSI identity and checksums | Signed native MSIs, final HTTPS URLs, WinGet validation and publisher submission |
 | GitHub Releases | Staged assets, revision, release inventory and checksums | Pin exact approved tag/commit and sign/attest final bytes before owner-authorized release |
 | NuGet tool | Existing optional .NET tool package | Authorize destination and package signing separately |
