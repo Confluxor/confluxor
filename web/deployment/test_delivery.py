@@ -87,13 +87,17 @@ class DeliveryTests(unittest.TestCase):
 
     def test_dispatch_approval_is_bound_to_actor_revision_target_and_fresh_run(self):
         env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ATTEMPT": "1",
-               "GITHUB_REPOSITORY": "mmeshref/confluxor", "GITHUB_ACTOR": "mmeshref",
-               "GITHUB_TRIGGERING_ACTOR": "mmeshref", "GITHUB_ACTOR_ID": "42", "GITHUB_REPOSITORY_OWNER_ID": "42"}
+               "GITHUB_REPOSITORY": "Confluxor/confluxor", "GITHUB_REPOSITORY_ID": "1481393647",
+               "GITHUB_REPOSITORY_OWNER_ID": "373548068", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_TRIGGERING_ACTOR": "mmeshref", "GITHUB_ACTOR": "mmeshref", "GITHUB_ACTOR_ID": "635129"}
         event = {"inputs": {"operation": "publish", "revision": self.revision, "digest": self.digest,
                             "approval": f"approve publish confluxor.io {self.revision} {self.digest}"}}
         publish.authorize_dispatch(env, event, "publish", self.revision, self.digest)
         for name, value in [("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_EVENT_NAME", "pull_request"),
                             ("GITHUB_TRIGGERING_ACTOR", "collaborator"), ("GITHUB_REPOSITORY_OWNER_ID", "99"),
+                            ("GITHUB_REPOSITORY", "mmeshref/confluxor"), ("GITHUB_REPOSITORY_ID", "99"),
+                            ("GITHUB_REF", "refs/heads/dev"), ("GITHUB_REPOSITORY_OWNER_ID", "635129"),
+                            ("GITHUB_ACTOR_ID", "373548068"), ("GITHUB_ACTOR", "Confluxor"),
                             ("GITHUB_REPOSITORY", "mmeshref/orchestrix"), ("GITHUB_REPOSITORY", "elsewhere/confluxor")]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 publish.authorize_dispatch({**env, name: value}, event, "publish", self.revision, self.digest)
@@ -206,6 +210,25 @@ class DeliveryTests(unittest.TestCase):
         publish.transition(self.store, "rollback", self.revision, self.digest, lambda doc: None)
         self.assertEqual(self.store.objects, self.files)
         self.assertEqual(self.store.state["current"], self.digest)
+
+        # A pre-migration deployment remains recoverable but cannot be submitted as a new candidate.
+        legacy = {key: value.replace(b"Available", b"Coming Soon") for key, value in self.files.items()}
+        doc = artifact.manifest(self.revision, legacy, archived=True)
+        old = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(self.first)) as source, zipfile.ZipFile(old, "w") as dest:
+            for info in source.infolist():
+                data = artifact.json_bytes(doc) if info.filename == "manifest.json" else legacy[info.filename[5:]]
+                dest.writestr(info, data)
+        digest = artifact.sha(old.getvalue())
+        with self.assertRaisesRegex(ValueError, "Incorrect resource availability"):
+            self.push(old.getvalue())
+        self.store.archives[digest] = old.getvalue()
+        self.store.state["current"] = digest
+        self.store.objects = legacy.copy()
+        self.push()
+        publish.transition(self.store, "rollback", self.revision, digest, lambda doc: None)
+        self.assertEqual(self.store.objects, legacy)
+        self.assertEqual(self.store.state["current"], digest)
 
     def test_interrupted_process_requires_exact_recovery(self):
         with self.assertRaises(KeyboardInterrupt):
