@@ -682,3 +682,63 @@ catalog leaves this option absent.
 ### Windows executable Build policy
 
 The Windows stock engineering catalog accepts optional `windowsExecutableBuild` for the existing Build path. It requires the declarative check, reviewed Hyper-V deployment, exact guest policy, private NTFS SSH inputs and pinned peer. Opt-in is independent of provider, authentication and funding. The catalog's profile and the rest of the desktop/macOS defaults are unchanged. [Configuration and native prerequisites](deployment/windows-native-qualification.md#isolated-executable-build)
+
+## AWS Bedrock setup host configuration (optional)
+
+`BedrockHostConfiguration` (`src/Confluxor.Worker/Management/BedrockHostConfiguration.cs`)
+loads optional AWS Bedrock readiness, preflight, staging, and renewal host
+settings at Worker startup. Leaving every variable below unset keeps Bedrock
+host setup disabled without affecting non-AWS providers. Select exactly one
+mode: a pinned JSON setup file or explicit environment variables.
+
+| Mode | Environment variable | Value |
+| --- | --- | --- |
+| Pinned file | `CONFLUXOR_MANAGEMENT_BEDROCK_SETUP_FILE` | Normalized absolute path to the JSON setup document (maximum 16,384 bytes). |
+| Pinned file | `CONFLUXOR_MANAGEMENT_BEDROCK_SETUP_SHA256` | Exact 64-character hexadecimal SHA-256 digest of the setup file bytes. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_SENDER_DIR` | Normalized absolute path to the sender custody directory. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_STAGING_DIR` | Normalized absolute path to the credential staging directory. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_PERMIT_LEDGER_DIR` | Normalized absolute path to the separate permit ledger directory. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_ACCOUNT_ID` | Expected 12-digit AWS account ID. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_SENDER_ROLE_ARN` | Expected STS assumed-role ARN for the sender in the configured account. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_RECONCILER_ROLE_ARN` | Expected distinct STS assumed-role ARN for the reconciler in the configured account. |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_PERMIT_KEY_FILE` | Normalized absolute path to the P-256 ES256 permit-authority public key (SPKI DER). |
+| Environment | `CONFLUXOR_MANAGEMENT_BEDROCK_RECONCILER_KEY_FILE` | Normalized absolute path to the P-256 ES256 reconciler public key (SPKI DER). |
+| Environment (optional) | `CONFLUXOR_MANAGEMENT_BEDROCK_RENEWAL_WINDOW_SECONDS` | Optional proactive renewal window in seconds (`60`–`43200`). |
+| Sender-routed (env) | `CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_ENDPOINT` | Loopback HTTPS origin (`https://localhost:<port>/`) of the dedicated `SenderUid` metered receiver. |
+| Sender-routed (env) | `CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_CERT_SHA256` | Exact 64-character SHA-256 hex digest of the metered receiver TLS leaf certificate. |
+| Sender-routed (env) | `CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_CA_FILE` | Normalized absolute path to the public PEM root CA authenticating the receiver certificate. |
+| Sender-routed (env) | `CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_TOKEN_FILE` | Normalized absolute path to the Worker-owned `0600` bearer token matching sender `control-token.sha256` (distinct from `handoff-token.sha256`). |
+
+In sender-routed mode (used under separate Worker and sender UIDs), supply
+`senderControlEndpoint`, `senderControlCertificateSha256`,
+`senderControlRootCaPath`, and `senderControlTokenPath` in the pinned setup
+JSON file (or the four `CONFLUXOR_MANAGEMENT_BEDROCK_CONTROL_*` environment
+variables) alongside `expectedAccountId`, `expectedSenderRoleArn`, and
+`expectedReconcilerRoleArn`, and **omit** `senderDirectory`,
+`stagingDirectory`, and `permitLedgerDirectory`. The Worker never opens
+sender custody directories or AWS credentials; it forwards readiness, preflight,
+staging, and renewal requests to the `SenderUid` receiver over loopback TLS 1.3
+using the dedicated control bearer.
+
+In a named macOS personal managed profile (`engineering/managed.json`), supply
+both `BEDROCK_SETUP_FILE` (a relative path contained inside `engineering/`) and
+`BEDROCK_SETUP_SHA256` (exact lowercase 64-hex SHA-256 digest); supplying only
+one fails closed. After rotating `bedrock-sender.json` / `configuration.json`,
+separate the sender and qualifier accounts (matching
+[qualified-inference-gateway.md](deployment/qualified-inference-gateway.md)):
+
+- Sender account: `Confluxor.Worker provider-stage-bedrock-sender <sender-dir> <staging-dir> <ledger-dir>` (reads bounded STS JSON from private stdin)
+- Sender account: `Confluxor.Worker provider-activate-bedrock-sender <sender-dir> <staging-dir> <ledger-dir> <expected-config-sha256> <account-id> <sender-role-arn>`
+- Qualifier account (no access to `SenderDirectory`, `bedrock-sender.json`, or `permit-authority.pkcs8`): `Confluxor.Worker provider-requalify-bedrock-gateway <config-copy> <qual-der> <signing-key-pkcs8> <prior-qual-json> <output-qual-json> <expected-prior-config-sha256> <expected-next-config-sha256> <expected-sender-role-arn> [--validity-seconds N] [--sts-expires-at ISO8601]` (caps `StatusExpiresAt` at `--sts-expires-at` when passed or at the prior qualification's `StatusExpiresAt` when omitted, failing closed if expired or within 30 seconds)
+- Sender account (validates active STS expiration, refuses `StatusExpiresAt > stsExpiration`, and validates `native-receiver.json` before publishing `qualification.json` for both initial qualification and requalification): `Confluxor.Worker provider-apply-bedrock-qualification <sender-dir> <new-qual-json> [--update-receiver-settings]`
+
+Startup fails closed if pinned-file and environment-variable modes are mixed,
+if sender-routed control settings are mixed with local custody directories, if
+any required variable is missing, if the file is missing, symlinked, oversized,
+malformed, or does not match its SHA-256 pin, if local sender, staging, and
+permit ledger directories overlap, if account or role ARNs are invalid or
+non-distinct, if `proactiveRenewalWindowSeconds` is outside `60`–`43200`, or
+if the configured account, endpoint, certificate pin, or public keys disagree
+with the qualified Bedrock gateway. Offline checks cover configuration
+validation and stubbed flows only; live AWS acceptance remains open under
+Issue #49.

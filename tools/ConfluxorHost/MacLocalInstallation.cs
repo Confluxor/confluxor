@@ -1168,10 +1168,12 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
                 "FUNDING_CEILINGS" when field.Value.ValueKind == JsonValueKind.String &&
                     field.Value.GetString() is "managed" or "deployment" => field.Value.GetString()!,
                 "ENGINEERING_GENERATIONS_SHA256" or "GITHUB_PUBLICATION_SHA256" or "FUNDING_ALLOCATIONS_SHA256" or
-                    "MODEL_CATALOGUE_SHA256" or "MODEL_QUALIFICATIONS_SHA256" or "LOCAL_PROVIDER_EPOCH_SHA256" =>
+                    "MODEL_CATALOGUE_SHA256" or "MODEL_QUALIFICATIONS_SHA256" or "BEDROCK_SETUP_SHA256" or
+                    "LOCAL_PROVIDER_EPOCH_SHA256" =>
                     RequireDigest(field.Value),
                 "INSTALLATION_GRANTS_FILE" or "ENGINEERING_FILE" or "ENGINEERING_GENERATIONS_FILE" or "GITHUB_PUBLICATION_FILE" or
                     "FUNDING_ALLOCATIONS_FILE" or "REPORTING_FILE" or "MODEL_CATALOGUE_FILE" or "MODEL_QUALIFICATIONS_FILE" or
+                    "BEDROCK_SETUP_FILE" or
                     "REMOTE_SOURCE_POLICY_DIR" or "WORK_SOURCE_CREDENTIAL_DIRECTORY" or "LOCAL_PROVIDER_EPOCH_FILE" or
                     "PROVIDER_CREDENTIAL_VERSIONS" or "PROVIDER_CREDENTIAL_DIRECTORY" => ContainedPath(field.Value),
                 _ => throw new LocalSetupException("Unsupported personal managed setting.")
@@ -1179,6 +1181,8 @@ internal sealed partial class MacLocalInstallation(string root, string release, 
         }
         if (!settings.ContainsKey("INSTALLATION_GRANTS_FILE"))
             throw new LocalSetupException("Personal managed engineering requires an activated installation grant declaration.");
+        if (settings.ContainsKey("BEDROCK_SETUP_FILE") != settings.ContainsKey("BEDROCK_SETUP_SHA256"))
+            throw new LocalSetupException("Personal Bedrock setup requires both BEDROCK_SETUP_FILE and BEDROCK_SETUP_SHA256.");
         _ = ReadPinnedEngineeringFile(settings["ENGINEERING_FILE"], settings["LOCAL_ENGINEERING_CATALOG_SHA256"], 65536);
         settings["LOCAL_ENGINEERING_MANAGED"] = "enabled";
 

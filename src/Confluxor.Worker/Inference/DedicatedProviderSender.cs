@@ -275,8 +275,12 @@ internal sealed class DedicatedProviderSender(string directory, TimeProvider clo
         bool Current()
         {
             using var withdrawal = PosixPrivateStorage.OpenReceipt(root, "withdrawn");
-            using var activation = route.Protocol == NativeInferenceRoute.ChatGpt
-                ? PosixPrivateStorage.OpenReceipt(root, SenderSubscriptionActivation.PendingFile) : null;
+            using var activation = route.Protocol switch
+            {
+                NativeInferenceRoute.ChatGpt => PosixPrivateStorage.OpenReceipt(root, SenderSubscriptionActivation.PendingFile),
+                NativeInferenceRoute.Converse => PosixPrivateStorage.OpenReceipt(root, BedrockCredentialActivation.PendingFile),
+                _ => null
+            };
             if (withdrawal is not null || activation is not null ||
                 Digest(Read(root, "configuration.json", 16384)) != configurationDigest ||
                 !PersonalSenderInstallation.Allows(configuration, personalInstallation, directory))

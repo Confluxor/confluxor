@@ -37,6 +37,9 @@ internal static class DedicatedSubscriptionNativeHost
 
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? QualificationMode { get; init; }
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public BedrockSenderControlSettings? BedrockControl { get; init; }
     }
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -125,11 +128,14 @@ internal static class DedicatedSubscriptionNativeHost
                 PinnedPersonalTransport = pinnedPersonalTransport }.HandleAsync(context));
 
     internal static WebApplication BuildMetered(Selection state, DedicatedMeteredAuthority.BeginDispatch authority,
-        Func<Uri, string, HttpMessageHandler>? fixtureTransport = null) =>
+        Func<Uri, string, HttpMessageHandler>? fixtureTransport = null,
+        Func<Uri, HttpMessageHandler>? bedrockControlTransport = null) =>
         BuildListener(state, (gateway, context) => new DedicatedMeteredAuthority(state.Directory, gateway, authority)
-            { FixtureTransport = fixtureTransport, PersonalInstallation = state.Configuration.PersonalInstallation }.HandleAsync(context));
+            { FixtureTransport = fixtureTransport, PersonalInstallation = state.Configuration.PersonalInstallation }.HandleAsync(context),
+            bedrockControlTransport);
 
-    private static WebApplication BuildListener(Selection state, Func<QualifiedGateway, HttpContext, Task<IResult>> receive)
+    private static WebApplication BuildListener(Selection state, Func<QualifiedGateway, HttpContext, Task<IResult>> receive,
+        Func<Uri, HttpMessageHandler>? bedrockControlTransport = null)
     {
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = [] });
         builder.Configuration.Sources.Clear();
@@ -170,6 +176,14 @@ internal static class DedicatedSubscriptionNativeHost
 
         var app = builder.Build();
         app.MapPost(state.Endpoint.AbsolutePath, (Func<HttpContext, Task<IResult>>)ReceiveAsync);
+        if (state.Configuration.MeteredWorkspace is not null && state.Configuration.BedrockControl is not null)
+        {
+            var controlAuthority = new BedrockSenderControlAuthority(state, state.Clock, bedrockControlTransport);
+            app.MapPost(BedrockSenderControl.ReadinessPath, (Func<HttpContext, Task<IResult>>)(ctx => controlAuthority.HandleAsync(ctx, "readiness")));
+            app.MapPost(BedrockSenderControl.PreflightPath, (Func<HttpContext, Task<IResult>>)(ctx => controlAuthority.HandleAsync(ctx, "preflight")));
+            app.MapPost(BedrockSenderControl.StagePath, (Func<HttpContext, Task<IResult>>)(ctx => controlAuthority.HandleAsync(ctx, "stage")));
+            app.MapPost(BedrockSenderControl.RenewPath, (Func<HttpContext, Task<IResult>>)(ctx => controlAuthority.HandleAsync(ctx, "renew")));
+        }
         return app;
 
         async Task<IResult> ReceiveAsync(HttpContext context)
@@ -307,6 +321,8 @@ internal static class DedicatedSubscriptionNativeHost
             Configuration.DatabaseRootSha256, Configuration.AuthorityEpoch);
 
         private readonly TimeProvider clock;
+        internal TimeProvider Clock => clock;
+        internal bool CurrentDirectoryCheck() => CurrentDirectory();
         private readonly string settingsDigest;
         private readonly byte[]? qualificationKey;
         private readonly object gate = new();
@@ -365,6 +381,21 @@ internal static class DedicatedSubscriptionNativeHost
                 else if (Configuration.MacSocketDirectory is not null || Configuration.MacTlsIngressPath is not null ||
                     Configuration.MacTlsIngressSha256 is not null)
                     throw Refused();
+                if (Configuration.BedrockControl is { } control)
+                {
+                    if (!metered ||
+                        !Path.IsPathFullyQualified(control.StagingDirectory) ||
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(control.StagingDirectory)) != control.StagingDirectory ||
+                        !Path.IsPathFullyQualified(control.ReconcilerPublicKeyPath) ||
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(control.ReconcilerPublicKeyPath)) != control.ReconcilerPublicKeyPath ||
+                        PosixPrivateStorage.DirectoryTreesOverlap(Directory, control.StagingDirectory) ||
+                        Configuration.MacSocketDirectory is { } macSock &&
+                            PosixPrivateStorage.DirectoryTreesOverlap(macSock, control.StagingDirectory) ||
+                        BedrockSetupReadinessEvaluator.ExtractRoleName(control.ExpectedReconcilerRoleArn) is null ||
+                        control.ProactiveRenewalWindowSeconds is { } sec && sec is < 60 or > 43200 ||
+                        control.ReconcilerPublicKeySha256 is { } keyPin && !QualifiedGateway.ValidDigest(keyPin.ToUpperInvariant()))
+                        throw Refused();
+                }
                 Certificate = LoadListenerCertificate();
             }
             catch { socketDirectory?.Dispose(); DirectoryHandle.Dispose(); throw; }
@@ -448,9 +479,48 @@ internal static class DedicatedSubscriptionNativeHost
                     socketDirectory is not null && PosixPrivateStorage.Identity(ledger) == PosixPrivateStorage.Identity(socketDirectory))
                     throw Refused();
 
+                if (metered is not null && !allowExpiredCatalogue)
+                {
+                    if (configuration.Sender is not { } senderBinding)
+                        throw Refused();
+                    byte[] senderCredBytes = DedicatedProviderSender.Read(DirectoryHandle, "bedrock-sender.json", 16384);
+                    if (!string.Equals(DedicatedProviderSender.Digest(senderCredBytes), senderBinding.CredentialSha256, StringComparison.OrdinalIgnoreCase))
+                        throw Refused();
+                    BedrockSignedTransport.Credential? senderCred;
+                    try
+                    {
+                        senderCred = JsonSerializer.Deserialize<BedrockSignedTransport.Credential>(senderCredBytes, QualifiedGateway.Json);
+                    }
+                    catch (JsonException)
+                    {
+                        throw Refused();
+                    }
+                    if (senderCred?.Expiration is not { } stsExpiration ||
+                        stsExpiration <= clock.GetUtcNow() ||
+                        gateway.StatusExpiresAt > stsExpiration)
+                        throw Refused();
+                }
+
                 latestVerified = gateway.VerifiedAt;
                 latestDigest = gateway.EvidenceDigest;
                 return gateway;
+            }
+        }
+
+        internal QualifiedGateway? TryLoadQualificationMetadata()
+        {
+            if (qualificationKey is null)
+                return null;
+            try
+            {
+                byte[] encoded = DedicatedProviderSender.Read(DirectoryHandle, "qualification.json", 32768);
+                return QualifiedGateway.Load(encoded, qualificationKey, clock, credentialEpoch: null,
+                    personalReceiver: false, retainExpiredMetadata: true);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException or
+                JsonException or CryptographicException)
+            {
+                return null;
             }
         }
 
@@ -469,10 +539,17 @@ internal static class DedicatedSubscriptionNativeHost
                     RandomAccess.GetLength(listenerPassword) is < 1 or > 256)
                     throw Refused();
             }
-            if (DedicatedProviderSender.Read(DirectoryHandle, "handoff-token.sha256", 32).Length != 32 ||
+            var handoffHash = DedicatedProviderSender.Read(DirectoryHandle, "handoff-token.sha256", 32);
+            if (handoffHash.Length != 32 ||
                 DedicatedProviderSender.Digest(DedicatedProviderSender.Read(DirectoryHandle, "authorization.der", 4096)) !=
                 authorityDigest)
                 throw Refused();
+            if (Configuration.BedrockControl is not null)
+            {
+                var controlHash = DedicatedProviderSender.Read(DirectoryHandle, BedrockSenderControl.ControlTokenHashFile, 32);
+                if (controlHash.Length != 32 || CryptographicOperations.FixedTimeEquals(controlHash, handoffHash))
+                    throw Refused();
+            }
             byte[] key = DedicatedProviderSender.Read(DirectoryHandle, "permit-authority.pkcs8", 4096);
             try
             {

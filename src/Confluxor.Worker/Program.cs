@@ -65,6 +65,22 @@ if (args is ["provider-activate-subscription-sender", var activationDirectory, v
     && !OperatingSystem.IsWindows())
     return Confluxor.Worker.Inference.SenderSubscriptionActivation.Run(activationDirectory, grantDirectory, configurationDigest);
 
+if (args.Length > 0 && args[0] == "provider-requalify-bedrock-gateway")
+    return Confluxor.Worker.Inference.BedrockGatewayRequalification.Run(args[1..]);
+
+if (args.Length > 0 && args[0] == "provider-apply-bedrock-qualification")
+    return Confluxor.Worker.Inference.BedrockGatewayRequalification.RunApplyCli(args[1..]);
+
+if (args is ["provider-stage-bedrock-sender", var bedrockStageSenderDir, var bedrockStagingDir, var bedrockStageLedgerDir])
+    return Confluxor.Worker.Inference.BedrockGatewayRequalification.RunStageCli(
+        bedrockStageSenderDir, bedrockStagingDir, bedrockStageLedgerDir);
+
+if (args is ["provider-activate-bedrock-sender", var bedrockActSenderDir, var bedrockActStagingDir,
+    var bedrockActLedgerDir, var bedrockActExpectedSha, var bedrockActAccountId, var bedrockActRoleArn])
+    return Confluxor.Worker.Inference.BedrockGatewayRequalification.RunActivateCli(
+        bedrockActSenderDir, bedrockActStagingDir, bedrockActLedgerDir,
+        bedrockActExpectedSha, bedrockActAccountId, bedrockActRoleArn);
+
 if (args is [var nativeSenderOperation, var receiverDirectory] &&
     nativeSenderOperation is "provider-serve-subscription" or "provider-check-subscription-receiver" or
         "provider-serve-metered" or "provider-check-metered-receiver")

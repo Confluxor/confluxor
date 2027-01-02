@@ -450,8 +450,28 @@ path, including a generation inventory's default catalog),
 `ENGINEERING_GENERATIONS_FILE` with `ENGINEERING_GENERATIONS_SHA256`,
 `FUNDING_ALLOCATIONS_FILE` with `FUNDING_ALLOCATIONS_SHA256`,
 `MODEL_CATALOGUE_FILE` with `MODEL_CATALOGUE_SHA256`,
-`MODEL_QUALIFICATIONS_FILE` with `MODEL_QUALIFICATIONS_SHA256`, and
+`MODEL_QUALIFICATIONS_FILE` with `MODEL_QUALIFICATIONS_SHA256`,
+`BEDROCK_SETUP_FILE` with `BEDROCK_SETUP_SHA256`, and
 `REPORTING_FILE`. The existing Worker validates each selection and its pin.
+
+For a dedicated Bedrock metered route on an installed Mac, declare
+`personalSenders.metered` in `engineering/selection.json` (pinning
+`engineering/senders/metered/native-receiver.json` with an optional
+`bedrockControl` block), and set **both** `BEDROCK_SETUP_FILE` (for example,
+`"bedrock-setup.json"`) and `BEDROCK_SETUP_SHA256` in
+`engineering/managed.json`. Supplying only one of the two keys is rejected.
+Configure `bedrock-setup.json` in sender-routed mode
+(`senderControlEndpoint`, `senderControlCertificateSha256`,
+`senderControlRootCaPath`, `senderControlTokenPath`) so the Worker delegates
+readiness, preflight, staging, and renewal to the metered receiver over
+loopback TLS 1.3 using the dedicated control bearer (`control-token.sha256`).
+After renewal changes `configuration.json`, export the non-secret
+`configuration.json` copy to the separate qualifier account and run
+`Confluxor.Worker provider-requalify-bedrock-gateway`, then run
+`Confluxor.Worker provider-apply-bedrock-qualification --update-receiver-settings`
+under the sender account (validating `native-receiver.json` before overwriting
+`qualification.json`), update the `personalSenders.metered` pin in
+`selection.json` and database enrollment, and restart the stopped profile.
 
 After draining an existing deployment through its normal controls, stop and
 start only this named profile. Record the previous approved selection and

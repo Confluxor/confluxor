@@ -125,7 +125,7 @@ internal sealed partial class ConsolePortal
         return area switch
         {
             "platform" => page is "overview" or "operations" or "providers" or "finance" or "governance" or "incidents" or "configuration",
-            "admin" or "workspace" => page is "setup" or "overview" or "backlog" or "members" or "sources" or "finance" or "providers" or "quality" or "governance" or "incidents" or "recovery",
+            "admin" or "workspace" => page is "setup" or "overview" or "backlog" or "members" or "sources" or "finance" or "providers" or "bedrock-setup" or "quality" or "governance" or "incidents" or "recovery",
             "user" or "engineer" => page is "overview" or "projects" or "tasks" or "runs" or "clarifications" or "usage" or "quality" or "recovery",
             _ => false
         };

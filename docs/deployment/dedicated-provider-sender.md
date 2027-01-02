@@ -409,6 +409,74 @@ held. The actual billing evidence and
 single-invocation cohort must qualify independently in V12.1.
 [Bedrock billing evidence grains](https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html)
 
+### Sender-routed Bedrock control and post-renewal requalification
+
+Under separate Worker and sender UIDs, version 2 of `native-receiver.json` may
+include an optional `bedrockControl` object (`stagingDirectory`,
+`expectedReconcilerRoleArn`, `reconcilerPublicKeyPath`, optional
+`proactiveRenewalWindowSeconds`, optional `reconcilerPublicKeySha256`) and a
+distinct sender-private `control-token.sha256` receipt (32 bytes, verified to
+differ from `handoff-token.sha256`). When enabled, the metered receiver exposes
+four loopback TLS 1.3 (or macOS private Unix socket) routes executed strictly
+under `SenderUid`:
+
+- `POST /v1/dedicated-metered/bedrock/readiness`
+- `POST /v1/dedicated-metered/bedrock/preflight`
+- `POST /v1/dedicated-metered/bedrock/stage`
+- `POST /v1/dedicated-metered/bedrock/renew`
+
+`handoff-token` is rejected on `/bedrock/*`, and `control-token` is rejected
+on `/v1/dedicated-metered`. The Worker connects via `BedrockSenderControlClient`
+using only the endpoint, pinned leaf SHA-256, public root CA, and its own
+`0600` control bearer; it never opens `SenderDirectory`, `StagingDirectory`, or
+`PermitLedgerDirectory`.
+
+Renewing `bedrock-sender.json` rewrites `configuration.json`, so the existing
+v6 `dedicated-metered-v1` qualification pin fails closed until requalified.
+Readiness surfaces the drift (`currentConfigurationSha256 !=
+qualifiedConfigurationSha256`) while `/v1/dedicated-metered` refuses dispatch.
+In sender-routed mode, the Worker forwards its configured `expectedAccountId`
+and `expectedSenderRoleArn` on readiness and preflight checks so role drift
+reports `NotReady`. Requalify using the two-account flow (qualifier signing key
+never resides on the sender or Worker account):
+
+1. Export the non-secret `configuration.json` snapshot, `qualification.der`, and
+   prior `qualification.json` to the separate qualifier account. Run
+   `Confluxor.Worker provider-requalify-bedrock-gateway` with the qualifier's
+   `0600` private signing key and the expected sender role ARN (preserving all
+   non-credential bindings). Passing `--sts-expires-at ISO8601` caps
+   `StatusExpiresAt` at `min(now + validity, prior.ExpiresAt, tariff.ExpiresAt,
+   localAccounting.ExpiresAt, --sts-expires-at)` and fails closed if the
+   resulting window is within 30 seconds. Omitting `--sts-expires-at` never
+   silently extends validity: `StatusExpiresAt` is capped at the prior
+   qualification's `StatusExpiresAt` (failing closed with `SessionExpired` if
+   expired or within 30 seconds). Duplicate or malformed `--sts-expires-at`
+   flags are rejected.
+2. Transfer the newly signed qualification JSON to the sender account and run
+   `Confluxor.Worker provider-apply-bedrock-qualification` (optionally with
+   `--update-receiver-settings`). For both initial qualification and
+   requalification, apply validates active `bedrock-sender.json` (failing closed
+   on missing or expired STS expiry), refuses with zero partial writes if
+   `StatusExpiresAt` exceeds the active STS credential expiration, and fully
+   validates `native-receiver.json` before publishing `qualification.json`.
+   `provider-check-metered-receiver` and active `/v1/dedicated-metered` dispatch
+   enforce the same STS expiry cap and fail closed when STS expiry is missing.
+3. Update database enrollment/selection pins and reload the receiver and Worker.
+
+Readiness evaluation (`/providers/bedrock/readiness`, including sender-routed
+control mode) and the portal Bedrock setup view
+(`/console/admin/{workspace}/bedrock-setup`) compute and display
+`effectiveExpiresAtUtc = min(qualificationExpiresAtUtc, stsExpiresAtUtc)` and
+fail closed (never silently extending validity) whenever a required STS or
+qualification expiry is missing. When `qualificationExpiresAtUtc >
+stsExpiresAtUtc`, readiness returns `NotReady` with a `qualification` finding
+(`CustodyTrustSeparationInvalid`, projected as `custody-configuration-invalid`
+in persisted provider readiness) while still reporting the capped effective
+expiry and blocking dispatch consistently with the metered receiver.
+
+Sender-side CLI staging and activation remain available via
+`provider-stage-bedrock-sender` and `provider-activate-bedrock-sender`.
+
 The dedicated personal subscription sender requests identity encoding together
 with the event-stream media type. A missing encoding or one explicit identity
 coding is valid for an event stream. Other encodings and non-stream responses

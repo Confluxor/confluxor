@@ -686,7 +686,7 @@
       "id": "586a5a26e625-1",
       "component": "BedrockSetup",
       "source": "pages/bedrock-setup.tsx",
-      "line": 89,
+      "line": 266,
       "element": "button",
       "labelHint": "<button type=\"button\" disabled={opened && view.isFetching} onClick={() => opened ? void view.refetch() : setOpened(true)} >",
       "capabilityIds": [
@@ -698,12 +698,12 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "b73f9ae6749a-1",
+      "id": "c16e2d5c3c0f-1",
       "component": "BedrockSetup",
       "source": "pages/bedrock-setup.tsx",
-      "line": 171,
+      "line": 359,
       "element": "input",
-      "labelHint": "<input type=\"text\" value={expectedDigest} maxLength={64} autoComplete=\"off\" spellCheck={false} disabled={renew.busy} onChange={event => { setExpectedD",
+      "labelHint": "<input type=\"text\" value={resolvedAccount} maxLength={12} autoComplete=\"off\" spellCheck={false} disabled={preflight.busy} onChange={event => { setAcco",
       "capabilityIds": [
         "workspace.bedrock-setup"
       ],
@@ -713,12 +713,192 @@
       "verification": "control-level execution pending"
     },
     {
-      "id": "3ea4008c4ac3-1",
+      "id": "8a1ebea8b701-1",
       "component": "BedrockSetup",
       "source": "pages/bedrock-setup.tsx",
-      "line": 184,
+      "line": 374,
+      "element": "input",
+      "labelHint": "<input type=\"text\" list={regionListId} value={resolvedRegion} autoComplete=\"off\" spellCheck={false} disabled={preflight.busy} onChange={event => { set",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "5efea6e7926a-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 394,
+      "element": "select",
+      "labelHint": "<select value={resolvedModel} disabled={preflight.busy} onChange={event => { setModelEdited(true); setModelInput(event.target.value); if (preflight.er",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "6b89026d349d-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 415,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={!preflightCanRun} onClick={() => { void preflight.run((request, signal) => preflightBedrockSelection( request, workspa",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "0d1cc5c101aa-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 471,
+      "element": "textarea",
+      "labelHint": "<textarea value={rawStsJson} rows={3} autoComplete=\"off\" spellCheck={false} disabled={stage.busy} onChange={event => { setRawStsJson(event.target.valu",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "e0892f434828-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 484,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={stage.busy || !rawStsJson.trim()} onClick={handleParseStsJson}>",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "b8e609bdc26d-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 490,
+      "element": "input",
+      "labelHint": "<input type=\"password\" value={stsAccessKeyId} maxLength={128} autoComplete=\"off\" spellCheck={false} disabled={stage.busy} onChange={event => { setStsA",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "0a300198df1d-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 504,
+      "element": "input",
+      "labelHint": "<input type=\"password\" value={stsSecretAccessKey} maxLength={256} autoComplete=\"off\" spellCheck={false} disabled={stage.busy} onChange={event => { set",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "5dd6f268d9c0-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 518,
+      "element": "input",
+      "labelHint": "<input type=\"password\" value={stsSessionToken} maxLength={4097} autoComplete=\"off\" spellCheck={false} disabled={stage.busy} onChange={event => { setSt",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "c59728f41b59-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 532,
+      "element": "input",
+      "labelHint": "<input type=\"text\" value={stsExpirationUtc} placeholder=\"2026-12-31T14:00:00Z\" autoComplete=\"off\" spellCheck={false} disabled={stage.busy} onChange={e",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "10ee8d3386b9-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 545,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={stage.busy || isStaticAkiaKey} onClick={handleStageSubmit} >",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "74d39cb1d477-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 573,
+      "element": "input",
+      "labelHint": "<input type=\"text\" value={effectiveDigest} maxLength={64} autoComplete=\"off\" spellCheck={false} disabled={renew.busy} onChange={event => { setDigestEd",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "1bd1b0373ce3-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 588,
+      "element": "button",
+      "labelHint": "<button type=\"button\" disabled={renew.busy} onClick={() => { setDigestEdited(true); setExpectedDigest(report.currentConfigurationSha256!); if (renew.e",
+      "capabilityIds": [
+        "workspace.bedrock-setup"
+      ],
+      "authoredScenarios": [
+        "tests/bedrock-setup.unit.tsx"
+      ],
+      "verification": "control-level execution pending"
+    },
+    {
+      "id": "8ef89f9847fa-1",
+      "component": "BedrockSetup",
+      "source": "pages/bedrock-setup.tsx",
+      "line": 600,
       "element": "Confirm",
-      "labelHint": "<Confirm label=\"Activate renewed credentials\" disabled={!digestValid || renew.busy} action={() => { void renew.run((request, signal) => activateBedroc",
+      "labelHint": "<Confirm label=\"Activate renewed credentials\" disabled={!digestValid || renew.busy} action={() => { void renew.run(async (request, signal) => { const ",
       "capabilityIds": [
         "workspace.bedrock-setup"
       ],
