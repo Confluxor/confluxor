@@ -57,9 +57,11 @@ def metadata(path):
 class PublicPage(HTMLParser):
     """Independently check static visitor actions and per-page publication metadata."""
 
-    def __init__(self):
+    def __init__(self, *, archived=False):
         super().__init__(convert_charrefs=True)
         self.canonical, self.indexing, self.resources = [], [], set()
+        self.archived = archived
+        self.source_labels = set()
         self.resource = None
         self.label = []
 
@@ -89,14 +91,19 @@ class PublicPage(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "li" and self.resource:
-            expected = "Available" if self.resource in {"source", "contributing"} else "Coming Soon"
-            require(" ".join(" ".join(self.label).split()).endswith(expected),
-                    "Incorrect resource availability")
+            label = " ".join(" ".join(self.label).split())
+            expected = "Coming Soon"
+            if self.resource in {"source", "contributing"}:
+                # Verified pre-migration archives predate the public repository.
+                if not self.archived or not label.endswith("Coming Soon"):
+                    expected = "Available"
+                self.source_labels.add(expected)
+            require(label.endswith(expected), "Incorrect resource availability")
             self.resources.add(self.resource)
             self.resource = None
 
 
-def manifest(revision, files):
+def manifest(revision, files, *, archived=False):
     require(REVISION.fullmatch(revision), "Full lowercase Git commit required")
     require(REQUIRED <= files.keys(), "Required pre-launch route or asset missing")
     require(len(files) <= 200 and sum(map(len, files.values())) <= MAX_BYTES, "Output size limit exceeded")
@@ -112,9 +119,9 @@ def manifest(revision, files):
             originals.add(match[2])
         require(not PRIVATE.search(data), f"Private content in {path}")
     require(REQUIRED_ASSETS <= originals, "Missing required fingerprinted asset")
-    advertised = set()
+    advertised, source_labels = set(), set()
     for path in PAGES:
-        page = PublicPage()
+        page = PublicPage(archived=archived)
         page.feed(files[path].decode("utf-8"))
         page.close()
         expected = [] if path == "404.html" else [f"https://{DOMAIN}/" + path.removesuffix("index.html")]
@@ -122,6 +129,8 @@ def manifest(revision, files):
         require(page.indexing == (["index,follow"] if expected else ["noindex,nofollow,nosnippet,noarchive"]),
                 f"Incorrect indexability in {path}")
         advertised.update(page.resources)
+        source_labels.update(page.source_labels)
+    require(len(source_labels) <= 1, "Inconsistent source availability")
     require({"source", "downloads", "installation", "homebrew", "packages", "containers",
              "contributing", "artifacts", "documentation", "screenshots"} <= advertised,
             "Missing resource availability")
@@ -155,7 +164,7 @@ def pack(root, revision):
     return out.getvalue()
 
 
-def inspect(payload, digest, revision=None):
+def inspect(payload, digest, revision=None, *, archived=False):
     require(DIGEST.fullmatch(digest) and sha(payload) == digest, "Archive SHA-256 mismatch")
     require(len(payload) <= MAX_BYTES + 200_000, "Oversized archive")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
@@ -169,7 +178,7 @@ def inspect(payload, digest, revision=None):
         files = {name[5:]: archive.read(name) for name in names if name.startswith("site/")}
         doc = json.loads(archive.read("manifest.json"))
         require(revision is None or doc["revision"] == revision, "Wrong publication revision")
-        require(doc == manifest(doc["revision"], files), "Invalid manifest or file checksum")
+        require(doc == manifest(doc["revision"], files, archived=archived), "Invalid manifest or file checksum")
     return doc, files
 
 
