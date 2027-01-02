@@ -348,8 +348,16 @@ internal static partial class EngineeringWorkflowApi
     private static bool HasBody(HttpContext context) => context.Request.ContentLength is > 0 ||
         context.Request.Headers.ContainsKey("Transfer-Encoding");
 
-    private static string? ReplyState(SchedulingResult result) =>
-        result.Job is {State:ScheduledState.Completed} && result.Status == SchedulingStatus.Denied ? "Failed" : result.Job?.State.ToString();
+    // The author of a Build without stages settles before the checks. Its job alone would call an unfinished Build completed.
+    internal static string? ReplyState(SchedulingResult result) => result switch
+    {
+        { Job.State: ScheduledState.Completed, Status: SchedulingStatus.Denied } => "Failed",
+        { Job.State: ScheduledState.Completed, Reason: SchedulingReason.Cancelled } => nameof(ScheduledState.Cancelled),
+        { Job.State: ScheduledState.Completed, Status: SchedulingStatus.Deferred, Reason: SchedulingReason.CapacityExhausted } =>
+            nameof(ScheduledState.Queued),
+        { Job.State: ScheduledState.Completed, Status: SchedulingStatus.Deferred } => nameof(BuildRunState.Verifying),
+        _ => result.Job?.State.ToString()
+    };
 
     private static int ReplyCode(SchedulingResult result, bool hasOutput) => result.Status switch
     {

@@ -68,7 +68,7 @@ public sealed partial class PostgreSqlOrchestrationPersistence : IEligibleSchedu
                     var authority = await ReadJobAuthorityAsync(db, job, checkpoint, ct);
                     if (!engineering && authority.ParentCheckpoint?.Inputs.EngineeringIntent is not null) continue;
                     if (job.State == ScheduledState.Completed
-                        ? SchedulingTransaction.MayResumeRemoteBuildVerification(authority, now)
+                        ? SchedulingTransaction.MayResumeBuildVerification(authority, now)
                         : SchedulingTransaction.IsDueAndAuthorized(authority, now))
                         eligible.Add(new(job, checkpoint));
                 }

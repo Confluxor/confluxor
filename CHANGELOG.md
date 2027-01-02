@@ -1,5 +1,26 @@
 # Changelog
 
+- Answer "in progress" for a Build that another worker continues. `execute` returned 422 when
+  the background worker had claimed the Build or one of its steps first, and 404 when it did so
+  after the request had read the Build. Both now return 202 and the current state. A refusal is
+  only given for the current state, with every authority check repeated.
+- Accept a Build while another one is being checked. The Docker readiness question no longer
+  takes the lock of a running check, and a Build now reserves that lock before it claims its
+  final verification. While another Build holds it, `execute` returns 202 with the state
+  `Queued`, and the background worker continues the Build by itself, also after a restart. One
+  Build is still checked at a time.
+  - A Build with stages stays queued and keeps its claims.
+  - A local Build with a single author has no stages, and its author is already finished when it
+    waits. Its outstanding checks are now recorded in the existing verification table, so the
+    worker continues them within seconds, without a second author call. A check that a stopping
+    Worker interrupted is repeated as a new attempt. No migration is needed.
+  - A `remote-git` Build with a single author continues through its existing retry, up to 30
+    seconds after the lock is free.
+  - A Build whose checks still wait can be cancelled, also when its author is already finished.
+    A check that is already running for such a Build cannot; that stays a conflict (409).
+  - A stock Build with its own contained check, and a scheduled Build, wait in the same way
+    instead of failing or using a claim.
+
 - The installed personal ChatGPT sender can reach the database (Issue #55). Its network limit blocked a local address, UDP port 42, that .NET's TLS on macOS opens first and never uses, so every call ended before the database saw it. The limit now opens this one address on this Mac. The setup also names the database `127.0.0.1` now, the only name in its certificate, and no longer `localhost`. A test in a virtual Mac found the blocked address. [Details](docs/implementation/personal-sender-setup.md#limits)
 
 - Add the second part of the setup for the personal ChatGPT guard and sender (Issue #55): the owner's commands to sign in, confirm and sign out, and an administrator's command that tries the sender's network limit, checks the guard's signed proof, writes the sender's files and the public route, starts the guard again with that route, and starts the sender last. A failure leaves the guard and the sign-in as before. It passed its offline checks, and an administrator's test in a virtual Mac with macOS 27.3.1 and stand-ins for OpenAI, the browser and Touch ID. It has never run on a real Mac. The Worker and the database are not connected, so no ChatGPT call is possible yet. The removal no longer says that ChatGPT is signed in when an emergency stop left its note and nobody ever signed in. [Details](docs/implementation/personal-sender-setup.md)
