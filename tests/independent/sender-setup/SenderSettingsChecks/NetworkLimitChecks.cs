@@ -28,13 +28,13 @@ internal static class NetworkLimitChecks
             try { return ChatGptOAuthTransport.ReadPinned(file, pin, 4096).Length == 1 ? 0 : 1; }
             catch (Exception error) when (error is InvalidOperationException or IOException) { return 3; }
         }
-        if (args is [Connect, var port, var authority, var authorityPin]) return await AskDatabase(int.Parse(port), authority, authorityPin);
+        if (args is [Connect, var host, var port, var authority, var authorityPin]) return await AskDatabase(host, int.Parse(port), authority, authorityPin);
         if (args is [Reach]) return OnlyOneMore() ? 0 : 1;
         return args is [Start, var settings, var route, var settingsPin, var transportPin]
             ? await DedicatedSubscriptionNativeHost.RunGuardedAsync(settings, route, settingsPin, transportPin, checkOnly: true, PosixPrivateStorage.User) : null;
     }
 
-    internal static void Run(string fixture, SetupLayout at, SetupRequest request, Action<string, bool> check)
+    internal static void Run(string fixture, SetupLayout at, SetupRequest request, string databaseHost, Action<string, bool> check)
     {
         var folder = Directory.CreateDirectory(Path.Combine(fixture, "limit")).FullName;
         string file = Path.Combine(folder, "file"), link = Path.Combine(folder, "link"), linked = Path.Combine(fixture, "linked"), pin = Convert.ToHexString(SHA256.HashData([1]));
@@ -48,18 +48,18 @@ internal static class NetworkLimitChecks
         check("a missing file is still refused", Limited(at, request, Read, file + "x", pin) == 3);
         check("another file is still refused", Limited(at, request, Read, file, new string('A', 64)) == 3);
 
-        check("the sender reaches the database over TLS inside the network limit", ReachesDatabase(folder, at, request, limit => limit));
-        check("without the rule for UDP port 42 it does not", !ReachesDatabase(folder, at, request, limit => limit.Replace(TlsRule, "")));
+        check("the sender reaches the database over TLS inside the network limit", ReachesDatabase(folder, at, request, databaseHost, limit => limit));
+        check("without the rule for UDP port 42 it does not", !ReachesDatabase(folder, at, request, databaseHost, limit => limit.Replace(TlsRule, "")));
         check("that rule opens UDP port 42 on this Mac and nothing beside it", Limited(at, request, Reach) == 0);
     }
 
     // The sender's own database code. The stand-in never answers after TLS, so only what arrives there counts.
-    private static async Task<int> AskDatabase(int port, string authority, string pin)
+    private static async Task<int> AskDatabase(string host, int port, string authority, string pin)
     {
         var binding = new ProviderDispatchBinding(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "chatgpt-direct", "model-1",
             ExecutionFunding.Subscription, new('A', 64), null, "revision", new('A', 64));
         var request = new SubscriptionInputDispatchCheck(binding.Provider, SubscriptionInputLimits.Default, 1, 1, Guid.NewGuid()) { CommittedDispatch = binding, PromptSha256 = new('A', 64) };
-        await using var database = new PostgreSqlSenderDispatchAuthority(new("127.0.0.1", port, "confluxor", DatabaseUser, authority, pin, Guid.NewGuid()), "made-up");
+        await using var database = new PostgreSqlSenderDispatchAuthority(new(host, port, "confluxor", DatabaseUser, authority, pin, Guid.NewGuid()), "made-up");
         try { await database.BeginAsync(binding, "task", request, DateTimeOffset.UtcNow.AddMinutes(1), _ => Task.FromResult(0), CancellationToken.None); }
         catch (Exception error) when (error is PostgreSqlPersistenceException or OperationCanceledException) { }
         return 0;
@@ -67,7 +67,7 @@ internal static class NetworkLimitChecks
 
     /// <summary>True when the sender's first message arrives at a stand-in for PostgreSQL. It comes after the whole TLS 1.3
     /// handshake, so the sender has then also accepted the certificate. .NET cannot serve TLS 1.3 on macOS, so openssl does.</summary>
-    private static bool ReachesDatabase(string folder, SetupLayout at, SetupRequest request, Func<string, string> change)
+    private static bool ReachesDatabase(string folder, SetupLayout at, SetupRequest request, string host, Func<string, string> change)
     {
         string authority = Path.Combine(folder, "database-ca.pem"), certificate = Path.Combine(folder, "database.pem");
         WriteCertificates(authority, certificate);
@@ -82,7 +82,7 @@ internal static class NetworkLimitChecks
             _ = tls.StandardError.ReadToEndAsync();
             using var inner = ConnectTo(tlsPort);
             var served = Serve(database, inner);
-            if (Limited(change(Rules(at, request with { DatabasePort = port })), Connect, $"{port}", authority, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(authority)))) != 0 ||
+            if (Limited(change(Rules(at, request with { DatabasePort = port })), Connect, host, $"{port}", authority, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(authority)))) != 0 ||
                 !served.Wait(TimeSpan.FromSeconds(10)) || !served.Result) throw new InvalidOperationException("The sender did not ask the database for TLS.");
             inner.Close();
             Thread.Sleep(200); // openssl writes what it has read.
@@ -152,7 +152,7 @@ internal static class NetworkLimitChecks
         using var signer = root.CreateSelfSigned(now.AddDays(-1), now.AddDays(2));
         var own = new CertificateRequest("CN=made-up database", key, HashAlgorithmName.SHA256);
         var names = new SubjectAlternativeNameBuilder();
-        names.AddIpAddress(IPAddress.Loopback);
+        names.AddIpAddress(IPAddress.Loopback); // The only name in the certificate that the Mac Host makes.
         own.CertificateExtensions.Add(names.Build());
         own.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false)); // TLS server
         using var certificate = own.Create(signer, now.AddDays(-1), now.AddDays(1), [1]);

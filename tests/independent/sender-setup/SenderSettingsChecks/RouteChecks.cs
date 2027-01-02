@@ -39,6 +39,9 @@ internal sealed class RouteChecks(string fixture, Action<string, bool> check)
         return new(at, request, files);
     }
 
+    /// <summary>The name by which the sender reaches the database, from the file that the setup writes.</summary>
+    internal string DatabaseHost() => JsonNode.Parse(Write().Files.Private.Single(file => file.Name == "native-receiver.json").Contents)!["databaseHost"]!.GetValue<string>();
+
     internal void Run()
     {
         Written all;

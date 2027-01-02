@@ -28,7 +28,7 @@ catch (Exception error) when (error is IOException or InvalidDataException or Un
 Check("the sender refuses settings from anyone else", refused);
 var route = new RouteChecks(args[0], Check);
 route.Run();
-if (OperatingSystem.IsMacOS()) NetworkLimitChecks.Run(args[0], layout, request, Check);
+if (OperatingSystem.IsMacOS()) NetworkLimitChecks.Run(args[0], layout, request, route.DatabaseHost(), Check);
 if (args.Length > 1) await route.RunCommand(args[1]);
 Console.WriteLine($"Sender settings: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
