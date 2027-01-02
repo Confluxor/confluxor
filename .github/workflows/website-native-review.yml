@@ -29,10 +29,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        with:
-          node-version: '24'
-          package-manager-cache: false
+      - name: Select a supported Node.js from the runner
+        run: |
+          set -euo pipefail
+          for bin in "$RUNNER_TOOL_CACHE"/node/{24,26}.*/arm64/bin /opt/homebrew/opt/node@24/bin "$(dirname "$(command -v node)")"; do
+            [[ -x "$bin/node" && -x "$bin/npm" ]] || continue
+            if "$bin/node" -p 'process.versions.node' | grep -Eq '^(24|26)\.'; then
+              echo "$bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+          done
+          echo "Node.js 24 or 26 is required" >&2
+          exit 1
       - name: Prepare a clean, isolated proposal
         working-directory: web
         run: |
@@ -71,10 +79,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        with:
-          node-version: '24'
-          package-manager-cache: false
+      - name: Select a supported Node.js from the runner
+        run: |
+          set -euo pipefail
+          for bin in "$RUNNER_TOOL_CACHE"/node/{24,26}.*/arm64/bin /opt/homebrew/opt/node@24/bin "$(dirname "$(command -v node)")"; do
+            [[ -x "$bin/node" && -x "$bin/npm" ]] || continue
+            if "$bin/node" -p 'process.versions.node' | grep -Eq '^(24|26)\.'; then
+              echo "$bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+          done
+          echo "Node.js 24 or 26 is required" >&2
+          exit 1
       - name: Qualify the approved main revision on Apple Silicon
         run: |
           set -euo pipefail
