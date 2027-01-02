@@ -125,15 +125,18 @@ the packages you do have, and the list skips the rest:
 sha256sum -c --ignore-missing NATIVE-SHA256SUMS
 ```
 
-Every package you are going to install must have its own `OK` line, and so must
-its receipt; a file saved under another name is skipped instead, and the command
-still exits `0` when another listed file passes. If a package's line is missing,
-rename the file to the name in the list and run the command again.
+Every line it prints must end in `OK`; if one does not, stop and do not install
+the package. Every package you are going to install must have its own `OK` line,
+and so must its receipt and `native-packages.json` if you have them. A file saved
+under another name is skipped instead, and the command still exits `0` when
+another listed file passes, so if a file you have has no line, rename it to the
+name in the list and run the command again.
 
 Either way, compare the `sourceRevision` that `native-packages.json` records for
 that `.deb` with the revision you approved. If you do not have
 `native-packages.json`, ask for it: it is one small file, and it is the only
-place the `.deb`'s source revision is recorded.
+place the `.deb`'s source revision is recorded. When it arrives, put it in the
+folder and run the checksum command again, so that its line is checked too.
 
 ```bash
 python3 -c 'import json
@@ -330,15 +333,17 @@ management host prints nothing, so the terminal looks stuck. Leave it running
 and check it from a second terminal.
 
 ```bash
-cd confluxor-runtime-1.0.0-linux-x64  # /usr/lib/confluxor/runtime after the .deb
+cd confluxor-runtime-1.0.0-linux-x64   # unpacked archive
+# cd /usr/lib/confluxor/runtime        # after the .deb
 CONFLUXOR_MANAGEMENT_PROBE_CA_PEM="$HOME/confluxor-run/cert.pem" ./Confluxor.Worker ready; echo "exit $?"
 curl --cacert "$HOME/confluxor-run/cert.pem" -o /dev/null -w '%{http_code}\n' \
   https://127.0.0.1:8443/health/ready
 ```
 
-`ready` is a file in the runtime folder, so the second terminal has to be in that
-folder as well. From anywhere else the shell reports `ready` as not found, while
-the `curl` line still prints `200`.
+The readiness command is the `./Confluxor.Worker` file in the runtime folder with
+`ready` as its argument, so the second terminal has to be in that folder as well.
+From anywhere else the shell reports `./Confluxor.Worker` as not found, while the
+`curl` line still prints `200`.
 
 **Expected:** `exit 0`, then `200`. The start block exports
 `CONFLUXOR_MANAGEMENT_PROBE_CA_PEM` inside its own subshell, so a second terminal
