@@ -62,13 +62,25 @@ folder with the same name as the file without `.tar.gz`, for example
 
 ## Verify what you received
 
+Each format has its own checksum list and manifest. `SHA256SUMS` and
+`distribution.json` cover the archives; `NATIVE-SHA256SUMS` and
+`native-packages.json` cover the `.deb` files. Check the files you actually
+downloaded.
+
+### Verify the archive
+
 Put the archives, `SHA256SUMS` and `distribution.json` in one folder, then:
 
 ```bash
-sha256sum -c SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Every line must end in `OK`. If one does not, stop and ask for the files again.
+`SHA256SUMS` also lists `Confluxor.Engineer.Cli.1.0.0.nupkg`, the tool package,
+which this page does not ask you to download. `--ignore-missing` skips the lines
+for files you do not have instead of failing on them; every line it does print
+must end in `OK`. If one does not, stop and ask for the files again. If you have
+every file the list names, `sha256sum -c SHA256SUMS` checks all of them and
+prints the same `OK` lines.
 
 `SHA256SUMS` detects a damaged or swapped file against the manifest you were
 given. It does not prove who built it. Compare the `sourceRevision` in
@@ -79,6 +91,56 @@ python3 -c 'import json;print(json.load(open("distribution.json"))["sourceRevisi
 ```
 
 Expect 40 hexadecimal characters.
+
+### Verify the .deb
+
+The `.deb` files are not in `SHA256SUMS`. The native package builder writes a
+separate list and manifest for them, `NATIVE-SHA256SUMS` and
+`native-packages.json`.
+
+If you have the whole native set — the `.deb` you are about to install, its
+receipt, `native-packages.json` and `NATIVE-SHA256SUMS` — put them in one folder
+and check every line:
+
+```bash
+sha256sum -c NATIVE-SHA256SUMS
+```
+
+Every line must end in `OK`. If one does not, stop and do not install the
+package.
+
+If you were given only the `.deb` files, which is what a download usually gives
+you, the plain command exits `1`: `NATIVE-SHA256SUMS` also lists each receipt and
+`native-packages.json`, which you do not have. Check the packages you do have,
+and the list skips the rest:
+
+```bash
+sha256sum -c --ignore-missing NATIVE-SHA256SUMS
+```
+
+Every line it prints must end in `OK`.
+
+Either way, compare the `sourceRevision` that `native-packages.json` records for
+that `.deb` with the revision you approved. If you do not have
+`native-packages.json`, ask for it: it is one small file, and it is the only
+place the `.deb`'s source revision is recorded.
+
+```bash
+python3 -c 'import json
+m = json.load(open("native-packages.json"))
+for p in m["packages"]:
+    print(p["artifact"]["path"], p["sourceRevision"])'
+```
+
+**Expected:** one line per package, each ending in the revision you approved:
+
+```text
+confluxor-cli-1.0.0-linux-x64.deb 4f1c2a9e8b7d6c5a4b3f2e1d0c9b8a7f6e5d4c3b
+confluxor-runtime-1.0.0-linux-x64.deb 4f1c2a9e8b7d6c5a4b3f2e1d0c9b8a7f6e5d4c3b
+```
+
+Do this for both `.deb` files before you run any `sudo apt-get install` line
+below.
 
 ## Install the client from the archive
 
@@ -158,9 +220,12 @@ That is issue #99, not your setup. Check without changing the system:
 apt-get install -s --no-install-recommends ./confluxor-cli-1.0.0-linux-x64.deb
 ```
 
-Until #99 is fixed, **use the `.tar.gz` archive on Ubuntu 24.04**. It needs no
-system packages and runs on Ubuntu 24.04 today. Ubuntu 26.04 lists `libicu78`,
-which the line does not accept either; nobody has tested that release.
+Until #99 is fixed, **use the `.tar.gz` archive on Ubuntu 24.04**. It needs
+`libicu` (`libicu74` on Ubuntu 24.04): without it, `confluxor --help`,
+`ConfluxorHost check`, `Confluxor.Worker manage` and `ready` stop with
+`Couldn't find a valid ICU package`. With `libicu74` installed, the archive runs
+on Ubuntu 24.04 today. Ubuntu 26.04 lists `libicu78`, which the line does not
+accept either; nobody has tested that release.
 
 ## Install the runtime
 
@@ -170,10 +235,18 @@ includes it, the portal. It is separate from the client.
 From the archive:
 
 ```bash
-tar -xzf confluxor-runtime-1.0.0-linux-x64.tar.gz
+(umask 022; tar -xzf confluxor-runtime-1.0.0-linux-x64.tar.gz)
 cd confluxor-runtime-1.0.0-linux-x64
 ./host/ConfluxorHost check
 ```
+
+The `umask` matters here. With `0002`, which a regular user gets in a plain
+Ubuntu container, the unpacked folders are group-writable and the Worker stops
+with `Management startup stage [console].` when the portal is enabled. The
+runtime folder and every folder above it must not be group- or other-writable.
+The `(umask 022; ...)` form above sets the modes on the folders it creates. On a
+tree you already unpacked, `chmod -R go-w .` fixes it; if a folder above it is
+group-writable, fix that one with `chmod go-w`.
 
 From the `.deb` (subject to the same #99 dependency on Ubuntu 24.04):
 
@@ -245,14 +318,17 @@ management host prints nothing, so the terminal looks stuck. Leave it running
 and check it from a second terminal.
 
 ```bash
-./Confluxor.Worker ready; echo "exit $?"
+CONFLUXOR_MANAGEMENT_PROBE_CA_PEM="$HOME/confluxor-run/cert.pem" ./Confluxor.Worker ready; echo "exit $?"
 curl --cacert "$HOME/confluxor-run/cert.pem" -o /dev/null -w '%{http_code}\n' \
   https://127.0.0.1:8443/health/ready
 ```
 
-**Expected:** `exit 0`, then `200`. `ready` exits `1` when nothing answers and
-`2` when `CONFLUXOR_MANAGEMENT_PORT` is not a usable port. Stop the Worker with
-Ctrl+C; `ready` then exits `1`.
+**Expected:** `exit 0`, then `200`. The start block exports
+`CONFLUXOR_MANAGEMENT_PROBE_CA_PEM` inside its own subshell, so a second terminal
+does not have it, and `ready` exits `1` there: it does not trust the self-signed
+certificate. Pass the variable on the command line, as above. `ready` exits `1`
+when nothing answers and `2` when `CONFLUXOR_MANAGEMENT_PORT` is not a usable
+port. Stop the Worker with Ctrl+C; `ready` then exits `1`.
 
 This shows the runtime is up. It does not enable inference, funding or
 publishing, and it does not sign you in.
@@ -322,13 +398,14 @@ are. Delete those only if you want to lose them.
 
 | What you see | What to do |
 | --- | --- |
-| `Depends: libicu76 but it is not installable` on Ubuntu 24.04 | Issue #99. Use the `.tar.gz` archive, which needs no system packages. |
+| `Depends: libicu76 but it is not installable` on Ubuntu 24.04 | Issue #99. Use the `.tar.gz` archive, which needs `libicu` (`libicu74`). |
 | `Local setup requires Apple Silicon macOS.` | Expected on Linux. The personal local setup is macOS only; see where the Linux path stops. |
 | The portal shows **Sign in to Confluxor** | Expected on Linux. No identity provider is configured, and this page does not add one. |
 | `Exec format error` when you run a binary | You unpacked the wrong architecture. `uname -m` against `linux-x64` or `linux-arm64`. |
 | `Confluxor.Worker manage` exits `2` with `The work-source TLS backend selection requires a macOS compatible work-source configuration.` | Do not set `CONFLUXOR_MANAGEMENT_WORK_SOURCE_TLS_BACKEND=platform` on Linux. Leave it unset. |
-| `Confluxor.Worker manage` exits `2` after `Management startup stage [stage].` | The stage in brackets names the step that failed. Read the line above it, and check that the certificate, key and state paths are absolute and that the state folder exists. |
-| `ready` exits `1` while the Worker runs | The port, the certificate or the trust anchor differs between the two shells. `ready` reads `CONFLUXOR_MANAGEMENT_PORT` and `CONFLUXOR_MANAGEMENT_PROBE_CA_PEM`. |
+| `Confluxor.Worker manage` exits `1` after `Management startup stage [stage].` | The stage in brackets names the step that failed. Read the line above it, and check that the certificate, key and state paths are absolute and that the state folder exists. |
+| `Management startup stage [console].` with the portal enabled | The runtime folder, or a folder above it, is group- or other-writable. Re-extract with `(umask 022; tar -xzf ...)`, or run `chmod -R go-w .` and `chmod go-w` on the parent folder. |
+| `ready` exits `1` while the Worker runs | The second terminal does not have `CONFLUXOR_MANAGEMENT_PROBE_CA_PEM`, or the port, certificate or trust anchor differs. Pass the variable on the command line, as the readiness step shows. |
 | A permission error on the key file or the state folder | The key file must be mode `0600` and the state folder `0700`. The `umask 077` in the start block sets both. |
 
 ## What was checked
