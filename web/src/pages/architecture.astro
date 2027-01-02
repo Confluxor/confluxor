@@ -21,9 +21,9 @@ import { href } from "../config/publication.mjs";
   <section class="prose-block">
     <h2>Core and boundaries</h2>
     <p>
-      Provider and platform adapters sit outside the .NET Core. The management
-      layer owns client access. PostgreSQL supplies a reference persistence
-      implementation for durable workflows.
+      Provider and platform adapters sit outside the .NET 10 core. The
+      management layer owns client access. PostgreSQL 17 supplies a reference
+      persistence implementation for durable workflows.
     </p>
     <dl class="definition-list">
       {boundaries.map(([label, text]) => (
@@ -64,10 +64,12 @@ import { href } from "../config/publication.mjs";
       </div>
     ))}
     <p>
-      Amazon Cognito is the reference identity provider. Compatible alternatives
-      are conditional on identity and deployment contracts. Provider
-      authentication uses the selected adapter and remains independent from
-      workspace sign-in.
+      Personal installations use the verified local OS account and protected
+      sessions. Shared and remote access require explicit sign-in. Amazon
+      Cognito is the reference provider for managed identity. Compatible
+      alternatives are conditional on identity and deployment contracts.
+      Provider authentication uses the selected adapter and remains independent
+      from workspace sign-in.
     </p>
   </section>
   <section class="prose-block" id="execution-locality">
@@ -93,12 +95,13 @@ import { href } from "../config/publication.mjs";
   <section class="prose-block" id="workflow">
     <h2>Engineering workflow</h2>
     <p>
-      Analyze, Assist and Build expose different operations. This example shows
-      how dependency-aware stages and human gates can compose.
+      Build binds each review to a specific candidate. A failed check can lead
+      to another revision only while the selected policy allows it. Missing
+      evidence blocks publication.
     </p>
     <Diagram
       id="workflow"
-      alt="Admission and reservation precede execution. Work can pause for clarification. Checks and review precede authorised effects and evidence."
+      alt="Build seals the source and policy, creates a candidate, then runs independent review and final checks. Permitted revisions repeat review. Exact approval gates a draft PR. Merge is separate."
     />
     <ol class="steps">
       {workflow.map(([title, text]) => (
