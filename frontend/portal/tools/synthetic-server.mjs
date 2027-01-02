@@ -157,6 +157,8 @@ async function serve(request, response) {
     return response.end(readFileSync(new URL('../dist/index.html', import.meta.url)));
   }
   if (pathname === '/health/ready') return state.mode === 'outage' ? fail(response,503) : json(response,null,204);
+  // The portal probes this on a 127.0.0.1 origin. 404 means no local identity, so it offers provider sign-in.
+  if (pathname === '/api/v1/local-identity') return fail(response,404);
   if (pathname === '/health/identity-crypto') return json(response,{ policyVersion:1, transportKeyEstablishment:'Classical', tokenSignature:'Classical' });
   if (pathname === '/api/v1/observability/operations' || pathname.startsWith('/api/v1/tasks/')) {
     const reader = request.headers.authorization === 'Bearer ' + 'c'.repeat(64);

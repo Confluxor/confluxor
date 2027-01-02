@@ -8,7 +8,9 @@ import { href, publication } from "../config/publication.mjs";
 
 <Guide path="docs/">
   <p class="callout">
-    Explore product guides for setup, workflows and day-to-day operations.
+    Start with <a href={href("installation/#local")}>local configuration</a> or
+    see{" "}
+    <a href={href("installation/#cloud")}>cloud configuration · Coming soon</a>.
   </p>
   {publication.mode === "public-prelaunch" && (
     <Availability resources={["documentation"]} />

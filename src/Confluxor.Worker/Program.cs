@@ -2,15 +2,11 @@ using Confluxor.Worker;
 using Confluxor.Worker.Management;
 using Confluxor.Worker.WorkSources;
 
-if (args is [var operation, var directory, var provider, var model] && operation is "provider-login" or "provider-reauthorize" or "provider-refresh")
-    return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run(operation, directory, provider, model);
+if (Confluxor.Worker.Inference.ChatGptCredentialStore.Dispatch(args, Environment.GetEnvironmentVariable) is { } signIn)
+    return await signIn;
 
-if (args is ["provider-refresh", var refreshDirectory, var refreshProvider, var refreshModel, "--build-policies", var inventoryPath, var inventoryPin])
-    return await Confluxor.Worker.Inference.ChatGptCredentialStore.Run("provider-refresh", refreshDirectory, refreshProvider, refreshModel,
-        buildPolicyInventory: (inventoryPath, inventoryPin));
-
-if (args is ["provider-check-registered-model", var registrationDirectory, var registeredProvider, var registeredModel])
-    return await Confluxor.Worker.Inference.ChatGptCredentialStore.CheckModelAsync(registrationDirectory, registeredProvider, registeredModel);
+if (args is ["provider-logout", var logoutDirectory, var logoutProvider, var logoutModel])
+    return Confluxor.Worker.Inference.ChatGptCredentialStore.Logout(logoutDirectory, logoutProvider, logoutModel);
 
 if (args is ["provider-observe-personal-subscription", var observationDirectory, var observationSettingsPin]
     && OperatingSystem.IsMacOS())

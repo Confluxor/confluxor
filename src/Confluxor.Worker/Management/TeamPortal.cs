@@ -7,7 +7,10 @@ namespace Confluxor.Worker.Management;
 
 /// <summary>Public registration only; access tokens are held only by the browser tab.</summary>
 public sealed record TeamPortalRegistration(string Issuer, string Discovery, string AuthorizationEndpoint,
-    string TokenEndpoint, string ClientId, string RedirectUri, string ResourceParameter, string Resource, string Scope);
+    string TokenEndpoint, string ClientId, string RedirectUri, string ResourceParameter, string Resource, string Scope)
+{
+    public IReadOnlyDictionary<string, string>? ScopeMappings { get; init; }
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -22,6 +25,8 @@ public static class TeamPortal
             throw new InvalidOperationException("Invalid public portal registration.");
         var value = JsonSerializer.Deserialize(File.ReadAllBytes(path), TeamPortalJson.Default.TeamPortalRegistration)
             ?? throw new InvalidOperationException("Missing public portal registration.");
+        if (value.ScopeMappings is not null)
+            throw new InvalidOperationException("Scope mappings belong to the identity issuer, not the portal registration.");
         Validate(value);
         return value;
     }

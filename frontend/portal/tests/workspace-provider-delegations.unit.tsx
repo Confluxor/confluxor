@@ -159,6 +159,8 @@ it.each([400,409,422])('requires a fresh recorded state before correcting %i, in
   expect(writes).toHaveLength(1);
 
   denyRefresh = false;
+  // The alert can show while the failed refresh is still finishing, with the button disabled.
+  await waitFor(() => expect((screen.getByRole('button', { name: refreshLabel }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: refreshLabel }));
   await screen.findByLabelText('Optional expiry in UTC');
   updateExpiry('2031-10-21T12:40:00Z');

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ApiError, metric, object, query, record, rows, sameId, text, type Row } from '../api';
 import { useRead, useScope, useWorkspace } from '../session';
-import { display, Facts, Feedback, Panel, Series, Table, type Column } from '../ui';
+import { display, Facts, Feedback, Panel, Series, Table, type Column, Pager } from '../ui';
 
 export const acknowledged = (value: unknown) => value == null ? null : record(value);
 export const safeRows = (data: unknown) => Array.isArray(data) ? rows(data) : [];
@@ -28,10 +28,10 @@ export function Paged({ path, title, columns, action, cursor, filter, limit = 50
       {states.length > 0 && <label>Status<select value={state} onChange={event => setState(event.target.value)}><option value="">All statuses</option>
         {states.map(item => <option key={item}>{item}</option>)}</select></label>}</div>
     <Feedback error={result.error} pending={result.isPending}/>
-    {data && <><Table caption={title} data={visible} columns={columns} actions={action}/>
-      <div className="actions"><span className="meta">Page {pages.length} · {visible.length} of {data.length} records shown</span>
-        <button type="button" disabled={pages.length < 2} onClick={() => { setPages(pages.slice(0, -1)); setState(''); }}>Previous page</button>
-        <button type="button" disabled={!next || !Object.values(cursor(next)).every(Boolean)} onClick={() => { if (next) setPages([...pages, cursor(next)]); setState(''); }}>Next page</button></div></>}
+    {data && <><Table caption={title} data={visible} columns={columns} actions={action}
+      pager={<Pager meta={`Page ${pages.length} · ${visible.length} of ${data.length} records shown`}
+        previous={{ disabled: pages.length < 2, go: () => { setPages(pages.slice(0, -1)); setState(''); } }}
+        next={{ disabled: !next || !Object.values(cursor(next)).every(Boolean), go: () => { if (next) setPages([...pages, cursor(next)]); setState(''); } }}/>}/></>}
   </Panel>;
 }
 export const cursorBy = (key: string) => (row: Row) => ({ after: text(row[key]) });

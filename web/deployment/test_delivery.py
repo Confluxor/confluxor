@@ -23,10 +23,11 @@ def fixture(root, label="A"):
         else:
             href = 'https://confluxor.io/' + name.removesuffix("index.html")
             head = f'<meta name="robots" content="index,follow"><link rel="canonical" href="{href}">'
-        resources = "".join(f'<li data-resource="{key}">{key} <strong>Coming Soon</strong></li>'
+        states = {"source": "Available", "contributing": "Available"}
+        resources = "".join(f'<li data-resource="{key}">{key} <strong>{states.get(key, "Coming Soon")}</strong></li>'
                             for key in ("source", "downloads", "installation", "homebrew", "packages", "containers",
                                         "contributing", "artifacts", "documentation", "screenshots"))
-        files[name] = f"<html><head>{head}</head><body>Public pre-launch {label}<ul>{resources}</ul></body></html>".encode()
+        files[name] = f'<html><head>{head}</head><body>Public pre-launch {label}<a href="https://github.com/Confluxor/confluxor">Source</a><ul>{resources}</ul></body></html>'.encode()
     for name, data in files.items():
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
